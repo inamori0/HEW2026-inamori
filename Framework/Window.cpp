@@ -196,6 +196,11 @@ LRESULT Window::HandleMsg(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam)
 	case WM_KILLFOCUS:
 		keyboard.ClearState();
 		break;
+	case WM_SETFOCUS:
+		// 固定キーのダイアログなどから戻ってきたとき、
+		// 押したままのキーをもう一度「押した」として扱う
+		keyboard.SyncFromSystem();
+		break;
 	case WM_ACTIVATE:
 		if (!cursorEnabled)
 		{
@@ -215,7 +220,13 @@ LRESULT Window::HandleMsg(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam)
 	// keyboard msg
 	case WM_KEYDOWN:
 	case WM_SYSKEYDOWN:
-		if (editorKeys)
+		// F1（エディターの表示切替）だけは、
+		// ImGui が入力を握っていても通す。
+		//
+		// ここで捨てると、エディターを開いたあとは
+		// ウィンドウにフォーカスが移った時点で F1 が届かなくなり、
+		// 編集モードから抜けられなくなる
+		if (editorKeys && wParam != VK_F1)
 		{
 			break;
 		}

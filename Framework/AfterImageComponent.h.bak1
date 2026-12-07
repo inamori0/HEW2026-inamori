@@ -1,0 +1,173 @@
+#pragma once
+
+#include <vector>
+
+#include "AnimatorComponent.h"
+#include "GameObject.h"
+#include "MonoBehavior.h"
+#include "PlayerController.h"
+#include "RenderLayer.h"
+#include "Scene.h"
+
+// ダッシュ中に残像を置くコンポーネント。
+// あらかじめ作った残像用オブジェクトを使い回すので、毎回の生成は起きない。
+class AfterImageComponent : public MonoBehavior
+{
+public:
+	// 残像を置く間隔（秒）
+	float interval = 0.05f;
+
+	// 残像が消えるまでの時間（秒）
+	float life = 0.22f;
+
+	void Start() override
+	{
+		player = owner->GetComponent<PlayerController>();
+
+		Scene* scene = owner->GetContext().gameScene;
+
+		if (scene == nullptr)
+		{
+			return;
+		}
+
+		const DirectX::XMFLOAT3 scale = owner->GetTransform()->GetScale();
+
+		for (int i = 0; i < ghostCount; ++i)
+		{
+			GameObject* ghost = scene->Add2DObject();
+
+			if (ghost == nullptr)
+			{
+				continue;
+			}
+
+			ghost->SetName("PlayerAfterImage");
+
+			AnimatorComponent& ghostAnim =
+				ghost->AddComponent<AnimatorComponent>(ghost->GetRenderer());
+
+			ghostAnim.SetRenderLayer(RenderLayer::Default);
+			ghostAnim.SetSortOrder(9);
+			ghostAnim.SetStatic(L"../../assets/player/player_ghost.png");
+			ghostAnim.SetEnabled(false);
+
+			// SetStatic が画像の大きさでスケールを上書きするので、後から合わせる
+			ghost->GetTransform()->SetScale(scale);
+
+			ghosts.push_back({ ghost, 0.f });
+		}
+	}
+
+	void Update(float deltaTime) override
+	{
+		if (ghosts.empty())
+		{
+			return;
+		}
+
+		// 寿命が切れた残像を消す
+		for (Ghost& ghost : ghosts)
+		{
+			if (ghost.timer <= 0.f)
+			{
+				continue;
+			}
+
+			ghost.timer -= deltaTime;
+
+			if (ghost.timer <= 0.f)
+			{
+				SetGhostVisible(ghost, false);
+			}
+		}
+
+		const bool isDashing = player != nullptr && player->IsDashing();
+
+		if (!isDashing)
+		{
+			spawnTimer = 0.f;
+			return;
+		}
+
+		spawnTimer -= deltaTime;
+
+		if (spawnTimer > 0.f)
+		{
+			return;
+		}
+
+		spawnTimer = interval;
+		Spawn();
+	}
+
+private:
+	struct Ghost
+	{
+		GameObject* object = nullptr;
+		float timer = 0.f;
+	};
+
+	static constexpr int ghostCount = 6;
+
+	void SetGhostVisible(Ghost& ghost, bool visible) const
+	{
+		if (ghost.object == nullptr)
+		{
+			return;
+		}
+
+		if (AnimatorComponent* ghostAnim =
+			ghost.object->GetComponent<AnimatorComponent>())
+		{
+			ghostAnim->SetEnabled(visible);
+		}
+	}
+
+	void Spawn()
+	{
+		// 消えている残像から順に使い回す
+		Ghost* target = nullptr;
+
+		for (Ghost& ghost : ghosts)
+		{
+			if (ghost.timer <= 0.f)
+			{
+				target = &ghost;
+				break;
+			}
+		}
+
+		if (target == nullptr)
+		{
+			target = &ghosts[nextIndex];
+			nextIndex = (nextIndex + 1) % static_cast<int>(ghosts.size());
+		}
+
+		if (target->object == nullptr)
+		{
+			return;
+		}
+
+		target->object->GetTransform()->SetPosition(
+			owner->GetTransform()->GetPosition());
+
+		target->object->GetTransform()->SetScale(
+			owner->GetTransform()->GetScale());
+
+		if (AnimatorComponent* ghostAnim =
+			target->object->GetComponent<AnimatorComponent>())
+		{
+			ghostAnim->SetFlipX(player != nullptr && !player->IsFacingRight());
+			ghostAnim->SetEnabled(true);
+		}
+
+		target->timer = life;
+	}
+
+	PlayerController* player = nullptr;
+	std::vector<Ghost> ghosts;
+
+	float spawnTimer = 0.f;
+	int nextIndex = 0;
+};

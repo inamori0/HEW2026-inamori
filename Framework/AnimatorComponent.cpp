@@ -1,4 +1,4 @@
-#include "AnimatorComponent.h"
+﻿#include "AnimatorComponent.h"
 
 #include <cmath>
 #include <stdexcept>
@@ -86,8 +86,66 @@ bool AnimatorComponent::SetCurrAnimation(const std::string& animName)
 
 	return true;
 }
+void AnimatorComponent::SetSheet(
+	const std::wstring& spritePath,
+	const int cols,
+	const int rows)
+{
+	if (cols <= 0 || rows <= 0)
+	{
+		return;
+	}
+
+	Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> srv =
+		TextureCache::Load(renderer, spritePath);
+
+	auto spriteRenderer =
+		std::make_unique<SpriteRendererComponent>(renderer, srv.Get());
+
+	spriteRenderer->layer = renderLayer;
+	spriteRenderer->sortOrder = sortOrder;
+	spriteRenderer->isInScreenSpace = isInScreenSpace;
+	spriteRenderer->owner = owner;
+
+	auto spriteAnimator = std::make_unique<SpriteAnimatorComponent>(
+		*spriteRenderer, cols, rows, cols * rows);
+
+	spriteAnimator->owner = owner;
+
+	// GetFrameSize() はこの経路だと画像全体の大きさなので、
+	// 割って 1 コマの大きさにする
+	const DirectX::XMFLOAT2 sheetSize = spriteAnimator->GetFrameSize();
+
+	owner->GetTransform()->SetScale({
+		sheetSize.x / static_cast<float>(cols),
+		sheetSize.y / static_cast<float>(rows),
+		1.f
+		});
+
+	animations["Static"] =
+	{ "Static", std::move(spriteRenderer), std::move(spriteAnimator) };
+
+	SetCurrAnimation("Static");
+}
+
 void AnimatorComponent::Update(float deltaTime)
 {
+	// タイリング：オブジェクトの大きさに合わせて繰り返す回数を決める
+	if (tileSize.x > 0.f && tileSize.y > 0.f && owner != nullptr)
+	{
+		const DirectX::XMFLOAT3 scale = owner->GetTransform()->GetScale();
+
+		float repeatX = scale.x < 0.f ? -scale.x : scale.x;
+		float repeatY = scale.y < 0.f ? -scale.y : scale.y;
+		repeatX /= tileSize.x;
+		repeatY /= tileSize.y;
+
+		if (repeatX < 0.01f) { repeatX = 0.01f; }
+		if (repeatY < 0.01f) { repeatY = 0.01f; }
+
+		currAnimation->spriteRenderer->SetTiling({ repeatX, repeatY });
+	}
+
 	currAnimation->spriteRenderer->Update(deltaTime);
 	currAnimation->spriteAnimator->Update(deltaTime);
 }

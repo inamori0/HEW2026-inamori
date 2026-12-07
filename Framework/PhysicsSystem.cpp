@@ -51,6 +51,26 @@ void PhysicsSystem::AttachColliderToEntry(GameObject* object, Collider2D* col)
 
 void PhysicsSystem::Unregister(GameObject* gameObject)
 {
+	// 消えることを、接触していた相手へ知らせる。
+	//
+	// 知らせずに消すと、相手は破棄済みのポインタを持ち続ける。
+	// PlayerController の groundContacts がまさにこれで、
+	// 壊れる壁を壊したあとにそのポインタを使って
+	// アクセス違反になる。
+	// Scene は Unregister を済ませてから実体を消すので、
+	// この時点ではまだ安全に触れられる
+	for (const ColliderPair& pair : previousOverlaps)
+	{
+		if (pair.a == gameObject && pair.b != nullptr)
+		{
+			pair.b->NotifyColliderLeave2D(*gameObject);
+		}
+		else if (pair.b == gameObject && pair.a != nullptr)
+		{
+			pair.a->NotifyColliderLeave2D(*gameObject);
+		}
+	}
+
 	std::erase_if(entries, [gameObject](const Entry& entry)
 		{
 			return entry.gameObject == gameObject;
@@ -71,6 +91,8 @@ void PhysicsSystem::Unregister(GameObject* gameObject)
 
 void PhysicsSystem::Update(const float deltaTime)
 {
+	lastDeltaTime = deltaTime;
+
 	stepsSinceRead += 1;
 
 	const Clock::time_point start = Clock::now();
@@ -280,6 +302,27 @@ void PhysicsSystem::ProcessPairs(const std::vector<EntryPair>& candidates)
 			{
 				continue;
 			}
+
+			// 足元が床の上面より下にあるなら、その床は無視する。
+			//
+			// これが無いと、すり抜け床を縦に並べたときに
+			// 体が上の床と重なり、その床の上まで一気に持ち上げられて
+			// 瞬間移動したように見える。
+			// 落下して乗る瞬間は少しめり込むので、
+			// 1 フレームぶんの落下量だけ余裕を持たせる
+			const Entry* platform = aIsPlayer ? pair.b : pair.a;
+
+			const AABB playerAABB = player->collider->GetWorldAABB();
+			const AABB platformAABB = platform->collider->GetWorldAABB();
+
+			const float landingSlop =
+				oneWaySupportSlop +
+				std::abs(velocityY) * lastDeltaTime;
+
+			if (playerAABB.min.y < platformAABB.max.y - landingSlop)
+			{
+				continue;
+			}
 		}
 
 		const ColliderPair colliderPair = MakeCanonicalColliderPair(pair.a->gameObject, pair.b->gameObject);
@@ -387,6 +430,53 @@ void PhysicsSystem::BuildConstraint(Entry* entryA, Entry* entryB, const Collisio
 
 	// 接触法線のX成分が大きい場合、壁との接触と判定する。
 	const bool isWallContact = std::abs(manifold.normal.x) > 0.5f;
+
+	// 上下方向の接触は、横に十分重なっているときだけ有効にする。
+	//
+	// 壁を押していると、プレイヤーは壁へ 1px 未満だけめり込む。
+	// その状態で足元がタイルの境目に来ると、
+	// 「幅 1px の出っ張りの上に立っている」形になり、
+	// 物理が落下速度を打ち消してその場に留めてしまう。
+	// そんな細い引っかかりでは体を支えないことにする。
+	if (isPlayerGroundContact && !isWallContact)
+	{
+		const AABB aabbA = entryA->collider->GetWorldAABB();
+		const AABB aabbB = entryB->collider->GetWorldAABB();
+
+		const float overlapX =
+			std::min(aabbA.max.x, aabbB.max.x) -
+			std::max(aabbA.min.x, aabbB.min.x);
+
+		if (overlapX < playerSupportMinOverlap)
+		{
+			return;
+		}
+	}
+
+	// 横に並んだタイルの継ぎ目で止まらないようにする。
+	//
+	// タイルは 1 枚ずつ別の当たり判定を持つため、床の上を歩くと
+	// 隣のタイルと横に数 px だけ重なる瞬間がある。
+	// SAT は重なりが最も小さい軸を法線に選ぶので、そのとき
+	// 床タイルから横向きの法線が出て、横の速度を打ち消してしまう。
+	// 相手の上面が足元とほぼ同じ高さなら、それは床なので無視する
+	if (isPlayerGroundContact && isWallContact)
+	{
+		const Entry* playerEntry =
+			entryA->gameObject->GetTag() == ObjectTag::PLAYER
+			? entryA
+			: entryB;
+
+		const Entry* groundEntry = playerEntry == entryA ? entryB : entryA;
+
+		const AABB playerAABB = playerEntry->collider->GetWorldAABB();
+		const AABB groundAABB = groundEntry->collider->GetWorldAABB();
+
+		if (playerAABB.min.y >= groundAABB.max.y - seamIgnoreHeight)
+		{
+			return;
+		}
+	}
 
 	if (isPlayerGroundContact && isWallContact)
 	{

@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include <algorithm>
 #include <cmath>
@@ -15,8 +15,17 @@ public:
 	{
 		IDLE,
 		CLOSING,
+		HOLD,      // 真っ暗なまま少し止める
 		OPENING
 	};
+
+	// 円の中心。クライアント領域に対する割合（0〜1）。
+	// 画面中央ではなくプレイヤーの位置を中心にするために使う
+	void SetCenterRatio(const float x, const float y)
+	{
+		centerRatioX = std::clamp(x, -1.0f, 2.0f);
+		centerRatioY = std::clamp(y, -1.0f, 2.0f);
+	}
 
 	void Begin()
 	{
@@ -38,7 +47,10 @@ public:
 
 		timer += deltaTime;
 
-		if (timer < transitionDuration)
+		const float limit =
+			state == State::HOLD ? holdDuration : transitionDuration;
+
+		if (timer < limit)
 		{
 			return;
 		}
@@ -47,8 +59,14 @@ public:
 
 		if (state == State::CLOSING)
 		{
-			state = State::OPENING;
+			// 真っ暗になった瞬間に復帰させる。
+			// 円が開くときには、もう復帰地点が中心になっている
+			state = State::HOLD;
 			respawnRequested = true;
+		}
+		else if (state == State::HOLD)
+		{
+			state = State::OPENING;
 		}
 		else
 		{
@@ -102,24 +120,27 @@ public:
 			return;
 		}
 
-		// 円の中心をクライアント領域の中心にする。
+		// 円の中心を、指定された割合の位置にする。
 		const ImVec2 topLeft = viewport->Pos;
 		const ImVec2 bottomRight{
 			topLeft.x + width,
 			topLeft.y + height
 		};
 		const ImVec2 center{
-			topLeft.x + width * 0.5f,
-			topLeft.y + height * 0.5f
+			topLeft.x + width * centerRatioX,
+			topLeft.y + height * centerRatioY
 		};
 
-		// 円が画面の四隅を越える半径を計算する。
-		const float halfWidth = width * 0.5f;
-		const float halfHeight = height * 0.5f;
+		// 中心がどこにあっても四隅を覆えるだけの半径を取る。
+		// 画面中央から外れるほど、必要な半径は大きくなる
+		const float farX =
+			(std::max)(centerRatioX, 1.0f - centerRatioX) * width;
+		const float farY =
+			(std::max)(centerRatioY, 1.0f - centerRatioY) * height;
+
 		const float outerRadius =
 			static_cast<float>(std::sqrt(
-				static_cast<double>(
-					halfWidth * halfWidth + halfHeight * halfHeight)))
+				static_cast<double>(farX * farX + farY * farY)))
 			+ 4.0f;
 
 		// アニメーションの進行度を0～1にし、動きをなめらかにする。
@@ -130,11 +151,17 @@ public:
 
 		progress = progress * progress * (3.0f - 2.0f * progress);
 
-		// 暗転時は円を縮め、復帰時は円を広げる。
-		const float openRadius =
-			state == State::CLOSING
-			? outerRadius * (1.0f - progress)
-			: outerRadius * progress;
+		// 暗転時は円を縮め、復帰時は円を広げる。真っ暗な間は閉じたまま
+		float openRadius = outerRadius * progress;
+
+		if (state == State::CLOSING)
+		{
+			openRadius = outerRadius * (1.0f - progress);
+		}
+		else if (state == State::HOLD)
+		{
+			openRadius = 0.0f;
+		}
 
 		ImDrawList* drawList = ImGui::GetForegroundDrawList();
 
@@ -196,5 +223,13 @@ private:
 	State state = State::IDLE;
 	float timer = 0.0f;
 	float transitionDuration = 0.45f;
+
+	// 真っ暗なまま止める時間
+	float holdDuration = 0.18f;
+
+	// 円の中心（クライアント領域に対する割合）
+	float centerRatioX = 0.5f;
+	float centerRatioY = 0.5f;
+
 	bool respawnRequested = false;
 };

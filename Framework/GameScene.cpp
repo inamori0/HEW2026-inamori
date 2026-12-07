@@ -1,4 +1,4 @@
-#include "GameScene.h"
+﻿#include "GameScene.h"
 
 #include <algorithm>
 #include <format>
@@ -65,8 +65,18 @@ void GameScene::OnEnter()
 	}
 	// データに従ってステージオブジェクトを1枚ずつ生成する。
 		// StageLayoutの配置データから、既存ステージとmapdesign2を生成する。
+	// 地形の裏に敷いていたステージ設計図の下絵
+	// （mapdesign_s / mapdesign2）は、背景を描き直したので出さない。
+	// 配置の目安として戻したいときは false にする
+	constexpr bool hideStageDesignImages = true;
+
 	for (const StageLayout::ImageData& stageData : StageLayout::images)
 	{
+		if (hideStageDesignImages)
+		{
+			break;
+		}
+
 		GameObject* background = Add2DObject();
 
 		if (background == nullptr)

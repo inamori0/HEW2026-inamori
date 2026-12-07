@@ -1,4 +1,4 @@
-
+﻿
 #pragma once
 
 #include <algorithm>
@@ -16,13 +16,25 @@ public:
 		WallClimb,  // 壁のぼり
 		BreakWall,  // 壁破壊
 		Dive,        // 急降下
-		AirRun      // 空中走行
+		// 空中走行（AirRun）は廃止
 	};
 
 	static constexpr int MaxAbilityStack = 10;
 
+	// 仕様書 第10章：加速は時間で切れず、ダッシュが終わるまで続く
+	bool useDashStageMode = true;
+
+	// 上限の段階数
+	int maxStackCount = 3;
+
 	void Update(float deltaTime) override
 	{
+		// 段階制のときは時間で切れない
+		if (useDashStageMode)
+		{
+			return;
+		}
+
 		if (isPaused || remainingTime <= 0.f)
 		{
 			return;
@@ -38,7 +50,12 @@ public:
 
 	void AddStack()
 	{
-		++stackCount;
+		// 仕様書 第10章：上限の段階数を超えない
+		if (stackCount < maxStackCount)
+		{
+			++stackCount;
+		}
+
 		remainingTime = boostDuration;
 	}
 
@@ -72,7 +89,7 @@ public:
 
 	float GetMoveSpeed(float baseSpeed) const
 	{
-		if (remainingTime <= 0.0f)
+		if (!useDashStageMode && remainingTime <= 0.0f)
 		{
 			return baseSpeed;
 		}
@@ -119,8 +136,8 @@ public:
 	// 現在のスタック数で能力が使用可能か確認する
 	bool HasAbility(BoostAbility ability) const
 	{
-		// 加速時間が切れていたら能力は使えない
-		if (remainingTime <= 0.f || stackCount <= 0)
+		// 段階が0なら能力は使えない（時間制のときは時間切れでも使えない）
+		if ((!useDashStageMode && remainingTime <= 0.f) || stackCount <= 0)
 		{
 			return false;
 		}
@@ -185,19 +202,19 @@ private:
 
 	// 各スタック数で使用できる能力を保存する
 	// 行がスタック数
-	// 列は壁のぼり、壁破壊、急降下、空中走行
-		std::array<std::array<bool, 4>, 10> abilitySettings =
+	// 列は壁のぼり、壁破壊、急降下
+	// 壊れる壁は 1 段階目から壊せる
+		std::array<std::array<bool, 3>, 10> abilitySettings =
 	{ {
-		{ true,  false, false, false }, // 1スタック
-		{ true,  true,  false, false }, // 2スタック
-		{ true,  true,  true,  false },
-		{ true,  true,  true,  false },// 3スタック
-		{ true,  true,  true,  false },
-		{ true,  true,  true,  false },
-		{ true,  true,  true,  false },
-		{ true,  true,  true,  false },
-		{ true,  true,  true,  false },
-		{ true,  true,  true,  false }
-
+		{ true,  true,  false }, // 1スタック
+		{ true,  true,  true  }, // 2スタック
+		{ true,  true,  true  }, // 3スタック
+		{ true,  true,  true  },
+		{ true,  true,  true  },
+		{ true,  true,  true  },
+		{ true,  true,  true  },
+		{ true,  true,  true  },
+		{ true,  true,  true  },
+		{ true,  true,  true  }
 	} };
 };

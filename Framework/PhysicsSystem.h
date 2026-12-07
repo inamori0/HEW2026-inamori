@@ -196,6 +196,22 @@ private:
 	float restitutionSlop = 8.f;
 
 	float positionSlop = 0.05f;
+
+	// プレイヤーを上下から支えるのに必要な、横方向の重なり。
+	// これより細い引っかかりでは体を支えない
+	float playerSupportMinOverlap = 6.0f;
+
+	// すり抜け床に乗れる判定の余裕。
+	// 落下中は 1 フレームぶんの移動量も足して見る
+	float oneWaySupportSlop = 4.0f;
+
+	// 横に並んだタイルの継ぎ目対策。
+	// 相手の上面が足元とこれだけ近い高さなら、
+	// それは壁ではなく床なので横向きの接触を無視する
+	float seamIgnoreHeight = 4.0f;
+
+	// 直前のフレームの経過時間
+	float lastDeltaTime = 1.0f / 60.0f;
 	float positionPercent = 0.8f;
 
 	// normal.y beyond this counts as "supported" for sleep purposes (~45 degrees)

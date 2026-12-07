@@ -1,0 +1,437 @@
+﻿#include "PrefabRegistry.h"
+
+#include "GameObject.h"
+#include "PhysicsTest.h"
+
+#include "BoxCollider2D.h"
+#include "CameraController.h"
+#include "PlayerController.h"
+#include "Rigidbody2DComponent.h"
+#include "TextLabel.h"
+#include "PlatformLayoutComponent.h"
+#include "AnimatorComponent.h"
+#include "CheckpointComponent.h"
+#include "CheckpointLayoutComponent.h"
+#include "RetryTransitionComponent.h"
+#include "SpeedBoostComponent.h"
+#include "BreakableObjectComponent.h"
+#include "BreakableLayoutComponent.h"
+#include "OneWayPlatformLayoutComponent.h"
+#include "PlayerAudioComponent.h"
+#include "WarpComponent.h"
+#include "GoalComponent.h"
+#include "StaminaComponent.h"
+#include "AccelerationDeviceComponent.h"
+#include "AfterImageComponent.h"
+
+void RegisterPrefabs()
+{
+	// player
+	PrefabRegistry::Instance().Register("player", [](GameObject& object)
+	{
+		object.SetTag(ObjectTag::PLAYER);
+
+		// physics
+		auto& playerRb = object.AddComponent<Rigidbody2DComponent>(*object.GetTransform(), 1.f);
+		playerRb.SetFreezeRotation(true);
+		playerRb.SetGravity(800.f);
+		// 横 1 マス × 縦 2 マス（見た目と同じ大きさ）
+		object.AddComponent<BoxCollider2D>(
+			DirectX::XMFLOAT2(0.5f, 0.5f), DirectX::XMFLOAT2(0.f, 0.f), false, *object.GetTransform());
+
+		// animation
+		auto& anim = object.AddComponent<AnimatorComponent>(object.GetRenderer());
+		anim.SetRenderLayer(RenderLayer::Player);
+		anim.SetSortOrder(0);
+		//待機中に表示する
+		// 待機（4 コマ）
+		anim.AddAnimation("StaticRight", L"../../assets/player/player_idle_r.png", L"../../assets/player/player_idle_r.json");
+		anim.AddAnimation("StaticLeft",  L"../../assets/player/player_idle_l.png", L"../../assets/player/player_idle_l.json");
+
+		// 歩き（8 コマ）
+		anim.AddAnimation("WalkRight", L"../../assets/player/player_walk_r.png", L"../../assets/player/player_walk_r.json");
+		anim.AddAnimation("WalkLeft",  L"../../assets/player/player_walk_l.png", L"../../assets/player/player_walk_l.json");
+
+		// ジャンプ（かがむ → 上昇 → 落下の 3 コマ）
+		anim.AddAnimation("JumpRight", L"../../assets/player/player_jump_r.png", L"../../assets/player/player_jump_r.json");
+		anim.AddAnimation("JumpLeft",  L"../../assets/player/player_jump_l.png", L"../../assets/player/player_jump_l.json");
+
+		// ダッシュ（前傾の 6 コマ）
+		anim.AddAnimation("DashRight", L"../../assets/player/player_dash_r.png", L"../../assets/player/player_dash_r.json");
+		anim.AddAnimation("DashLeft",  L"../../assets/player/player_dash_l.png", L"../../assets/player/player_dash_l.json");
+
+		// スライディング
+		anim.AddAnimation("SlideRight", L"../../assets/player/player_slide_r.png", L"../../assets/player/player_slide_r.json");
+		anim.AddAnimation("SlideLeft",  L"../../assets/player/player_slide_l.png", L"../../assets/player/player_slide_l.json");
+
+		// 待機はゆっくりループ
+		anim.SetAnimationRange("StaticRight", 0, 3, 6.0f, true);
+		anim.SetAnimationRange("StaticLeft",  0, 3, 6.0f, true);
+
+		// 歩き
+		anim.SetAnimationRange("WalkRight", 0, 7, 14.0f, true);
+		anim.SetAnimationRange("WalkLeft",  0, 7, 14.0f, true);
+
+		// ジャンプは一度だけ再生し、落下の絵で止める
+		anim.SetAnimationRange("JumpRight", 0, 2, 12.0f, false);
+		anim.SetAnimationRange("JumpLeft",  0, 2, 12.0f, false);
+
+		// ダッシュは速くループ
+		anim.SetAnimationRange("DashRight", 0, 5, 20.0f, true);
+		anim.SetAnimationRange("DashLeft",  0, 5, 20.0f, true);
+
+		anim.SetAnimationRange("SlideRight", 0, 2, 12.0f, true);
+		anim.SetAnimationRange("SlideLeft",  0, 2, 12.0f, true);
+
+		// 最初に表示するアニメーションを決める。
+		anim.SetCurrAnimation("StaticRight");
+
+		// AddAnimation() が画像のフレーム寸法をScaleへ設定するため、
+		// 全アニメーションの登録後にプレイヤーの表示サイズを設定する。
+		object.GetTransform()->SetScale({ 64.0f, 128.0f, 1.0f });
+
+		// ダッシュ中の残像
+		object.AddComponent<AfterImageComponent>();
+
+		//加速
+		object.AddComponent<SpeedBoostComponent>();
+
+		//スタミナ（試用なので消して差し替えてね）
+		object.AddComponent<StaminaComponent>();
+
+		//プレイヤーのSE管理
+		object.AddComponent<PlayerAudioComponent>();
+
+		// script
+		auto& controller = object.AddComponent<PlayerController>();
+		controller.SetInput(object.GetContext().keyboard, object.GetContext().mouse);
+		object.AddComponent<CameraController>();
+
+		//トランジション
+		object.AddComponent<RetryTransitionComponent>();
+
+		auto& label = object.AddComponent<TextLabel>();
+		label.posOffset = { 10.f, 0.f };
+		label.isDrawingScreen = true;
+	});
+
+	// block (physics sample)
+	PrefabRegistry::Instance().Register("block", [](GameObject& object)
+	{
+		object.SetTag(ObjectTag::BLOCK);
+
+		auto& anim = object.AddComponent<AnimatorComponent>(object.GetRenderer());
+		anim.SetRenderLayer(RenderLayer::Default);
+		anim.SetSortOrder(0);
+		anim.SetStatic(L"../../assets/jinx.jpg");
+
+		object.GetTransform()->SetScale(0.05f);
+
+		auto& rb = object.AddComponent<Rigidbody2DComponent>(*object.GetTransform(), 1.0f);
+		rb.SetGravity(500.f);
+
+		object.AddComponent<BoxCollider2D>(
+			DirectX::XMFLOAT2(0.5f, 0.5f),
+			DirectX::XMFLOAT2(0.f, 0.f),
+			false,
+			*object.GetTransform());
+
+		object.AddComponent<PhysicsTest>();
+	});
+
+	//プラットフォーム
+	PrefabRegistry::Instance().Register("platform_layout", [](GameObject& object)
+		{
+			//object.AddComponent<PlatformLayoutComponent>();
+		});
+	//編集モードで個別配置する地面
+	PrefabRegistry::Instance().Register("platform", [](GameObject& object)
+		{
+			object.SetTag(ObjectTag::GROUND);
+
+			// 地面の見た目：64px のタイルを繰り返して貼る
+			auto& anim =
+				object.AddComponent<AnimatorComponent>(object.GetRenderer());
+			anim.SetRenderLayer(RenderLayer::Default);
+			anim.SetSortOrder(0);
+			anim.SetStatic(L"../../assets/tile_ground.png");
+			anim.SetTileSize({ 64.0f, 64.0f });
+
+			// 初期サイズ。編集モードのインスペクターから変更できる
+			// 1 マス（64px）にそろえる
+			object.GetTransform()->SetScale({ 64.0f, 64.0f, 1.0f });
+
+			// 動かない地面として設定
+			auto& platformRb =
+				object.AddComponent<Rigidbody2DComponent>(
+					*object.GetTransform(),
+					1.0f);
+			platformRb.SetGravity(0.0f);
+			platformRb.SetIsStatic(true);
+
+			// 通常の当たり判定。triggerはfalse
+			object.AddComponent<BoxCollider2D>(
+				DirectX::XMFLOAT2(0.5f, 0.5f),
+				DirectX::XMFLOAT2(0.0f, 0.0f),
+				false,
+				*object.GetTransform());
+		});
+	// チェックポイント
+	PrefabRegistry::Instance().Register("checkpoint", [](GameObject& object)
+		{
+			object.SetTag(ObjectTag::CHECKPOINT);
+
+			// チェックポイントの画像とアニメーションを管理する。
+			auto& anim = object.AddComponent<AnimatorComponent>(object.GetRenderer());
+			anim.SetRenderLayer(RenderLayer::Default);
+			anim.SetSortOrder(1);
+
+			// プレイヤーが触れるまでは、これまで使っていた静止画像を表示する。
+			anim.SetStatic(L"../../assets/flag.png");
+
+			// プレイヤーが触れた後に再生する旗のアニメーションを登録する。
+			anim.AddAnimation(
+				"Activated",
+				L"../../assets/sprite_ship/sprite_ship/sprite_ship/spritesheet.png",
+				L"../../assets/sprite_ship/sprite_ship/sprite_ship/spritesheet.json");
+
+			// 30フレームを12 FPSで繰り返し再生する。
+			anim.SetAnimationRange("Activated", 0, 29, 12.0f, true);
+
+			// 静止画像・シート画像の登録で変わったサイズを、表示用の大きさに設定する。
+			// 1 マス（64px）にそろえる
+			object.GetTransform()->SetScale({ 64.0f, 64.0f, 1.0f });
+
+			// チェックポイントを物理的に動かない状態にする。
+			auto& checkpointRb =
+				object.AddComponent<Rigidbody2DComponent>(*object.GetTransform(), 1.0f);
+			checkpointRb.SetGravity(0.0f);
+			checkpointRb.SetIsStatic(true);
+
+			// プレイヤーが触れたことを検知するTrigger判定。
+			object.AddComponent<BoxCollider2D>(
+				DirectX::XMFLOAT2(0.5f, 0.5f),
+				DirectX::XMFLOAT2(0.0f, 0.0f),
+				true,
+				*object.GetTransform());
+
+			// 接触時の復帰地点登録と、アニメーション開始を担当する。
+			object.AddComponent<CheckpointComponent>();
+		});
+	PrefabRegistry::Instance().Register("checkpoint_layout", [](GameObject& object)
+		{
+			object.AddComponent<CheckpointLayoutComponent>();
+		});
+
+	// 壊せるオブジェクトの配置
+	PrefabRegistry::Instance().Register("breakable_layout", [](GameObject& object)
+		{
+			object.AddComponent<BreakableLayoutComponent>();
+		});
+
+	//針
+	PrefabRegistry::Instance().Register("spike", [](GameObject& object)
+		{
+			object.SetTag(ObjectTag::SPIKE);
+
+			// 針の見た目（絵の下 3 分の 2 が当たり判定と同じ高さ）
+			auto& anim =
+				object.AddComponent<AnimatorComponent>(object.GetRenderer());
+			anim.SetRenderLayer(RenderLayer::Default);
+			anim.SetSortOrder(0);
+			anim.SetStatic(L"../../assets/tile_spike.png");
+			object.GetTransform()->SetScale({ 64.f, 64.f, 1.f });
+		
+			auto& spikeRb = object.AddComponent<Rigidbody2DComponent>(
+				*object.GetTransform(), 1.0f);
+
+			spikeRb.SetGravity(0.0f);
+			spikeRb.SetIsStatic(true);
+
+			// 下をそろえて、高さは 1 マスの 3 分の 2
+			object.AddComponent<BoxCollider2D>(
+				DirectX::XMFLOAT2(0.5f, 1.0f / 3.0f),
+				DirectX::XMFLOAT2(0.0f, -1.0f / 6.0f),
+				true,
+				*object.GetTransform());
+		});
+
+
+
+
+	// 壊れる床
+	PrefabRegistry::Instance().Register("breakable_floor", [](GameObject& object)
+		{
+			object.SetTag(ObjectTag::GROUND);
+
+			auto& rb = object.AddComponent<Rigidbody2DComponent>(
+				*object.GetTransform(), 1.0f);
+
+			rb.SetGravity(0.0f);
+			rb.SetIsStatic(true);
+
+			object.AddComponent<BoxCollider2D>(
+				DirectX::XMFLOAT2(0.5f, 0.5f),
+				DirectX::XMFLOAT2(0.0f, 0.0f),
+				false,
+				*object.GetTransform());
+
+			auto& breakable = object.AddComponent<BreakableObjectComponent>();
+			breakable.SetBreakType(
+				BreakableObjectComponent::BreakType::Dive);
+		});
+
+	// 壊れる壁
+	PrefabRegistry::Instance().Register("breakable_wall", [](GameObject& object)
+		{
+			object.SetTag(ObjectTag::GROUND);
+
+			// 壊れる壁の見た目
+			auto& anim =
+				object.AddComponent<AnimatorComponent>(object.GetRenderer());
+			anim.SetRenderLayer(RenderLayer::Default);
+			anim.SetSortOrder(0);
+			anim.SetStatic(L"../../assets/tile_breakable.png");
+			anim.SetTileSize({ 64.0f, 64.0f });
+
+			object.GetTransform()->SetScale({ 64.0f, 64.0f, 1.0f });
+
+			auto& rb = object.AddComponent<Rigidbody2DComponent>(
+				*object.GetTransform(), 1.0f);
+
+			rb.SetGravity(0.0f);
+			rb.SetIsStatic(true);
+
+			object.AddComponent<BoxCollider2D>(
+				DirectX::XMFLOAT2(0.5f, 0.5f),
+				DirectX::XMFLOAT2(0.0f, 0.0f),
+				false,
+				*object.GetTransform());
+
+			auto& breakable = object.AddComponent<BreakableObjectComponent>();
+			breakable.SetBreakType(
+				BreakableObjectComponent::BreakType::Boost);
+		});
+
+
+
+	// 片方向足場
+	PrefabRegistry::Instance().Register("one_way_platform",
+		[](GameObject& object)
+		{
+			object.SetTag(ObjectTag::ONE_WAY_PLATFORM);
+
+			// 片方向足場の見た目
+			auto& anim =
+				object.AddComponent<AnimatorComponent>(object.GetRenderer());
+			anim.SetRenderLayer(RenderLayer::Default);
+			anim.SetSortOrder(0);
+			anim.SetStatic(L"../../assets/tile_oneway.png");
+			anim.SetTileSize({ 64.0f, 64.0f });
+
+			// 1 マス（64px）にそろえる
+			object.GetTransform()->SetScale({ 64.0f, 64.0f, 1.0f });
+
+			auto& rb = object.AddComponent<Rigidbody2DComponent>(
+				*object.GetTransform(), 1.0f);
+
+			rb.SetGravity(0.0f);
+			rb.SetIsStatic(true);
+
+			// 下をそろえて、高さは 1 マスの 4 分の 1
+			object.AddComponent<BoxCollider2D>(
+				DirectX::XMFLOAT2(0.5f, 0.125f),
+				DirectX::XMFLOAT2(0.0f, -0.375f),
+				false,
+				*object.GetTransform());
+		});
+
+	// 片方向足場の配置
+	PrefabRegistry::Instance().Register("one_way_platform_layout",
+		[](GameObject& object)
+		{
+			//object.AddComponent<OneWayPlatformLayoutComponent>();
+		});
+
+	//共通ワープのトリガー。移動先はシーンごとにインスペクターで設定
+	PrefabRegistry::Instance().Register("warp", [](GameObject& object)
+		{
+			object.SetName("Warp");
+
+			//Triggerの大きさ。
+			object.GetTransform()->SetScale({ 80.0f,160.0f,1.0f });
+
+			auto& warpRb = object.AddComponent<Rigidbody2DComponent>(*object.GetTransform(), 1.0f);
+
+			warpRb.SetGravity(0.0f);
+			warpRb.SetIsStatic(true);
+
+			//Triggerなのでプレイヤーを押さず接触の検知のみ
+			object.AddComponent<BoxCollider2D>(
+				DirectX::XMFLOAT2(0.5f, 0.5f),
+				DirectX::XMFLOAT2(0.0f, 0.0f),
+				true,
+				*object.GetTransform());
+
+			object.AddComponent<WarpComponent>();
+		});
+
+	PrefabRegistry::Instance().Register("goal", [](GameObject& object)
+		{
+			object.SetName("Goal");
+
+			// ゴールの見た目
+			auto& anim =
+				object.AddComponent<AnimatorComponent>(object.GetRenderer());
+			anim.SetRenderLayer(RenderLayer::Default);
+			anim.SetSortOrder(0);
+			anim.SetStatic(L"../../assets/tile_goal.png");
+
+			//初期サイズ。編集モードで変更可
+			// 1 マス（64px）にそろえる
+			object.GetTransform()->SetScale({ 64.0f, 64.0f, 1.0f });
+
+			//Trigger
+			auto& goalRb = object.AddComponent<Rigidbody2DComponent>(*object.GetTransform(), 1.0f);
+
+			goalRb.SetGravity(0.0f);
+			goalRb.SetIsStatic(true);
+
+			object.AddComponent<BoxCollider2D>(
+				DirectX::XMFLOAT2(0.5f, 0.5f),
+				DirectX::XMFLOAT2(0.0f, 0.0f),
+				true,	//Triggerのみでプレイヤーを押さない
+				*object.GetTransform());
+
+			object.AddComponent<GoalComponent>();
+		});
+
+
+	//加速装置
+	PrefabRegistry::Instance().Register("acceleration_device", [](GameObject& object)
+		{
+			object.SetName("AccelerationDevice");
+
+			// 加速装置の見た目
+			auto& anim =
+				object.AddComponent<AnimatorComponent>(object.GetRenderer());
+			anim.SetRenderLayer(RenderLayer::Default);
+			anim.SetSortOrder(0);
+			anim.SetStatic(L"../../assets/tile_boost.png");
+			object.GetTransform()->SetScale({ 64.0f,64.0f,1.0f });
+
+			auto& deviceRb = object.AddComponent<Rigidbody2DComponent>(*object.GetTransform(), 1.0f);
+
+			deviceRb.SetGravity(0.0f);
+			deviceRb.SetIsStatic(true);
+
+			object.AddComponent<BoxCollider2D>(
+				DirectX::XMFLOAT2(0.5f, 0.5f),
+				DirectX::XMFLOAT2(0.0f, 0.0f),
+				true,	//Trigger
+				*object.GetTransform());
+
+			object.AddComponent<AccelerationDeviceComponent>();
+		});
+}
+

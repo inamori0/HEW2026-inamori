@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include <DirectXMath.h>
 #include <cstdint>
 #include <string>
@@ -23,9 +23,25 @@ public:
 	void Draw(SceneManager& sceneManager, Camera2D& camera);
 	void ToggleVisible();
 
+	// 表示の切替と、編集モード／プレイモードの切替をまとめて行う。
+	// （F1 で「エディターを出して編集モード」までいくため）
+	void ToggleVisible(SceneManager& sceneManager);
+
+	// 編集モード中の表示倍率（マウスホイールで変わる）
+	float GetViewRange() const
+	{
+		return editorViewRange;
+	}
+
 	bool IsVisible() const
 	{
 		return isVisible;
+	}
+
+	// 当たり判定の枠を表示するか
+	bool ShowColliders() const
+	{
+		return showColliders;
 	}
 
 	bool IsPaused() const
@@ -82,6 +98,7 @@ private:
 	void DrawPrefabPalette(Scene& scene, const Camera2D& camera);
 	void DrawDebug(PhysicsSystem& physics, RenderSystem& render);
 	void HandleCamPan(Camera2D& camera);
+	void HandleCamZoom();
 
 	void ValidateSelection(Scene& scene);
 
@@ -98,15 +115,56 @@ private:
 	// グリッド・矩形ツール
 	bool IsRectToolActive() const
 	{
-		return IsEditMode() && !rectPrefab.empty();
+		return IsEditMode() && !isAreaToolActive && !rectPrefab.empty();
 	}
 
 	bool IsRectPrefab(const std::string& prefabName) const;
 	void HandleRectTool(Scene& scene, const Camera2D& camera);
 	void CancelRectTool();
+
+	// ブラシ：パレットで選んだものを、マウス位置に置き続ける
+	bool IsBrushActive() const
+	{
+		return IsEditMode() && !isAreaToolActive &&
+			(!brushPrefab.empty() || isEraser);
+	}
+
+	void HandleBrush(Scene& scene, const Camera2D& camera);
+	void DrawBrushPreview(const Camera2D& camera);
+	void CancelBrush();
 	void DrawGrid(const Camera2D& camera);
 	void DrawRectPreview(const Camera2D& camera);
 	void DrawColliderOutlines(Scene& scene, const Camera2D& camera);
+
+	// エリア（カメラが映す範囲）
+	void DrawAreaWindow(Scene& scene);
+	void HandleAreaTool(const Camera2D& camera);
+	void DrawAreas(const Camera2D& camera);
+
+	// プレイ中のカメラ描画範囲を枠で示す
+	void DrawCameraView(Scene& scene, const Camera2D& camera);
+
+	// 隠しブロックの場所を編集モードだけで示す
+	void DrawHiddenBlocks(Scene& scene, const Camera2D& camera);
+
+	// エリアの範囲をドラッグで変える
+	void DrawAreaHandles(const Camera2D& camera);
+	int PickAreaHandle(const Camera2D& camera, DirectX::XMFLOAT2 mouse) const;
+	void ResizeArea(const Camera2D& camera, DirectX::XMFLOAT2 mouse);
+
+	// コライダーの大きさをドラッグで変える
+	void DrawColliderHandles(Camera2D& camera);
+	int PickColliderHandle(
+		GameObject& obj, Camera2D& camera, DirectX::XMFLOAT2 mouse);
+	void ResizeCollider(
+		GameObject& obj, Camera2D& camera, DirectX::XMFLOAT2 mouse);
+
+	// 置こうとしているマスを空ける。
+	// 別の種類が置いてあれば消して上書きし、置いてよければ true を返す
+	bool PrepareCell(
+		Scene& scene,
+		DirectX::XMFLOAT2 point,
+		const std::string& prefabName);
 	DirectX::XMFLOAT2 SnapToGrid(DirectX::XMFLOAT2 pos, const DirectX::XMFLOAT3& scale) const;
 
 	// Undo/Redo
@@ -152,11 +210,47 @@ private:
 	float gridSize = 64.f;
 	bool isGridEnabled = true;
 
+	// 当たり判定の枠を表示するか
+	bool showColliders = true;
+
+	// 編集モード中の表示倍率。大きいほど広く映る
+	float editorViewRange = 1.f;
+
 	// 矩形ツールで配置するプレハブ（ドラッグした範囲に 1 つだけ生成してスケールを合わせる）
-	std::vector<std::string> rectPrefabNames = { "platform", "one_way_platform", "breakable_floor", "breakable_wall" };
+	std::vector<std::string> rectPrefabNames = { "platform", "one_way_platform", "breakable_wall" };
 	std::string rectPrefab;
 	bool isRectDragging = false;
 	DirectX::XMFLOAT2 rectDragStart = {};
+
+	// エリア：ドラッグでカメラの範囲を作る
+	bool isAreaToolActive = false;
+	bool isAreaDragging = false;
+	DirectX::XMFLOAT2 areaDragStart = {};
+	int selectedArea = -1;
+	bool showAreas = true;
+	bool showCameraView = true;
+	bool showHiddenBlocks = true;
+
+	// つかんでいるコライダーの取っ手（-1 = つかんでいない）
+	int colliderHandle = -1;
+	bool isColliderResizing = false;
+
+	// つかんでいるエリアの取っ手（-1 = つかんでいない）
+	int areaHandle = -1;
+	bool isAreaResizing = false;
+	bool showAreaWindow = true;
+
+	// 物理のデバッグ表示（普段は出さない）
+	bool showDebugWindow = false;
+
+	// 編集モードに入った直後にプレイヤーを選ぶ
+	bool selectPlayerOnNextDraw = true;
+
+	// ブラシ：選んだものを置き続ける（消しゴムを含む）
+	std::string brushPrefab;
+	bool isEraser = false;
+	bool hasPaintedCell = false;
+	DirectX::XMFLOAT2 paintedCell = {};
 
 	// Undo/Redo
 	std::vector<HistoryEntry> undoHistory;

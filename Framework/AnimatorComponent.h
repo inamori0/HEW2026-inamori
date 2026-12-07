@@ -1,4 +1,5 @@
-#pragma once
+﻿#pragma once
+#include <DirectXMath.h>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -22,6 +23,13 @@ public:
 	AnimatorComponent(Renderer& renderer);
 	void AddAnimation(const std::string& animName, const std::wstring& spritePath, const std::wstring& spriteJson);
 	void SetStatic(const std::wstring& spritePath);
+
+	// タイルセット：縦横に並んだ絵から 1 コマだけ出す。
+	// コマの選択は SetAnimationRange("Static", n, n, 1.f, false) で行う
+	void SetSheet(const std::wstring& spritePath, int cols, int rows);
+
+	// 地形など：画像を引き伸ばさず、この大きさで繰り返して貼る（{0,0} で無効）
+	void SetTileSize(DirectX::XMFLOAT2 sizeInPixels) { tileSize = sizeInPixels; }
 	AnimationEntry& GetCurrAnimation() const;
 	std::string& GetCurrAnimName() const;
 	bool SetCurrAnimation(const std::string& animName);
@@ -75,6 +83,9 @@ private:
 
 	RenderLayer renderLayer = RenderLayer::Default;
 	int sortOrder = 0;
+
+	// 1 タイルの大きさ（px）。{0,0} なら引き伸ばし
+	DirectX::XMFLOAT2 tileSize = { 0.f, 0.f };
 
 	bool enabled = true;
 

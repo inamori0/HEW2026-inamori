@@ -8,8 +8,14 @@ class CameraController : public MonoBehavior
 {
 public:
 	// 画面に映す範囲
-	// 通常範囲に対しての比率
-	static constexpr float gameplayViewRange = 0.65f;
+	// 通常範囲に対しての比率。編集モードから調整する
+	static inline float gameplayViewRange = 0.65f;
+
+	// カメラが追従する速さ。大きくすると速く、小さくするとゆっくり動く
+	float followSharpness = 8.0f;
+
+	// 部屋が切り替わるときにかける時間
+	float transitionDuration = 0.60f;
 
 
 	void Awake() override;
@@ -39,10 +45,6 @@ private:
 	float viewHeight = 768.0f;
 
 	float transitionTimer = 0.0f;
-	float transitionDuration = 0.60f;
 
 	bool isTransitioning = false;
-
-	// カメラが追従する速さ。大きくすると速く、小さくするとゆっくり動く。
-	float followSharpness = 8.0f;
 };

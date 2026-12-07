@@ -1,0 +1,71 @@
+﻿#pragma once
+
+#include <DirectXMath.h>
+
+#include "GameObject.h"
+#include "MonoBehavior.h"
+#include "TransformComponent.h"
+
+// 壊れたブロックの破片。少し飛んでから縮んで消える
+class BreakEffectComponent : public MonoBehavior
+{
+public:
+	// 飛んでいく速さ
+	DirectX::XMFLOAT2 velocity = { 0.f, 0.f };
+
+	// 消えるまでの時間
+	float life = 0.45f;
+
+	// 破片にかかる重力
+	float pieceGravity = 1600.f;
+
+	void SetStartScale(const DirectX::XMFLOAT3& scale)
+	{
+		startScale = scale;
+	}
+
+	void Update(float deltaTime) override
+	{
+		MonoBehavior::Update(deltaTime);
+
+		timer += deltaTime;
+
+		if (timer >= life || owner == nullptr)
+		{
+			DestroySelf();
+			return;
+		}
+
+		velocity.y -= pieceGravity * deltaTime;
+
+		TransformComponent* transform = owner->GetTransform();
+
+		if (transform == nullptr)
+		{
+			return;
+		}
+
+		const DirectX::XMFLOAT3 position = transform->GetPosition();
+
+		transform->SetPosition(
+			{
+				position.x + velocity.x * deltaTime,
+				position.y + velocity.y * deltaTime,
+				position.z
+			});
+
+		// 残り時間に合わせて小さくする
+		const float ratio = 1.f - timer / life;
+
+		transform->SetScale(
+			{
+				startScale.x * ratio,
+				startScale.y * ratio,
+				1.f
+			});
+	}
+
+private:
+	float timer = 0.f;
+	DirectX::XMFLOAT3 startScale = { 24.f, 24.f, 1.f };
+};

@@ -1,0 +1,160 @@
+﻿#pragma once
+
+#include <memory>
+#include <random>
+
+#include "AnimatorComponent.h"
+#include "BreakEffectComponent.h"
+#include "GameObject.h"
+#include "MonoBehavior.h"
+#include "RenderLayer.h"
+#include "Scene.h"
+#include "SoundManager.h"
+#include "TransformComponent.h"
+#include "WaveData.h"
+
+class BreakableObjectComponent : public MonoBehavior
+{
+public:
+    // 壊れる条件の種類
+    enum class BreakType
+    {
+        Dive,   // 急降下で壊す
+        Boost   // 加速で壊す
+    };
+
+    void SetBreakType(BreakType type)
+    {
+        breakType = type;
+    }
+
+    BreakType GetBreakType() const
+    {
+        return breakType;
+    }
+
+    void Break() const
+    {
+        if (isBroken)
+        {
+            return;
+        }
+
+        isBroken = true;
+
+        SpawnPieces();
+        PlayBreakSound();
+
+        DestroySelf();
+    }
+
+private:
+    // 壊れた瞬間に破片を飛ばす
+    void SpawnPieces() const
+    {
+        if (owner == nullptr)
+        {
+            return;
+        }
+
+        Scene* scene = owner->GetContext().gameScene;
+
+        if (scene == nullptr)
+        {
+            return;
+        }
+
+        const DirectX::XMFLOAT3 center =
+            owner->GetTransform()->GetPosition();
+
+        // 四隅へ飛ばす
+        const DirectX::XMFLOAT2 offsets[pieceCount] =
+        {
+            { -16.f,  16.f },
+            {  16.f,  16.f },
+            { -16.f, -16.f },
+            {  16.f, -16.f }
+        };
+
+        const DirectX::XMFLOAT2 speeds[pieceCount] =
+        {
+            { -220.f, 420.f },
+            {  220.f, 420.f },
+            { -300.f, 160.f },
+            {  300.f, 160.f }
+        };
+
+        for (int i = 0; i < pieceCount; ++i)
+        {
+            GameObject* piece = scene->Add2DObject();
+
+            if (piece == nullptr)
+            {
+                continue;
+            }
+
+            piece->SetName("BreakPiece");
+
+            AnimatorComponent& anim =
+                piece->AddComponent<AnimatorComponent>(piece->GetRenderer());
+
+            anim.SetRenderLayer(RenderLayer::Default);
+            anim.SetSortOrder(8);
+            anim.SetStatic(L"../../assets/tile_breakable.png");
+
+            const DirectX::XMFLOAT3 pieceScale = { 26.f, 26.f, 1.f };
+
+            piece->GetTransform()->SetScale(pieceScale);
+
+            piece->GetTransform()->SetPosition(
+                {
+                    center.x + offsets[i].x,
+                    center.y + offsets[i].y,
+                    center.z
+                });
+
+            BreakEffectComponent& effect =
+                piece->AddComponent<BreakEffectComponent>();
+
+            effect.velocity = speeds[i];
+            effect.SetStartScale(pieceScale);
+            effect.life = 0.4f + 0.1f * static_cast<float>(i % 2);
+        }
+    }
+
+    // 壊れた音を鳴らす
+    void PlayBreakSound() const
+    {
+        if (owner == nullptr)
+        {
+            return;
+        }
+
+        // 読み込みは最初の1回だけ
+        static std::shared_ptr<WaveData> breakSound = []()
+            {
+                auto sound = std::make_shared<WaveData>();
+
+                std::string errorMessage;
+
+                if (!sound->Load(L"../../assets/sounds/Break.wav", errorMessage))
+                {
+                    sound.reset();
+                }
+
+                return sound;
+            }();
+
+        if (breakSound == nullptr || !breakSound->IsLoaded())
+        {
+            return;
+        }
+
+        owner->GetContext().soundManager.PlaySE(breakSound, 0.9f);
+    }
+
+    static constexpr int pieceCount = 4;
+
+    BreakType breakType = BreakType::Dive;
+    mutable bool isBroken = false;
+};

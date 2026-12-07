@@ -79,6 +79,12 @@ void SoundManager::Update()
 
 bool SoundManager::PlaySE(const std::shared_ptr<const WaveData>& sound, float volume)
 {
+	// 音を出さない設定なら、ここで止める
+	if (isMuted)
+	{
+		return false;
+	}
+
 	//初期化前、または空の音声データなら再生しない
 	if (xAudio == nullptr || !sound || !sound->IsLoaded())
 	{
@@ -173,6 +179,12 @@ bool SoundManager::PlayBGM(
 	const std::shared_ptr<const WaveData>& sound,
 	float volume)
 {
+	// 音を出さない設定なら、ここで止める
+	if (isMuted)
+	{
+		return false;
+	}
+
 	// XAudio2の初期化前、またはWAVの読み込み失敗時は再生しない
 	if (xAudio == nullptr || !sound || !sound->IsLoaded())
 	{

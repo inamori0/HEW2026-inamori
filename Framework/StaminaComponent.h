@@ -37,6 +37,18 @@ public:
 		return maxStamina;
 	}
 
+	//アクションに必要な最低スタミナ量
+	float GetMinimumActivationAmount() const
+	{
+		return minimumActivationAmount;
+	}
+
+	//一秒あたりの回復量
+	float GetRecoveryPerSecond() const
+	{
+		return recoveryPerSecond;
+	}
+
 	float GetRatio() const
 	{
 		if (maxStamina <= 0.0f)

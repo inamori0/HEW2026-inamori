@@ -65,4 +65,11 @@ private:
 
 	//COMを初期化したか
 	bool isComInitialized = false;
+
+public:
+	// true の間は BGM も SE も鳴らさない。
+	// 音を戻すときは false にする
+	bool isMuted = true;
+
+private:
 };

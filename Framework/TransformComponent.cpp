@@ -1,4 +1,4 @@
-#include "TransformComponent.h"
+﻿#include "TransformComponent.h"
 
 TransformComponent::TransformComponent(DirectX::XMFLOAT3 pos, DirectX::XMFLOAT3 rot, DirectX::XMFLOAT3 scale) :
 	position(pos),
@@ -9,9 +9,38 @@ TransformComponent::TransformComponent(DirectX::XMFLOAT3 pos, DirectX::XMFLOAT3 
 
 DirectX::XMMATRIX TransformComponent::GetMatrix() const
 {
-	return DirectX::XMMatrixScaling(scale.x, scale.y, scale.z)
+	// 見た目だけの伸縮をかける。visualScale が {1,1} の間は何も変わらない
+	const float visualX = scale.x * visualScale.x;
+	const float visualY = scale.y * visualScale.y;
+
+	// 基準点をずらさないように戻す。
+	// 四角形は -0.5〜0.5 なので、基準点 p は p * visualScale へ移る。
+	// その差を打ち消せば、足元を床につけたまま伸び縮みする
+	const float pivotShiftX = scale.x * visualPivot.x * (1.f - visualScale.x);
+	const float pivotShiftY = scale.y * visualPivot.y * (1.f - visualScale.y);
+
+	DirectX::XMMATRIX matrix =
+		DirectX::XMMatrixScaling(visualX, visualY, scale.z);
+
+	// 見た目だけの回転。基準点（既定は足元）を軸にして倒す。
+	// 伸縮をかけたあとの座標系なので、軸も伸縮後の位置で見る
+	if (visualRotation != 0.f)
+	{
+		const float pivotX = visualX * visualPivot.x;
+		const float pivotY = visualY * visualPivot.y;
+
+		matrix = matrix
+			* DirectX::XMMatrixTranslation(-pivotX, -pivotY, 0.f)
+			* DirectX::XMMatrixRotationZ(visualRotation)
+			* DirectX::XMMatrixTranslation(pivotX, pivotY, 0.f);
+	}
+
+	return matrix
 		* DirectX::XMMatrixRotationRollPitchYaw(rotation.x, rotation.y, rotation.z)
-		* DirectX::XMMatrixTranslation(position.x, position.y, position.z);
+		* DirectX::XMMatrixTranslation(
+			position.x + pivotShiftX,
+			position.y + pivotShiftY,
+			position.z);
 }
 
 void TransformComponent::Update(float deltaTime)

@@ -70,6 +70,13 @@ private:
 	void OnKeyReleased(unsigned char keycode);
 	void OnChar(unsigned char character);
 	void ClearState();
+
+public:
+	// ウィンドウにフォーカスが戻ったとき、実際に押されているキーを読み直す。
+	// 押しっぱなしのキーは「今押された」ことにして、入力が死なないようにする
+	void SyncFromSystem();
+
+private:
 	template<typename T>
 	static void TrimBuffer(std::queue<T>& buffer);
 

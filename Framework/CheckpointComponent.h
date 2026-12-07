@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "AnimatorComponent.h"
 #include "GameObject.h"
@@ -28,16 +28,9 @@ public:
 			return;
 		}
 
-		// 最後に触れた旗はアニメーション、
-		// それ以外の旗は静止画像にする。
-		if (isActivated)
-		{
-			animator->SetCurrAnimation("Activated");
-		}
-		else
-		{
-			animator->SetCurrAnimation("Static");
-		}
+		// 旗はどちらの状態でもはためき続ける。
+		// 触れる前は黒い旗、最後に触れた旗だけ色がつく
+		animator->SetCurrAnimation(isActivated ? "Wave" : "WaveDark");
 	}
 
 	void OnCollisionEnter2D(const GameObject& other) override

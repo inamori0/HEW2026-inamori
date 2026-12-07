@@ -1,20 +1,31 @@
-#include "EditorUI.h"
+﻿#include "EditorUI.h"
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <string>
 
 #include <imgui.h>
 
 #include "Camera2D.h"
 #include "GameObject.h"
+#include "ObjectTags.h"
+#include "BoxCollider2D.h"
 #include "PrefabRegistry.h"
+#include "Renderer.h"
+#include "TextureCache.h"
 #include "Scene.h"
 #include "SceneManager.h"
 #include "WindowSettings.h"
 #include "PlayerController.h"
 #include "SpeedBoostComponent.h"
 #include "WarpComponent.h"
+#include "StaminaComponent.h"
+#include "DebugLog.h"
+#include "FallingFloorComponent.h"
+#include "AutoTileComponent.h"
+#include "CameraController.h"
+#include "StageAreas.h"
 
 namespace
 {
@@ -23,6 +34,9 @@ namespace
 		auto* anim = obj.GetComponent<AnimatorComponent>();
 		return anim && anim->IsScreenSpaceEnabled();
 	}
+
+	// 編集モード中の表示倍率。EditorUI::Draw から毎フレーム入れる
+	float g_viewRange = 1.f;
 
 	DirectX::XMFLOAT2 LogicPerClientPixel()
 	{
@@ -49,20 +63,91 @@ namespace
 			return { x, y };
 		}
 
-		return { x + cam.x, y + cam.y };
+		// 表示倍率のぶんだけ、1 ピクセルが表すワールドの長さが変わる
+		return { x * g_viewRange + cam.x, y * g_viewRange + cam.y };
 	}
 
 	ImVec2 WorldToScreen(DirectX::XMFLOAT2 world, DirectX::XMFLOAT2 cam, bool screenSpace)
 	{
 		if (!screenSpace)
 		{
-			world.x -= cam.x;
-			world.y -= cam.y;
+			world.x = (world.x - cam.x) / g_viewRange;
+			world.y = (world.y - cam.y) / g_viewRange;
 		}
 
 		const DirectX::XMFLOAT2 ratio = LogicPerClientPixel();
 		return { (world.x + WIN_WIDTH * 0.5f) / ratio.x, (WIN_HEIGHT * 0.5f - world.y) / ratio.y };
 	}
+
+	// 選択中のコライダーを、ワールド上の矩形として取り出す。
+	//
+	// halfExtents と offset はスケールに対する比率なので、
+	// 実際の大きさに直してから使う。回転は見ていない
+	bool GetColliderWorldBox(
+		GameObject& obj,
+		DirectX::XMFLOAT2& outMin,
+		DirectX::XMFLOAT2& outMax)
+	{
+		auto* col = obj.GetComponent<BoxCollider2D>();
+
+		if (col == nullptr)
+		{
+			return false;
+		}
+
+		const DirectX::XMFLOAT3 pos = obj.GetTransform()->GetPosition();
+		const DirectX::XMFLOAT3 scale = obj.GetTransform()->GetScale();
+		const DirectX::XMFLOAT2 half = col->GetHalfExtents();
+		const DirectX::XMFLOAT2 offset = col->GetOffset();
+
+		const float centerX = pos.x + offset.x * scale.x;
+		const float centerY = pos.y + offset.y * scale.y;
+		const float halfX = std::abs(half.x * scale.x);
+		const float halfY = std::abs(half.y * scale.y);
+
+		outMin = { centerX - halfX, centerY - halfY };
+		outMax = { centerX + halfX, centerY + halfY };
+
+		return true;
+	}
+
+	// 取っ手は 8 個。左上から時計回り
+	DirectX::XMFLOAT2 ColliderHandlePos(
+		const DirectX::XMFLOAT2 boxMin,
+		const DirectX::XMFLOAT2 boxMax,
+		const int index)
+	{
+		const float midX = (boxMin.x + boxMax.x) * 0.5f;
+		const float midY = (boxMin.y + boxMax.y) * 0.5f;
+
+		switch (index)
+		{
+		case 0:  return { boxMin.x, boxMax.y };
+		case 1:  return { midX,     boxMax.y };
+		case 2:  return { boxMax.x, boxMax.y };
+		case 3:  return { boxMax.x, midY };
+		case 4:  return { boxMax.x, boxMin.y };
+		case 5:  return { midX,     boxMin.y };
+		case 6:  return { boxMin.x, boxMin.y };
+		default: return { boxMin.x, midY };
+		}
+	}
+
+	// その取っ手が、どの辺を動かすか
+	void ColliderHandleDirs(const int index, int& outX, int& outY)
+	{
+		static const int table[8][2] = {
+			{ -1,  1 }, {  0,  1 }, {  1,  1 }, {  1,  0 },
+			{  1, -1 }, {  0, -1 }, { -1, -1 }, { -1,  0 }
+		};
+
+		const int clamped = (index < 0 || index > 7) ? 0 : index;
+
+		outX = table[clamped][0];
+		outY = table[clamped][1];
+	}
+
+	constexpr float colliderHandleGrab = 8.f;   // 画面上のつかみ範囲
 
 	// スプライトは -0.5〜0.5 の四角形を Transform でスケール・回転したもの
 	void GetObjCorners(GameObject& obj, DirectX::XMFLOAT2 outCorners[4])
@@ -125,6 +210,56 @@ namespace
 		return !anim || !anim->IsEnabled();
 	}
 
+	// パレットで置いたものだけを探す。
+	// 背景のように当たり判定のない巨大なオブジェクトは対象にしない
+	GameObject* FindPlacedObjectAt(Scene& scene, const DirectX::XMFLOAT2 world)
+	{
+		GameObject* found = nullptr;
+		float foundArea = 0.f;
+
+		for (const auto& object : scene.GetObjects())
+		{
+			if (object->GetTag() == ObjectTag::PLAYER)
+			{
+				continue;
+			}
+
+			// 消した直後は FlushPending まで残っているので、見つけないようにする
+			if (scene.IsPendingDestroy(object.get()))
+			{
+				continue;
+			}
+
+			if (object->GetComponent<BoxCollider2D>() == nullptr)
+			{
+				continue;
+			}
+
+			const DirectX::XMFLOAT3 position = object->GetTransform()->GetPosition();
+			const DirectX::XMFLOAT3 scale = object->GetTransform()->GetScale();
+
+			const float halfX = std::abs(scale.x) * 0.5f;
+			const float halfY = std::abs(scale.y) * 0.5f;
+
+			if (world.x < position.x - halfX || world.x > position.x + halfX ||
+				world.y < position.y - halfY || world.y > position.y + halfY)
+			{
+				continue;
+			}
+
+			const float area = halfX * halfY;
+
+			// 小さいものを優先する（大きな地形の中にある針なども選べるように）
+			if (found == nullptr || area < foundArea)
+			{
+				found = object.get();
+				foundArea = area;
+			}
+		}
+
+		return found;
+	}
+
 	struct GridRect
 	{
 		DirectX::XMFLOAT2 min;
@@ -151,6 +286,9 @@ void EditorUI::Draw(SceneManager& sceneManager, Camera2D& camera)
 		return;
 	}
 
+	// 座標変換に今の倍率を渡す（編集モード以外は等倍）
+	g_viewRange = IsEditMode() ? editorViewRange : 1.f;
+
 	DrawToolbar(sceneManager);
 
 	Scene* scene = sceneManager.GetCurrScene();
@@ -161,6 +299,23 @@ void EditorUI::Draw(SceneManager& sceneManager, Camera2D& camera)
 
 	ValidateSelection(*scene);
 
+	// 編集モードに入ったらプレイヤーを選んでおく。
+	// シーンの読み直しが終わるまではフラグを消さずに待つ
+	if (selectPlayerOnNextDraw &&
+		IsEditMode() &&
+		!sceneManager.IsTransitioning())
+	{
+		for (const auto& objPtr : scene->GetObjects())
+		{
+			if (objPtr->GetTag() == ObjectTag::PLAYER)
+			{
+				selectedObject = objPtr.get();
+				selectPlayerOnNextDraw = false;
+				break;
+			}
+		}
+	}
+
 	const bool isTransitioning = sceneManager.IsTransitioning();
 	if (isTransitioning)
 	{
@@ -170,29 +325,46 @@ void EditorUI::Draw(SceneManager& sceneManager, Camera2D& camera)
 	}
 
 	ImGui::BeginDisabled(isTransitioning);
-	DrawHierarchy(*scene);
 	DrawInspector(*scene);
-	DrawDebug(scene->GetPhysics(), scene->GetRender());
+
+	if (showDebugWindow)
+	{
+		DrawDebug(scene->GetPhysics(), scene->GetRender());
+	}
 
 	DrawPrefabPalette(*scene, camera);
+	DrawAreaWindow(*scene);
 	ImGui::EndDisabled();
-
-	DrawLayoutSave(sceneManager);
 
 	if (!isTransitioning)
 	{
 		HandleHistoryShortcuts(*scene);
 		HandleCamPan(camera);
+		HandleCamZoom();
+		HandleAreaTool(camera);
 		HandleViewportMouse(*scene, camera);
 
+		// 編集中はゲームが止まっていてコンポーネントの Update が来ないので、
+		// タイルの繋がりはここで更新する
+		if (IsEditMode())
+		{
+			AutoTileComponent::ApplyAll(*scene);
+		}
+
 		DrawGrid(camera);
+		DrawAreas(camera);
+		DrawAreaHandles(camera);
+		DrawCameraView(*scene, camera);
+		DrawHiddenBlocks(*scene, camera);
 		DrawColliderOutlines(*scene, camera);
 		DrawRectPreview(camera);
+		DrawBrushPreview(camera);
 	}
 
 	if (selectedObject)
 	{
 		DrawSelectionOutline(camera);
+		DrawColliderHandles(camera);
 	}
 }
 
@@ -209,6 +381,48 @@ void EditorUI::ToggleVisible()
 		return;
 	}
 	isPaused = true;
+}
+
+void EditorUI::ToggleVisible(SceneManager& sceneManager)
+{
+	DebugLog::Line(
+		"F1 enter visible=%d mode=%s transition=%d",
+		isVisible ? 1 : 0,
+		mode == Mode::EDIT ? "EDIT" : "PLAY",
+		sceneManager.IsTransitioning() ? 1 : 0);
+
+	if (isVisible)
+	{
+		// 編集モードならプレイモードへ戻す
+		if (mode == Mode::EDIT)
+		{
+			EnterPlayMode(sceneManager);
+
+			DebugLog::Line(
+				"F1 afterPlay mode=%s saveValid=%d msg=%s",
+				mode == Mode::EDIT ? "EDIT" : "PLAY",
+				saveValid ? 1 : 0,
+				saveMessage.c_str());
+		}
+
+		// EnterPlayMode は途中で抜けることがあるので、
+		// 閉じる処理はこちらで必ず行う
+		isVisible = false;
+		isPaused = false;
+		isDragging = false;
+		stepRequested = false;
+		isPanning = false;
+		CancelRectTool();
+		CancelBrush();
+
+		return;
+	}
+
+	// 出したらそのまま編集できるようにする
+	isVisible = true;
+	isPaused = true;
+
+	EnterEditMode(sceneManager);
 }
 
 bool EditorUI::ShouldTick()
@@ -264,15 +478,13 @@ void EditorUI::ValidateSelection(Scene& scene)
 	}
 }
 
+// インスペクターの中に出すオブジェクトの一覧
 void EditorUI::DrawHierarchy(Scene& scene)
 {
-	ImGui::SetNextWindowPos({ 10, 110.f }, ImGuiCond_FirstUseEver);
-	ImGui::SetNextWindowSize({ 200.f, 300.f }, ImGuiCond_FirstUseEver);
-	if (ImGui::Begin("ヒエラルキー"))
-	{
-		ImGui::TextDisabled("%zu objects", scene.GetObjects().size());
-		ImGui::Separator();
+	ImGui::TextDisabled("%zu objects", scene.GetObjects().size());
 
+	if (ImGui::BeginChild("objectList", { 0.f, 150.f }, ImGuiChildFlags_Borders))
+	{
 		for (auto& objPtr : scene.GetObjects())
 		{
 			GameObject* obj = objPtr.get();
@@ -286,18 +498,26 @@ void EditorUI::DrawHierarchy(Scene& scene)
 		}
 	}
 
-	ImGui::End();
+	ImGui::EndChild();
 }
 
 void EditorUI::DrawInspector(Scene& scene)
 {
 	ImGui::SetNextWindowPos({ 540.f, 170.f }, ImGuiCond_FirstUseEver);
-	ImGui::SetNextWindowSize({ 250.f, 420.f }, ImGuiCond_FirstUseEver);
+	ImGui::SetNextWindowSize({ 280.f, 520.f }, ImGuiCond_FirstUseEver);
 	if (!ImGui::Begin("インスペクター"))
 	{
 		ImGui::End();
 		return;
 	}
+
+	// オブジェクト一覧（もとは「ヒエラルキー」ウィンドウ）
+	if (ImGui::CollapsingHeader("オブジェクト一覧"))
+	{
+		DrawHierarchy(scene);
+	}
+
+	ImGui::Separator();
 
 	if (!selectedObject)
 	{
@@ -403,11 +623,24 @@ void EditorUI::DrawInspector(Scene& scene)
 				}
 			}
 
+			// プレイヤーの重力は PlayerController 側で決まるので、ここでは触らせない
+			const bool isPlayerGravity =
+				selectedObjRef.GetComponent<PlayerController>() != nullptr;
+
+			ImGui::BeginDisabled(isPlayerGravity);
+
 			float gravity = rb->GetGravity();
 			if (ImGui::DragFloat("重力", &gravity, 5.f))
 			{
 				rb->SetGravity(gravity);
 				rb->Wake();
+			}
+
+			ImGui::EndDisabled();
+
+			if (isPlayerGravity)
+			{
+				ImGui::TextDisabled("プレイヤーの重力は下の「重力」で決めます");
 			}
 
 			float restitution = rb->GetRestitution();
@@ -443,104 +676,366 @@ void EditorUI::DrawInspector(Scene& scene)
 	// PlayerController
 	if (auto* player = selectedObjRef.GetComponent<PlayerController>())
 	{
-		float speed = player->moveSpeed;
+		// ラベルが同じ項目が別のカテゴリーにもあるため、
+		// カテゴリーごとに ID を分けて衝突を避ける
+		int categoryId = 0;
 
-		if (ImGui::DragFloat("移動速度", &speed, 1.f))
+		// ------------------------------------------------ 移動
+		ImGui::PushID(categoryId++);
+
+		if (ImGui::CollapsingHeader("移動", ImGuiTreeNodeFlags_DefaultOpen))
 		{
-			player->moveSpeed = speed;
+			ImGui::DragFloat(
+				"隙間に入るのに要る余裕",
+				&player->tightGapClearance, 0.5f, 0.f, 32.f);
+			ImGui::TextDisabled(
+				"頭上にこれだけ空いていない隙間には立ったまま入らない（0 で無効）");
+
+			ImGui::DragFloat("歩く速さ", &player->moveSpeed, 1.f, 0.f, 3000.f);
+			ImGui::DragFloat("横の慣性", &player->horizontalInertia, 0.01f, 0.f, 1.f);
 		}
 
+		ImGui::PopID();
 
-		bool jumpSettingsChanged = false;
+		// ------------------------------------------------ ジャンプ
+		ImGui::PushID(categoryId++);
 
-		jumpSettingsChanged |= ImGui::DragFloat(
-			"最大ジャンプ高度",
-			&player->maxJumpHeight,
-			1.0f,
-			1.0f,
-			1000.0f
-		);
-
-		jumpSettingsChanged |= ImGui::DragFloat(
-			"最高地点までの時間",
-			&player->jumpToApexTime,
-			0.01f,
-			0.01f,
-			3.0f
-		);
-
-		if (jumpSettingsChanged)
+		if (ImGui::CollapsingHeader("ジャンプ", ImGuiTreeNodeFlags_DefaultOpen))
 		{
-			player->UpdateJumpSettings();
-		}
-		// 横慣性
-		float horizontalInertia = player->horizontalInertia;
+			bool jumpSettingsChanged = false;
 
-		if (ImGui::DragFloat("横慣性",&horizontalInertia,0.01f,0.f,1.f))
-		{
-			player->horizontalInertia = horizontalInertia;
-		}
+			jumpSettingsChanged |= ImGui::DragFloat(
+				"最大の高さ", &player->maxJumpHeight, 1.f, 1.f, 1000.f);
 
-		
+			jumpSettingsChanged |= ImGui::DragFloat(
+				"最小の高さ", &player->minJumpHeight, 1.f, 0.f, 1000.f);
 
-		if (auto* speedBoost = selectedObjRef.GetComponent<SpeedBoostComponent>())
-		{
-			float acceleration = speedBoost->GetSpeedIncreasePerStack();
+			jumpSettingsChanged |= ImGui::DragFloat(
+				"重力", &player->normalGravity, 5.f, 10.f, 20000.f);
 
-			if (ImGui::DragFloat("加速率", &acceleration, 0.01f, 0.f, 2.f))
+			if (jumpSettingsChanged)
 			{
-				speedBoost->SetSpeedIncreasePerStack(acceleration);
+				player->UpdateJumpSettings();
+			}
+
+			ImGui::DragFloat(
+				"上昇中の重力倍率", &player->riseGravityMultiplier, 0.05f, 0.1f, 3.f);
+			ImGui::DragFloat(
+				"落下中の重力倍率", &player->fallGravityMultiplier, 0.05f, 0.5f, 5.f);
+			ImGui::DragFloat(
+				"頂点の重力倍率", &player->apexGravityMultiplier, 0.05f, 0.1f, 2.f);
+			ImGui::DragFloat(
+				"頂点とみなす速さ", &player->apexThreshold, 5.f, 0.f, 600.f);
+			ImGui::DragFloat(
+				"最大の落下速度", &player->maxFallSpeed, 10.f, 200.f, 3000.f);
+
+			ImGui::Spacing();
+
+			ImGui::DragFloat(
+				"先行入力の猶予", &player->jumpBufferTime, 0.01f, 0.f, 0.5f);
+			ImGui::DragFloat(
+				"コヨーテタイム", &player->CoyoteTimeRef(), 0.01f, 0.f, 1.f);
+			ImGui::DragFloat(
+				"天井に当たってから落ちるまで", &player->ceilingHangDuration, 0.01f, 0.f, 1.f);
+			ImGui::DragFloat(
+				"天井で長押しを残す時間", &player->ceilingVarJumpGrace, 0.01f, 0.f, 0.5f);
+
+			ImGui::TextDisabled(
+				"初速 %.0f ／ 頂点まで %.2f 秒",
+				player->jumpPower,
+				player->jumpToApexTime);
+		}
+
+		ImGui::PopID();
+
+		// ------------------------------------------------ ダッシュ
+		ImGui::PushID(categoryId++);
+
+		if (ImGui::CollapsingHeader("ダッシュ"))
+		{
+			ImGui::DragFloat(
+				"速さの倍率", &player->dashSpeedMultiplier, 0.01f, 0.1f, 10.f);
+			ImGui::DragFloat(
+				"最高速までの時間", &player->dashRampTime, 0.01f, 0.f, 2.f);
+			ImGui::DragFloat(
+				"壁のぼりの速さ（ダッシュ比）",
+				&player->wallClimbSpeedMultiplier, 0.01f, 0.1f, 10.f);
+
+			ImGui::DragFloat(
+				"切り返しの慣性（地上）",
+				&player->dashTurnInertia, 0.005f, 0.f, 1.f);
+			ImGui::TextDisabled(
+				"0 で即座に反転。大きいほど滑ってから向きが変わる");
+
+			ImGui::SeparatorText("段差の乗り越え");
+			ImGui::DragFloat(
+				"越えられる段差の高さ",
+				&player->dashStepUpHeight, 1.f, 0.f, 200.f);
+			ImGui::DragFloat(
+				"よじ登る速さ",
+				&player->dashStepUpSpeed, 10.f, 100.f, 4000.f);
+			ImGui::TextDisabled(
+				"%.2f マスまで / 上がりきるまで %.0f ミリ秒",
+				player->dashStepUpHeight / 64.f,
+				player->dashStepUpSpeed > 0.f
+					? player->dashStepUpHeight / player->dashStepUpSpeed * 1000.f
+					: 0.f);
+		}
+
+		ImGui::PopID();
+
+		// ------------------------------------------------ ダッシュジャンプ
+		ImGui::PushID(categoryId++);
+
+		if (ImGui::CollapsingHeader("ダッシュジャンプ", ImGuiTreeNodeFlags_DefaultOpen))
+		{
+			ImGui::DragFloat(
+				"高さの倍率", &player->dashJumpHeightMultiplier, 0.01f, 0.1f, 2.f);
+			ImGui::DragFloat(
+				"空中の横速度の倍率", &player->dashJumpAirSpeedMultiplier, 0.01f, 0.1f, 2.f);
+			ImGui::DragFloat(
+				"重力の倍率", &player->dashJumpGravityMultiplier, 0.05f, 0.5f, 5.f);
+
+			// 実際にどこまで飛ぶかを出す。
+			// 1 マス = 64px なので、設計ルールと見比べながら詰められる
+			const float gravity = player->normalGravity;
+
+			if (gravity > 0.f)
+			{
+				const float dashGravity =
+					gravity * player->dashJumpGravityMultiplier;
+
+				const float initialSpeed =
+					player->jumpPower * player->dashJumpHeightMultiplier;
+
+				const float riseGravity =
+					dashGravity * player->riseGravityMultiplier;
+
+				const float fallGravity =
+					dashGravity * player->fallGravityMultiplier;
+
+				const float riseTime = initialSpeed / riseGravity;
+				const float height =
+					initialSpeed * initialSpeed / (2.f * riseGravity);
+				const float fallTime = std::sqrt(2.f * height / fallGravity);
+
+				const float horizontalSpeed =
+					player->moveSpeed *
+					player->dashSpeedMultiplier *
+					player->dashJumpAirSpeedMultiplier;
+
+				const float distance = horizontalSpeed * (riseTime + fallTime);
+
+				ImGui::TextDisabled(
+					"高さ %.0fpx（%.1f マス）／ 滞空 %.2f 秒",
+					height, height / 64.f, riseTime + fallTime);
+
+				ImGui::TextDisabled(
+					"飛距離 %.0fpx（%.1f マス）",
+					distance, distance / 64.f);
 			}
 		}
 
+		ImGui::PopID();
 
+		// ------------------------------------------------ スライディング
+		ImGui::PushID(categoryId++);
 
-		// スタック数ごとの能力設定
-		if (auto* speedBoost = selectedObjRef.GetComponent<SpeedBoostComponent>())
+		if (ImGui::CollapsingHeader("スライディング"))
 		{
-			if (ImGui::CollapsingHeader("加速能力設定", ImGuiTreeNodeFlags_DefaultOpen))
+			ImGui::DragFloat(
+				"続く時間", &player->SlideDurationRef(), 0.01f, 0.05f, 3.f);
+			ImGui::DragFloat(
+				"速さ（ダッシュ比）",
+				&player->SlideSpeedMultiplierRef(), 0.01f, 0.1f, 3.f);
+			ImGui::DragFloat(
+				"中の高さ（通常比）", &player->slideHeightRatio, 0.01f, 0.1f, 1.f);
+		}
+
+		ImGui::PopID();
+
+		// ------------------------------------------------ しゃがみ
+		ImGui::PushID(categoryId++);
+
+		if (ImGui::CollapsingHeader("しゃがみ"))
+		{
+			ImGui::DragFloat(
+				"歩く速さ（通常比）",
+				&player->crouchSpeedMultiplier, 0.01f, 0.f, 1.f);
+
+			ImGui::TextDisabled(
+				"高さはスライディングの「中の高さ」を共用");
+		}
+
+		ImGui::PopID();
+
+		// ------------------------------------------------ 壁キック
+		ImGui::PushID(categoryId++);
+
+		if (ImGui::CollapsingHeader("壁キック"))
+		{
+			ImGui::DragFloat("横の速さ", &player->wallKickSpeedX, 5.f, 0.f, 2000.f);
+			ImGui::DragFloat("縦の速さ", &player->wallKickSpeedY, 5.f, 0.f, 2000.f);
+			ImGui::DragFloat(
+				"つかみ直さない時間", &player->wallKickLockDuration, 0.01f, 0.f, 1.f);
+		}
+
+		ImGui::PopID();
+
+		// ------------------------------------------------ 壁への衝突
+		ImGui::PushID(categoryId++);
+
+		if (ImGui::CollapsingHeader("壁への衝突（ダッシュ中）"))
+		{
+			ImGui::DragFloat(
+				"ノックバックの横の速さ",
+				&player->wallHitKnockbackSpeed, 5.f, 0.f, 1500.f);
+			ImGui::DragFloat(
+				"ノックバックの上の速さ",
+				&player->wallHitKnockbackUpSpeed, 5.f, 0.f, 1500.f);
+			ImGui::DragFloat(
+				"横入力を受け付けない時間",
+				&player->wallHitLockDuration, 0.01f, 0.f, 1.f);
+		}
+
+		ImGui::PopID();
+
+		// ------------------------------------------------ 角の補正
+		ImGui::PushID(categoryId++);
+
+		if (ImGui::CollapsingHeader("角の補正"))
+		{
+			ImGui::DragFloat(
+				"足元の高さ", &player->ledgeAssistHeight, 1.f, 0.f, 64.f);
+			ImGui::DragFloat(
+				"足元の補正を切る縦速度",
+				&player->ledgeAssistMaxVerticalSpeed, 10.f, 0.f, 2000.f);
+			ImGui::DragFloat(
+				"頭上の横幅", &player->cornerCorrectionWidth, 1.f, 0.f, 64.f);
+		}
+
+		ImGui::PopID();
+
+		// ------------------------------------------------ 伸び縮み
+		ImGui::PushID(categoryId++);
+
+		if (ImGui::CollapsingHeader("伸び縮み（見た目だけ）"))
+		{
+			ImGui::DragFloat("ジャンプ時の横", &player->jumpStretchX, 0.01f, 0.2f, 2.f);
+			ImGui::DragFloat("ジャンプ時の縦", &player->jumpStretchY, 0.01f, 0.2f, 2.f);
+			ImGui::DragFloat("着地時の横", &player->landSquashX, 0.01f, 0.2f, 2.f);
+			ImGui::DragFloat("着地時の縦", &player->landSquashY, 0.01f, 0.2f, 2.f);
+			ImGui::DragFloat(
+				"潰れが最大になる落下速度",
+				&player->landSquashMaxSpeed, 10.f, 100.f, 3000.f);
+			ImGui::DragFloat(
+				"元に戻る速さ", &player->squashRecoverSpeed, 0.05f, 0.2f, 10.f);
+		}
+
+		ImGui::PopID();
+
+		// ------------------------------------------------ スタミナ
+		ImGui::PushID(categoryId++);
+
+		if (ImGui::CollapsingHeader("スタミナ"))
+		{
+			// 仕様書 第6章：スタミナそのものの設定
+			if (auto* stamina = selectedObjRef.GetComponent<StaminaComponent>())
 			{
-				const char* abilityNames[] =
+				float maxStamina = stamina->GetMaxStamina();
+
+				if (ImGui::DragFloat("最大値", &maxStamina, 1.f, 1.f, 1000.f))
 				{
-					"壁のぼり",
-					"壁破壊",
-					"急降下",
-					"空中走行"
-				};
-
-				const SpeedBoostComponent::BoostAbility abilities[] =
-				{
-					SpeedBoostComponent::BoostAbility::WallClimb,//壁のぼり
-					SpeedBoostComponent::BoostAbility::BreakWall,//壁破壊
-					SpeedBoostComponent::BoostAbility::Dive,//急降下
-					SpeedBoostComponent::BoostAbility::AirRun
-				};
-
-				for (int stack = 1; stack <= SpeedBoostComponent::MaxAbilityStack; ++stack)
-				{
-					ImGui::Text("%dスタック", stack);//スタック数
-
-					ImGui::Indent();
-
-					for (int i = 0; i < IM_ARRAYSIZE(abilities); ++i)
-					{
-						ImGui::PushID(stack * 10 + i);
-
-						bool enabled =
-							speedBoost->IsAbilityEnabledForStack(stack, abilities[i]);
-
-						if (ImGui::Checkbox(abilityNames[i], &enabled))//チェックが変更されたら保存
-						{
-							speedBoost->SetAbilityEnabled(stack, abilities[i], enabled);
-						}
-
-						ImGui::PopID();
-					}
-
-					ImGui::Unindent();
-					ImGui::Separator();
+					stamina->SetMaxStamina(maxStamina);
 				}
+
+				float recovery = stamina->GetRecoveryPerSecond();
+
+				if (ImGui::DragFloat("回復（毎秒）", &recovery, 0.5f, 0.f, 500.f))
+				{
+					stamina->SetRecoveryPerSecond(recovery);
+				}
+
+				float minimumActivation = stamina->GetMinimumActivationAmount();
+
+				if (ImGui::DragFloat("発動に必要な最低量", &minimumActivation, 0.5f, 0.f, 500.f))
+				{
+					stamina->SetMinimumActivationAmount(minimumActivation);
+				}
+
+				ImGui::Spacing();
 			}
+
+			ImGui::TextDisabled("消費");
+
+			ImGui::DragFloat(
+				"ダッシュ中（毎秒）", &player->dashStaminaPerSecond, 0.5f, 0.f, 200.f);
+			ImGui::DragFloat(
+				"ダッシュ中のジャンプ（毎秒）",
+				&player->jumpStaminaPerSecond, 0.5f, 0.f, 200.f);
+			ImGui::DragFloat(
+				"スライディング 1 回", &player->slideStaminaCost, 0.5f, 0.f, 200.f);
+			ImGui::DragFloat(
+				"壁キック 1 回", &player->wallKickStaminaCost, 0.5f, 0.f, 200.f);
+		}
+
+		ImGui::PopID();
+
+		// ------------------------------------------------ 加速
+		ImGui::PushID(categoryId++);
+
+		if (auto* speedBoost = selectedObjRef.GetComponent<SpeedBoostComponent>())
+		{
+			if (ImGui::CollapsingHeader("加速"))
+			{
+				float acceleration = speedBoost->GetSpeedIncreasePerStack();
+
+				if (ImGui::DragFloat("1 段階ごとの上がり幅", &acceleration, 0.01f, 0.f, 2.f))
+				{
+					speedBoost->SetSpeedIncreasePerStack(acceleration);
+				}
+
+				// 仕様書 第10章：上限の段階数
+				ImGui::DragInt("上限の段階数", &speedBoost->maxStackCount, 1, 1,
+					SpeedBoostComponent::MaxAbilityStack);
+
+				ImGui::Checkbox("段階制（時間で切れない）", &speedBoost->useDashStageMode);
+			}
+		}
+
+		ImGui::PopID();
+	}
+
+	// 落ちる床
+	if (auto* falling = selectedObjRef.GetComponent<FallingFloorComponent>())
+	{
+		if (ImGui::CollapsingHeader("落ちる床", ImGuiTreeNodeFlags_DefaultOpen))
+		{
+			ImGui::DragFloat(
+				"乗ってから揺れ始めるまで",
+				&falling->triggerDelay, 0.05f, 0.f, 5.f);
+			ImGui::DragFloat(
+				"揺れてから落ちるまで",
+				&falling->shakeDuration, 0.05f, 0.f, 5.f);
+			ImGui::DragFloat(
+				"揺れ幅（px）",
+				&falling->shakeAmount, 0.5f, 0.f, 20.f);
+
+			ImGui::Spacing();
+
+			ImGui::DragFloat(
+				"落下の加速度",
+				&falling->fallAcceleration, 10.f, 50.f, 5000.f);
+			ImGui::DragFloat(
+				"落下速度の上限",
+				&falling->fallMaxSpeed, 10.f, 50.f, 3000.f);
+			ImGui::DragFloat(
+				"壊れてから復活まで",
+				&falling->respawnDelay, 0.1f, 0.f, 10.f);
+
+			ImGui::TextDisabled(
+				"速さはプレイヤーを超えても良い。\n"
+				"乗っている間は強制的に連れていく");
 		}
 	}
 
@@ -722,6 +1217,41 @@ void EditorUI::DrawToolbar(SceneManager& sceneManager)
 
 		ImGui::EndDisabled();
 
+		// エリア（ステージの区画）
+		ImGui::BeginDisabled(isTransitioning || mode != Mode::EDIT);
+
+		ImGui::PushStyleColor(ImGuiCol_Button, { 0.65f, 0.4f, 0.1f, 1.f });
+		ImGui::PushStyleColor(ImGuiCol_ButtonHovered, { 0.75f, 0.5f, 0.15f, 1.f });
+		ImGui::PushStyleColor(ImGuiCol_ButtonActive, { 0.55f, 0.33f, 0.08f, 1.f });
+
+		const bool isAreaPressed = ImGui::Button(
+			isAreaToolActive ? "エリア作成中（Escで終了）" : "エリアを作る",
+			{ 190.f, 0.f });
+
+		ImGui::PopStyleColor(3);
+
+		if (isAreaPressed)
+		{
+			isAreaToolActive = !isAreaToolActive;
+
+			if (isAreaToolActive)
+			{
+				CancelBrush();
+				CancelRectTool();
+				showAreas = true;
+				showAreaWindow = true;
+			}
+		}
+
+		ImGui::SameLine();
+
+		if (ImGui::Button("エリア一覧", { 90.f, 0.f }))
+		{
+			showAreaWindow = !showAreaWindow;
+		}
+
+		ImGui::EndDisabled();
+
 		ImGui::BeginDisabled(isTransitioning);
 		const std::string currScene = sceneManager.GetCurrSceneName();
 		if (ImGui::BeginCombo("シーン", currScene.c_str()))
@@ -752,6 +1282,15 @@ void EditorUI::DrawToolbar(SceneManager& sceneManager)
 
 		ImGui::EndDisabled();
 
+		ImGui::Separator();
+
+		// 保存（もとは「シーンセーブ」ウィンドウ）
+		DrawLayoutSave(sceneManager);
+
+		ImGui::Separator();
+
+		ImGui::Checkbox("物理デバッグを表示", &showDebugWindow);
+
 		ImGui::TextDisabled("F1：表示切替");
 		if (mode == Mode::EDIT)
 		{
@@ -780,6 +1319,63 @@ void EditorUI::HandleViewportMouse(Scene& scene, Camera2D& camera)
 		return;
 	}
 
+	// エリアを作っている間は、選択もドラッグもしない
+	if (isAreaToolActive)
+	{
+		isDragging = false;
+		isRectDragging = false;
+		return;
+	}
+
+	// エリアの取っ手を先に見る。
+	// ブラシや矩形ツールを持っていても、エリアの大きさは変えられる
+	{
+		const ImGuiIO& areaIo = ImGui::GetIO();
+		const DirectX::XMFLOAT2 areaMouse =
+			{ areaIo.MousePos.x, areaIo.MousePos.y };
+
+		if (isAreaResizing)
+		{
+			if (!ImGui::IsMouseDown(ImGuiMouseButton_Left))
+			{
+				isAreaResizing = false;
+				areaHandle = -1;
+			}
+			else
+			{
+				ResizeArea(camera, areaMouse);
+			}
+
+			isDragging = false;
+			isRectDragging = false;
+			return;
+		}
+
+		if (!areaIo.WantCaptureMouse &&
+			ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+		{
+			const int handle = PickAreaHandle(camera, areaMouse);
+
+			if (handle >= 0)
+			{
+				isAreaResizing = true;
+				areaHandle = handle;
+				isDragging = false;
+				isRectDragging = false;
+				return;
+			}
+		}
+	}
+
+	// ブラシ選択中は、マウス位置に置く（消しゴムも同じ）
+	if (IsBrushActive())
+	{
+		isDragging = false;
+		isRectDragging = false;
+		HandleBrush(scene, camera);
+		return;
+	}
+
 	// 矩形ツール選択中は、選択・ドラッグの代わりに範囲を指定して配置する
 	if (IsRectToolActive())
 	{
@@ -793,6 +1389,37 @@ void EditorUI::HandleViewportMouse(Scene& scene, Camera2D& camera)
 	const ImGuiIO& io = ImGui::GetIO();
 	const DirectX::XMFLOAT2 mouse = { io.MousePos.x, io.MousePos.y };
 	const DirectX::XMFLOAT2 cam = camera.GetPosition();
+
+	// コライダーの取っ手を先に見る。
+	// つかんでいる間は、オブジェクトの移動も選択もしない
+	if (isColliderResizing)
+	{
+		if (selectedObject == nullptr ||
+			!ImGui::IsMouseDown(ImGuiMouseButton_Left))
+		{
+			isColliderResizing = false;
+			colliderHandle = -1;
+			return;
+		}
+
+		ResizeCollider(*selectedObject, camera, mouse);
+		return;
+	}
+
+	if (!io.WantCaptureMouse &&
+		selectedObject != nullptr &&
+		ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+	{
+		const int handle = PickColliderHandle(*selectedObject, camera, mouse);
+
+		if (handle >= 0)
+		{
+			isColliderResizing = true;
+			colliderHandle = handle;
+			isDragging = false;
+			return;
+		}
+	}
 
 	if (!io.WantCaptureMouse && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
 	{
@@ -855,10 +1482,305 @@ void EditorUI::DrawSelectionOutline(Camera2D& camera)
 		IM_COL32(255, 200, 0, 255), 2.f);
 }
 
+// 選択中のエリアに、つかめる取っ手を描く
+void EditorUI::DrawAreaHandles(const Camera2D& camera)
+{
+	if (!IsEditMode() || !showAreas || isAreaToolActive)
+	{
+		return;
+	}
+
+	if (selectedArea < 0 || selectedArea >= StageAreas::Count())
+	{
+		return;
+	}
+
+	const StageAreas::Area& area = StageAreas::areas[selectedArea];
+
+	const DirectX::XMFLOAT2 boxMin{ area.minX, area.minY };
+	const DirectX::XMFLOAT2 boxMax{ area.maxX, area.maxY };
+
+	const DirectX::XMFLOAT2 cam = camera.GetPosition();
+
+	ImDrawList* drawList = ImGui::GetForegroundDrawList();
+
+	for (int i = 0; i < 8; ++i)
+	{
+		const ImVec2 screen = WorldToScreen(
+			ColliderHandlePos(boxMin, boxMax, i), cam, false);
+
+		const bool isHeld = isAreaResizing && areaHandle == i;
+
+		const ImU32 fill = isHeld
+			? IM_COL32(255, 255, 255, 255)
+			: IM_COL32(255, 200, 80, 240);
+
+		constexpr float size = 5.f;
+
+		drawList->AddRectFilled(
+			{ screen.x - size, screen.y - size },
+			{ screen.x + size, screen.y + size },
+			fill);
+
+		drawList->AddRect(
+			{ screen.x - size, screen.y - size },
+			{ screen.x + size, screen.y + size },
+			IM_COL32(0, 0, 0, 220));
+	}
+}
+
+// マウスの下にあるエリアの取っ手を探す。無ければ -1
+int EditorUI::PickAreaHandle(
+	const Camera2D& camera,
+	const DirectX::XMFLOAT2 mouse) const
+{
+	if (!IsEditMode() || !showAreas || isAreaToolActive)
+	{
+		return -1;
+	}
+
+	if (selectedArea < 0 || selectedArea >= StageAreas::Count())
+	{
+		return -1;
+	}
+
+	const StageAreas::Area& area = StageAreas::areas[selectedArea];
+
+	const DirectX::XMFLOAT2 boxMin{ area.minX, area.minY };
+	const DirectX::XMFLOAT2 boxMax{ area.maxX, area.maxY };
+
+	const DirectX::XMFLOAT2 cam = camera.GetPosition();
+
+	for (int i = 0; i < 8; ++i)
+	{
+		const ImVec2 screen = WorldToScreen(
+			ColliderHandlePos(boxMin, boxMax, i), cam, false);
+
+		if (std::abs(screen.x - mouse.x) <= colliderHandleGrab &&
+			std::abs(screen.y - mouse.y) <= colliderHandleGrab)
+		{
+			return i;
+		}
+	}
+
+	return -1;
+}
+
+// つかんだ辺をマウスの位置まで動かす。
+// マス目に合わせる（Alt を押している間は合わせない）
+void EditorUI::ResizeArea(
+	const Camera2D& camera,
+	const DirectX::XMFLOAT2 mouse)
+{
+	if (selectedArea < 0 || selectedArea >= StageAreas::Count())
+	{
+		return;
+	}
+
+	StageAreas::Area& area = StageAreas::areas[selectedArea];
+
+	const DirectX::XMFLOAT2 cam = camera.GetPosition();
+	const DirectX::XMFLOAT2 world = ScreenToWorld(mouse, cam, false);
+
+	int dirX = 0;
+	int dirY = 0;
+	ColliderHandleDirs(areaHandle, dirX, dirY);
+
+	const ImGuiIO& io = ImGui::GetIO();
+
+	const auto snap = [&](const float value)
+		{
+			if (!isGridEnabled || io.KeyAlt || gridSize <= 0.f)
+			{
+				return value;
+			}
+
+			return std::round(value / gridSize) * gridSize;
+		};
+
+	// 1 マスより小さくはしない
+	const float least = gridSize > 0.f ? gridSize : 1.f;
+
+	if (dirX < 0)
+	{
+		area.minX = (std::min)(snap(world.x), area.maxX - least);
+	}
+	else if (dirX > 0)
+	{
+		area.maxX = (std::max)(snap(world.x), area.minX + least);
+	}
+
+	if (dirY < 0)
+	{
+		area.minY = (std::min)(snap(world.y), area.maxY - least);
+	}
+	else if (dirY > 0)
+	{
+		area.maxY = (std::max)(snap(world.y), area.minY + least);
+	}
+}
+
+// 選択中のオブジェクトのコライダーに、つかめる取っ手を描く。
+//
+// 「当たり判定を表示」が入っているときだけ出す。
+// 常に出すと、オブジェクトを動かしたいだけのときに邪魔になる
+void EditorUI::DrawColliderHandles(Camera2D& camera)
+{
+	if (!IsEditMode() || !showColliders || selectedObject == nullptr)
+	{
+		return;
+	}
+
+	DirectX::XMFLOAT2 boxMin;
+	DirectX::XMFLOAT2 boxMax;
+
+	if (!GetColliderWorldBox(*selectedObject, boxMin, boxMax))
+	{
+		return;
+	}
+
+	const DirectX::XMFLOAT2 cam = camera.GetPosition();
+	const bool isScreenSpace = IsObjectScreenSpace(*selectedObject);
+
+	ImDrawList* drawList = ImGui::GetForegroundDrawList();
+
+	for (int i = 0; i < 8; ++i)
+	{
+		const ImVec2 screen = WorldToScreen(
+			ColliderHandlePos(boxMin, boxMax, i), cam, isScreenSpace);
+
+		const bool isHeld = isColliderResizing && colliderHandle == i;
+
+		const ImU32 fill = isHeld
+			? IM_COL32(255, 255, 255, 255)
+			: IM_COL32(80, 220, 255, 230);
+
+		constexpr float size = 4.f;
+
+		drawList->AddRectFilled(
+			{ screen.x - size, screen.y - size },
+			{ screen.x + size, screen.y + size },
+			fill);
+
+		drawList->AddRect(
+			{ screen.x - size, screen.y - size },
+			{ screen.x + size, screen.y + size },
+			IM_COL32(0, 0, 0, 220));
+	}
+}
+
+// マウスの下にある取っ手を探す。無ければ -1
+int EditorUI::PickColliderHandle(
+	GameObject& obj,
+	Camera2D& camera,
+	const DirectX::XMFLOAT2 mouse)
+{
+	if (!showColliders)
+	{
+		return -1;
+	}
+
+	DirectX::XMFLOAT2 boxMin;
+	DirectX::XMFLOAT2 boxMax;
+
+	if (!GetColliderWorldBox(obj, boxMin, boxMax))
+	{
+		return -1;
+	}
+
+	const DirectX::XMFLOAT2 cam = camera.GetPosition();
+	const bool isScreenSpace = IsObjectScreenSpace(obj);
+
+	for (int i = 0; i < 8; ++i)
+	{
+		const ImVec2 screen = WorldToScreen(
+			ColliderHandlePos(boxMin, boxMax, i), cam, isScreenSpace);
+
+		if (std::abs(screen.x - mouse.x) <= colliderHandleGrab &&
+			std::abs(screen.y - mouse.y) <= colliderHandleGrab)
+		{
+			return i;
+		}
+	}
+
+	return -1;
+}
+
+// つかんだ辺をマウスの位置まで動かし、比率へ戻して書き込む
+void EditorUI::ResizeCollider(
+	GameObject& obj,
+	Camera2D& camera,
+	const DirectX::XMFLOAT2 mouse)
+{
+	auto* col = obj.GetComponent<BoxCollider2D>();
+
+	DirectX::XMFLOAT2 boxMin;
+	DirectX::XMFLOAT2 boxMax;
+
+	if (col == nullptr || !GetColliderWorldBox(obj, boxMin, boxMax))
+	{
+		return;
+	}
+
+	const DirectX::XMFLOAT2 cam = camera.GetPosition();
+	const DirectX::XMFLOAT2 world =
+		ScreenToWorld(mouse, cam, IsObjectScreenSpace(obj));
+
+	int dirX = 0;
+	int dirY = 0;
+	ColliderHandleDirs(colliderHandle, dirX, dirY);
+
+	constexpr float minSize = 2.f;
+
+	if (dirX < 0)
+	{
+		boxMin.x = std::min(world.x, boxMax.x - minSize);
+	}
+	else if (dirX > 0)
+	{
+		boxMax.x = std::max(world.x, boxMin.x + minSize);
+	}
+
+	if (dirY < 0)
+	{
+		boxMin.y = std::min(world.y, boxMax.y - minSize);
+	}
+	else if (dirY > 0)
+	{
+		boxMax.y = std::max(world.y, boxMin.y + minSize);
+	}
+
+	// ワールドの矩形を、スケールに対する比率へ戻す
+	const DirectX::XMFLOAT3 pos = obj.GetTransform()->GetPosition();
+	const DirectX::XMFLOAT3 scale = obj.GetTransform()->GetScale();
+
+	const float scaleX = std::abs(scale.x) < 0.0001f ? 1.f : scale.x;
+	const float scaleY = std::abs(scale.y) < 0.0001f ? 1.f : scale.y;
+
+	const float centerX = (boxMin.x + boxMax.x) * 0.5f;
+	const float centerY = (boxMin.y + boxMax.y) * 0.5f;
+
+	col->SetHalfExtents({
+		(boxMax.x - boxMin.x) * 0.5f / std::abs(scaleX),
+		(boxMax.y - boxMin.y) * 0.5f / std::abs(scaleY)
+		});
+
+	col->SetOffset({
+		(centerX - pos.x) / scaleX,
+		(centerY - pos.y) / scaleY
+		});
+
+	// 慣性モーメントはコライダーの大きさから決まるので、作り直す
+	if (auto* rb = obj.GetComponent<Rigidbody2DComponent>())
+	{
+		rb->SetInertia(col->ComputeInertia(rb->GetMass()));
+		rb->Wake();
+	}
+}
+
+// ツールバーの中に出す保存ボタン
 void EditorUI::DrawLayoutSave(SceneManager& sceneManager)
 {
-	ImGui::Begin("シーンセーブ");
-
 	Scene* scene = sceneManager.GetCurrScene();
 
 	ImGui::BeginDisabled(!scene || mode != Mode::EDIT || sceneManager.IsTransitioning());
@@ -907,16 +1829,50 @@ void EditorUI::DrawLayoutSave(SceneManager& sceneManager)
 	{
 		drawStatus(saveValid, saveMessage, true);
 	}
-
-	ImGui::End();
 }
 
 void EditorUI::DrawPrefabPalette(Scene& scene, const Camera2D& camera)
 {
-	ImGui::SetNextWindowSize({ 200.f, 300.f }, ImGuiCond_FirstUseEver);
+	(void)camera;
+
+	// パレットに並べるもの。ここに書いたものだけが出る
+	struct PaletteEntry
+	{
+		const char* prefabName;
+		const char* label;
+		const wchar_t* iconPath;
+		bool isRect;   // true：ドラッグした範囲に 1 つ置く（地形用）
+	};
+
+	static const PaletteEntry entries[] =
+	{
+		{ "platform",            "地面",           L"../../assets/tile_ground.png",    true  },
+		{ "one_way_platform",    "片方向足場",     L"../../assets/tile_oneway.png",    true  },
+		{ "falling_floor",       "落ちる床",       L"../../assets/tile_falling.png",   true  },
+		{ "breakable_wall",      "壊れる壁",       L"../../assets/tile_breakable.png", true  },
+		{ "hidden_block",        "隠しブロック",   L"../../assets/tile_hidden.png",    true  },
+		{ "spike",               "針（床）",       L"../../assets/tile_spike.png",       true  },
+		{ "spike_down",          "針（天井）",     L"../../assets/tile_spike_down.png",  true  },
+		{ "spike_right",         "針（右向き）",   L"../../assets/tile_spike_right.png", true  },
+		{ "spike_left",          "針（左向き）",   L"../../assets/tile_spike_left.png",  true  },
+		{ "checkpoint",          "旗（復帰地点）", L"../../assets/flag.png",           false },
+		{ "acceleration_device", "加速装置",       L"../../assets/tile_boost.png",     false },
+		{ "goal",                "ゴール",         L"../../assets/tile_goal.png",      false },
+	};
+
+	// 絵を読み込むための Renderer を、シーンの中のオブジェクトから借りる
+	Renderer* renderer = nullptr;
+
+	for (const auto& object : scene.GetObjects())
+	{
+		renderer = &object->GetRenderer();
+		break;
+	}
+
+	ImGui::SetNextWindowSize({ 230.f, 420.f }, ImGuiCond_FirstUseEver);
 	ImGui::SetNextWindowPos({ 10.f, 420.f }, ImGuiCond_FirstUseEver);
 
-	if (ImGui::Begin("プレハブ"))
+	if (ImGui::Begin("パレット"))
 	{
 		const bool canPlace = mode == Mode::EDIT;
 
@@ -924,66 +1880,93 @@ void EditorUI::DrawPrefabPalette(Scene& scene, const Camera2D& camera)
 		ImGui::SameLine();
 		ImGui::TextDisabled("%.0fpx", gridSize);
 
+		ImGui::Checkbox("当たり判定を表示", &showColliders);
+		ImGui::Checkbox("カメラ描画範囲を表示", &showCameraView);
+		ImGui::Checkbox("隠しブロックを表示", &showHiddenBlocks);
+
+		ImGui::Text("表示倍率 %.2f 倍", 1.f / editorViewRange);
+		ImGui::SameLine();
+
+		if (ImGui::SmallButton("戻す"))
+		{
+			editorViewRange = 1.f;
+		}
+
 		ImGui::Separator();
 
 		if (!canPlace)
 		{
 			ImGui::TextDisabled("編集モードのみ配置できます");
 		}
-		else if (IsRectToolActive())
-		{
-			ImGui::TextDisabled("ドラッグで範囲を指定して配置");
-			ImGui::TextDisabled("Esc で解除");
-		}
 		else
 		{
-			ImGui::TextDisabled("クリックで画面中央に配置");
-			ImGui::TextDisabled("[矩形] はドラッグで範囲配置");
+			ImGui::TextDisabled("選んでから画面をドラッグ");
+			ImGui::TextDisabled("Esc で放す");
 		}
 
 		ImGui::Separator();
 
 		ImGui::BeginDisabled(!canPlace);
-		for (const std::string& prefabName : PrefabRegistry::Instance().GetPrefabNames())
-		{
-			// 地形用：選ぶと矩形ツールになる（もう一度クリックで解除）
-			if (IsRectPrefab(prefabName))
-			{
-				const std::string label = "[矩形] " + prefabName;
-				const bool isSelected = rectPrefab == prefabName;
 
-				if (ImGui::Selectable(label.c_str(), isSelected))
+		constexpr float iconSize = 32.f;
+
+		// 消しゴム：選ぶと左ドラッグで消せる（右ドラッグはカメラ移動のまま）
+		if (ImGui::Selectable("消しゴム", isEraser, 0, ImVec2(0.f, iconSize)))
+		{
+			CancelRectTool();
+			brushPrefab.clear();
+			isEraser = !isEraser;
+			hasPaintedCell = false;
+		}
+
+		ImGui::Separator();
+
+		for (int i = 0; i < IM_ARRAYSIZE(entries); ++i)
+		{
+			const PaletteEntry& entry = entries[i];
+
+			ImGui::PushID(i);
+
+			// ゲーム中と同じ絵を並べる
+			if (renderer != nullptr)
+			{
+				ID3D11ShaderResourceView* icon =
+					TextureCache::Load(*renderer, entry.iconPath);
+
+				if (icon != nullptr)
 				{
-					rectPrefab = isSelected ? std::string{} : prefabName;
+					ImGui::Image(
+						(ImTextureID)(intptr_t)icon,
+						ImVec2(iconSize, iconSize));
+
+					ImGui::SameLine();
+				}
+			}
+
+			const bool isSelected = entry.isRect
+				? rectPrefab == entry.prefabName
+				: brushPrefab == entry.prefabName;
+
+			if (ImGui::Selectable(entry.label, isSelected, 0, ImVec2(0.f, iconSize)))
+			{
+				if (entry.isRect)
+				{
+					CancelBrush();
+					rectPrefab = isSelected ? std::string{} : entry.prefabName;
 					isRectDragging = false;
 				}
-
-				continue;
-			}
-
-			if (ImGui::Selectable(prefabName.c_str()))
-			{
-				CancelRectTool();
-
-				const DirectX::XMFLOAT2 cam = camera.GetPosition();
-
-				// 次フレームの FlushPending でシーンに追加される（一時停止中も Flush は行われる）
-				if (GameObject* obj = scene.InstantiateAsLayout(prefabName, { cam.x, cam.y, 1.f }))
+				else
 				{
-					if (isGridEnabled)
-					{
-						TransformComponent* transform = obj->GetTransform();
-						const DirectX::XMFLOAT3 pos = transform->GetPosition();
-						const DirectX::XMFLOAT2 snapped = SnapToGrid({ pos.x, pos.y }, transform->GetScale());
-						transform->SetPosition({ snapped.x, snapped.y, pos.z });
-					}
-
-					selectedObject = obj;
-					isDragging = false;
-					RecordCreate(*obj);
+					CancelRectTool();
+					isEraser = false;
+					brushPrefab = isSelected ? std::string{} : entry.prefabName;
+					hasPaintedCell = false;
 				}
 			}
+
+			ImGui::PopID();
 		}
+
 		ImGui::EndDisabled();
 	}
 
@@ -1025,6 +2008,30 @@ void EditorUI::DrawDebug(PhysicsSystem& physics, RenderSystem& render)
 	ImGui::End();
 }
 
+// マウスホイールで画面に映る広さを変える
+void EditorUI::HandleCamZoom()
+{
+	if (!IsEditMode())
+	{
+		return;
+	}
+
+	const ImGuiIO& io = ImGui::GetIO();
+
+	if (io.WantCaptureMouse || io.MouseWheel == 0.f)
+	{
+		return;
+	}
+
+	// 手前に回すと拡大（映る範囲が狭くなる）
+	editorViewRange *= std::pow(1.12f, -io.MouseWheel);
+
+	if (editorViewRange < 0.25f) { editorViewRange = 0.25f; }
+	if (editorViewRange > 6.0f) { editorViewRange = 6.0f; }
+
+	g_viewRange = editorViewRange;
+}
+
 void EditorUI::HandleCamPan(Camera2D& camera)
 {
 	if (!IsEditMode())
@@ -1051,7 +2058,12 @@ void EditorUI::HandleCamPan(Camera2D& camera)
 		return;
 	}
 
-	camera.Move({ -io.MouseDelta.x, io.MouseDelta.y });
+	const DirectX::XMFLOAT2 ratio = LogicPerClientPixel();
+
+	camera.Move({
+		-io.MouseDelta.x * ratio.x * editorViewRange,
+		io.MouseDelta.y * ratio.y * editorViewRange
+		});
 }
 
 GameObject* EditorUI::Pick(Scene& scene, const Camera2D& camera, const DirectX::XMFLOAT2 mousePosScreen)
@@ -1159,6 +2171,10 @@ void EditorUI::EnterPlayMode(SceneManager& sceneManager)
 
 	playModeStartScene = sceneName;
 	mode = Mode::PLAY;
+
+	// プレイ中はエディターを出しっぱなしにしない。F1 で戻せる
+	isVisible = false;
+
 	isPaused = false;
 	stepRequested = false;
 	isDragging = false;
@@ -1184,16 +2200,31 @@ void EditorUI::EnterEditMode(SceneManager& sceneManager)
 	isDragging = false;
 	isPanning = false;
 	selectedObject = nullptr;
+	selectPlayerOnNextDraw = true;
+
+	// 編集するのは「今画面に出ているシーン」を優先する。
+	//
+	// 以前は playModeStartScene（プレイを始めたシーン）を優先していたが、
+	// タイトル画面で一度プレイモードへ戻るとそれが "Title" になり、
+	// そのあとゲーム中に F1 を押すとタイトルへ戻されていた。
+	//
+	// ただしタイトルやリザルトのように編集する地形を持たないシーンなら、
+	// プレイを始めたシーンへ戻る。
+	//（死んでリザルトへ行ったあとでも、編集していたステージへ戻れる）
+	const std::string currScene = sceneManager.GetCurrSceneName();
+
+	const bool currSceneIsEditable =
+		sceneManager.GetLastLayoutLoad().fileFound;
 
 	std::string tgtScene;
 
-	if (sceneManager.IsRegistered(playModeStartScene))
+	if (currSceneIsEditable || !sceneManager.IsRegistered(playModeStartScene))
 	{
-		tgtScene = playModeStartScene;
+		tgtScene = currScene;
 	}
 	else
 	{
-		tgtScene = sceneManager.GetCurrSceneName();
+		tgtScene = playModeStartScene;
 	}
 
 	sceneManager.RequestChange(tgtScene);
@@ -1239,32 +2270,267 @@ void EditorUI::HandleRectTool(Scene& scene, const Camera2D& camera)
 		return;
 	}
 
-	// ボタンを離したら、ドラッグした範囲に 1 つだけ生成してスケールで大きさを合わせる
+	// ボタンを離したら、ドラッグした範囲を 1 マスずつ敷き詰める
 	isRectDragging = false;
 
 	const GridRect rect = GetGridRect(rectDragStart, mouseWorld, gridSize);
-	const DirectX::XMFLOAT2 center = { (rect.min.x + rect.max.x) * 0.5f, (rect.min.y + rect.max.y) * 0.5f };
-	const DirectX::XMFLOAT2 size = { rect.max.x - rect.min.x, rect.max.y - rect.min.y };
 
-	GameObject* obj = scene.InstantiateAsLayout(rectPrefab, { center.x, center.y, 1.f });
-	if (!obj)
+	const int columns =
+		static_cast<int>(std::lround((rect.max.x - rect.min.x) / gridSize));
+	const int rows =
+		static_cast<int>(std::lround((rect.max.y - rect.min.y) / gridSize));
+
+	// 一度に置きすぎないように上限を設ける
+	constexpr int maxCells = 400;
+
+	if (columns <= 0 || rows <= 0 || columns * rows > maxCells)
 	{
 		return;
 	}
 
-	TransformComponent* transform = obj->GetTransform();
-	const DirectX::XMFLOAT3 scale = transform->GetScale();
-	transform->SetScale({ size.x, size.y, scale.z });
-	WakeObjRb(*obj, true);
+	// 横に並べたときに 1 枚の板としてつながってほしいものは、
+	// マスごとに置かず 1 行をまとめて 1 つのオブジェクトにする。
+	// 落ちる床をバラバラに置くと、一枚ずつ別々に落ちてしまうため
+	const bool isWideObject = rectPrefab == "falling_floor";
 
-	selectedObject = obj;
-	RecordCreate(*obj);
+	if (isWideObject)
+	{
+		const float centerX = (rect.min.x + rect.max.x) * 0.5f;
+		const float width = gridSize * static_cast<float>(columns);
+
+		for (int row = 0; row < rows; ++row)
+		{
+			const float centerY =
+				rect.min.y + (static_cast<float>(row) + 0.5f) * gridSize;
+
+			// 1 行ぶんのマスを先に空ける。
+			// 1 枚の板になるので、途中に同じ種類が残っていると繋がらない
+			bool rowBlocked = false;
+
+			for (int column = 0; column < columns; ++column)
+			{
+				const DirectX::XMFLOAT2 cellCenter = {
+					rect.min.x + (static_cast<float>(column) + 0.5f) * gridSize,
+					centerY
+				};
+
+				if (!PrepareCell(scene, cellCenter, rectPrefab))
+				{
+					rowBlocked = true;
+				}
+			}
+
+			if (rowBlocked)
+			{
+				continue;
+			}
+
+			GameObject* obj =
+				scene.InstantiateAsLayout(rectPrefab, { centerX, centerY, 1.f });
+
+			if (obj == nullptr)
+			{
+				continue;
+			}
+
+			// 横はドラッグしたマス数、縦は 1 マス
+			obj->GetTransform()->SetScale({ width, gridSize, 1.f });
+			WakeObjRb(*obj, true);
+
+			RecordCreate(*obj);
+		}
+
+		return;
+	}
+
+	for (int row = 0; row < rows; ++row)
+	{
+		for (int column = 0; column < columns; ++column)
+		{
+			const DirectX::XMFLOAT2 center = {
+				rect.min.x + (static_cast<float>(column) + 0.5f) * gridSize,
+				rect.min.y + (static_cast<float>(row) + 0.5f) * gridSize
+			};
+
+			// 別の種類が置いてあれば上書きする。同じ種類なら飛ばす
+			if (!PrepareCell(scene, center, rectPrefab))
+			{
+				continue;
+			}
+
+			GameObject* obj =
+				scene.InstantiateAsLayout(rectPrefab, { center.x, center.y, 1.f });
+
+			if (obj == nullptr)
+			{
+				continue;
+			}
+
+			obj->GetTransform()->SetScale({ gridSize, gridSize, 1.f });
+			WakeObjRb(*obj, true);
+
+			RecordCreate(*obj);
+		}
+	}
 }
 
 void EditorUI::CancelRectTool()
 {
 	rectPrefab.clear();
 	isRectDragging = false;
+}
+
+void EditorUI::CancelBrush()
+{
+	brushPrefab.clear();
+	isEraser = false;
+	hasPaintedCell = false;
+}
+
+// パレットで選んだものを、マウスの指すマスに置く（ドラッグで続けて置ける）
+void EditorUI::HandleBrush(Scene& scene, const Camera2D& camera)
+{
+	const ImGuiIO& io = ImGui::GetIO();
+
+	// Esc で持っているものを放す
+	if (!io.WantTextInput && ImGui::IsKeyPressed(ImGuiKey_Escape, false))
+	{
+		CancelBrush();
+		return;
+	}
+
+	if (io.WantCaptureMouse || !ImGui::IsMouseDown(ImGuiMouseButton_Left))
+	{
+		hasPaintedCell = false;
+		return;
+	}
+
+	const DirectX::XMFLOAT2 cam = camera.GetPosition();
+	const DirectX::XMFLOAT2 mouseWorld = ScreenToWorld({ io.MousePos.x, io.MousePos.y }, cam, false);
+
+	// いま指しているマス（マス番号）
+	const DirectX::XMFLOAT2 cell = {
+		std::floor(mouseWorld.x / gridSize),
+		std::floor(mouseWorld.y / gridSize)
+	};
+
+	// 同じマスの上でドラッグしている間は 1 回しか処理しない
+	if (hasPaintedCell && cell.x == paintedCell.x && cell.y == paintedCell.y)
+	{
+		return;
+	}
+
+	hasPaintedCell = true;
+	paintedCell = cell;
+
+	// 消しゴム：カーソルの下のものを消す
+	if (isEraser)
+	{
+		GameObject* target = FindPlacedObjectAt(scene, mouseWorld);
+		if (!target)
+		{
+			return;
+		}
+
+		RecordDestroy(*target);
+		scene.Destroy(target); // FlushPending で実際に削除される
+
+		if (selectedObject == target)
+		{
+			selectedObject = nullptr;
+			isDragging = false;
+		}
+
+		return;
+	}
+
+	const DirectX::XMFLOAT2 center = { (cell.x + 0.5f) * gridSize, (cell.y + 0.5f) * gridSize };
+
+	// 別の種類が置いてあれば上書きする。同じ種類なら何もしない
+	if (!PrepareCell(scene, center, brushPrefab))
+	{
+		return;
+	}
+
+	GameObject* obj = scene.InstantiateAsLayout(brushPrefab, { center.x, center.y, 1.f });
+	if (!obj)
+	{
+		return;
+	}
+
+	TransformComponent* transform = obj->GetTransform();
+	const DirectX::XMFLOAT3 pos = transform->GetPosition();
+	const DirectX::XMFLOAT2 snapped = SnapToGrid({ pos.x, pos.y }, transform->GetScale());
+	transform->SetPosition({ snapped.x, snapped.y, pos.z });
+	WakeObjRb(*obj, true);
+
+	RecordCreate(*obj);
+}
+
+// 置こうとしているマスを空ける。
+//
+// 空なら何もせず true。
+// 別の種類が置いてあれば、それを消してから true（上書き）。
+// 同じ種類が置いてあれば false（置き直しても見た目が変わらないので、
+// ドラッグ中に消しては置くのを繰り返さない）
+bool EditorUI::PrepareCell(
+	Scene& scene,
+	const DirectX::XMFLOAT2 point,
+	const std::string& prefabName)
+{
+	GameObject* existing = FindPlacedObjectAt(scene, point);
+
+	if (existing == nullptr)
+	{
+		return true;
+	}
+
+	if (existing->GetPrefabName() == prefabName)
+	{
+		return false;
+	}
+
+	RecordDestroy(*existing);
+	scene.Destroy(existing);   // FlushPending で実際に削除される
+
+	if (selectedObject == existing)
+	{
+		selectedObject = nullptr;
+		isDragging = false;
+	}
+
+	return true;
+}
+
+// カーソルの指すマスを光らせる
+void EditorUI::DrawBrushPreview(const Camera2D& camera)
+{
+	if (!IsBrushActive())
+	{
+		return;
+	}
+
+	const ImGuiIO& io = ImGui::GetIO();
+	if (io.WantCaptureMouse)
+	{
+		return;
+	}
+
+	const DirectX::XMFLOAT2 cam = camera.GetPosition();
+	const DirectX::XMFLOAT2 mouseWorld = ScreenToWorld({ io.MousePos.x, io.MousePos.y }, cam, false);
+	const GridRect rect = GetGridRect(mouseWorld, mouseWorld, gridSize);
+
+	const ImVec2 screenMin = WorldToScreen({ rect.min.x, rect.max.y }, cam, false);
+	const ImVec2 screenMax = WorldToScreen({ rect.max.x, rect.min.y }, cam, false);
+
+	const ImU32 color = isEraser ? IM_COL32(255, 90, 90, 230) : IM_COL32(120, 255, 160, 230);
+
+	ImDrawList* drawList = ImGui::GetForegroundDrawList();
+	drawList->AddRectFilled(screenMin, screenMax, (color & 0x00FFFFFF) | 0x38000000);
+	drawList->AddRect(screenMin, screenMax, color, 0.f, 0, 2.f);
+
+	const std::string label = isEraser ? std::string("消しゴム") : brushPrefab;
+	drawList->AddText({ screenMin.x, screenMin.y - ImGui::GetTextLineHeight() - 2.f }, color, label.c_str());
 }
 
 void EditorUI::DrawGrid(const Camera2D& camera)
@@ -1348,8 +2614,506 @@ void EditorUI::DrawRectPreview(const Camera2D& camera)
 		label.c_str());
 }
 
+// エリア（ステージの区画）とカメラの設定ウィンドウ
+void EditorUI::DrawAreaWindow(Scene& scene)
+{
+	if (!showAreaWindow)
+	{
+		return;
+	}
+
+	ImGui::SetNextWindowSize({ 360.f, 420.f }, ImGuiCond_FirstUseEver);
+
+	if (!ImGui::Begin("エリアとカメラ", &showAreaWindow))
+	{
+		ImGui::End();
+		return;
+	}
+
+	ImGui::SeparatorText("エリア（ステージの区画）");
+
+	ImGui::TextWrapped(
+		"ステージを画面一枚分くらいに区切ったものがエリアです。"
+		"プレイヤーが入っている区画が担当エリアになり、"
+		"境を越えるとカメラが次のエリアへ移ります。");
+
+	if (ImGui::Checkbox("ドラッグで区画を作る", &isAreaToolActive) &&
+		isAreaToolActive)
+	{
+		// 他のツールと同時には使わない
+		CancelBrush();
+		CancelRectTool();
+		showAreas = true;
+	}
+
+	ImGui::SameLine();
+	ImGui::Checkbox("枠を表示", &showAreas);
+
+	if (isAreaToolActive)
+	{
+		ImGui::TextColored(
+			{ 1.f, 0.8f, 0.4f, 1.f },
+			"画面をドラッグすると区画になります（Escでやめる）");
+	}
+
+	if (StageAreas::areas.empty())
+	{
+		ImGui::TextDisabled(
+			"エリアがまだありません。"
+			"1つも無い間、カメラはプレイヤーをそのまま追います");
+	}
+
+	int removeIndex = -1;
+
+	for (int i = 0; i < StageAreas::Count(); ++i)
+	{
+		StageAreas::Area& area = StageAreas::areas[i];
+
+		ImGui::PushID(i);
+
+		char label[128];
+		std::snprintf(
+			label, sizeof(label),
+			"%d：%s（%.0f × %.0f）",
+			i + 1, area.name.c_str(), area.Width(), area.Height());
+
+		const bool isOpen = ImGui::TreeNodeEx(
+			label,
+			selectedArea == i ? ImGuiTreeNodeFlags_DefaultOpen : 0);
+
+		if (ImGui::IsItemClicked())
+		{
+			selectedArea = i;
+		}
+
+		if (isOpen)
+		{
+			char nameBuffer[64];
+			std::snprintf(nameBuffer, sizeof(nameBuffer), "%s", area.name.c_str());
+
+			if (ImGui::InputText("名前", nameBuffer, sizeof(nameBuffer)))
+			{
+				area.name = nameBuffer;
+			}
+
+			ImGui::TextDisabled("区画の範囲");
+			ImGui::DragFloat("左", &area.minX, 8.f);
+			ImGui::DragFloat("右", &area.maxX, 8.f);
+			ImGui::DragFloat("下", &area.minY, 8.f);
+			ImGui::DragFloat("上", &area.maxY, 8.f);
+
+			ImGui::Text(
+				"%.1f × %.1f マス",
+				area.Width() / gridSize, area.Height() / gridSize);
+
+			ImGui::TextDisabled("カメラが動ける範囲（区画から広げる量）");
+
+			ImGui::DragFloat("左へ広げる", &area.cameraLeft, 8.f, 0.f, 100000.f);
+			ImGui::DragFloat("右へ広げる", &area.cameraRight, 8.f, 0.f, 100000.f);
+			ImGui::DragFloat("下へ広げる", &area.cameraBottom, 8.f, 0.f, 100000.f);
+			ImGui::DragFloat("上へ広げる", &area.cameraTop, 8.f, 0.f, 100000.f);
+
+			if (!area.HasCameraExtension())
+			{
+				ImGui::TextDisabled("今は区画と同じ範囲です");
+			}
+
+			if (ImGui::Button("マス目に合わせる"))
+			{
+				area.minX = std::floor(area.minX / gridSize) * gridSize;
+				area.maxX = std::ceil(area.maxX / gridSize) * gridSize;
+				area.minY = std::floor(area.minY / gridSize) * gridSize;
+				area.maxY = std::ceil(area.maxY / gridSize) * gridSize;
+			}
+
+			ImGui::SameLine();
+
+			if (ImGui::Button("カメラ範囲を区画に戻す"))
+			{
+				area.cameraLeft = 0.f;
+				area.cameraRight = 0.f;
+				area.cameraBottom = 0.f;
+				area.cameraTop = 0.f;
+			}
+
+			ImGui::SameLine();
+
+			if (ImGui::Button("削除"))
+			{
+				removeIndex = i;
+			}
+
+			ImGui::TreePop();
+		}
+
+		ImGui::PopID();
+	}
+
+	if (removeIndex >= 0)
+	{
+		StageAreas::areas.erase(StageAreas::areas.begin() + removeIndex);
+		selectedArea = -1;
+	}
+
+	ImGui::SeparatorText("カメラ");
+
+	// カメラの設定はプレイヤーについている
+	CameraController* cameraController = nullptr;
+
+	for (const auto& objPtr : scene.GetObjects())
+	{
+		if (auto* found = objPtr->GetComponent<CameraController>())
+		{
+			cameraController = found;
+			break;
+		}
+	}
+
+	ImGui::DragFloat(
+		"描画範囲（小さいほど拡大）",
+		&CameraController::gameplayViewRange,
+		0.01f, 0.1f, 3.f);
+
+	ImGui::TextDisabled(
+		"画面に映る広さ：%.0f × %.0f",
+		static_cast<float>(WIN_WIDTH) * CameraController::gameplayViewRange,
+		static_cast<float>(WIN_HEIGHT) * CameraController::gameplayViewRange);
+
+	if (cameraController != nullptr)
+	{
+		ImGui::DragFloat(
+			"追従の速さ",
+			&cameraController->followSharpness,
+			0.1f, 0.5f, 50.f);
+
+		ImGui::DragFloat(
+			"エリア切り替えの時間",
+			&cameraController->transitionDuration,
+			0.01f, 0.f, 3.f);
+	}
+	else
+	{
+		ImGui::TextDisabled("プレイヤーが居ないので追従の設定は出せません");
+	}
+
+	ImGui::Text(
+		"1マス = %.0f ／ 編集中の表示倍率 = %.2f（ホイールで変更）",
+		gridSize, editorViewRange);
+
+	ImGui::End();
+}
+
+// ドラッグで区画を作る
+void EditorUI::HandleAreaTool(const Camera2D& camera)
+{
+	if (!IsEditMode() || !isAreaToolActive)
+	{
+		isAreaDragging = false;
+		return;
+	}
+
+	const ImGuiIO& io = ImGui::GetIO();
+
+	if (!io.WantTextInput && ImGui::IsKeyPressed(ImGuiKey_Escape, false))
+	{
+		isAreaToolActive = false;
+		isAreaDragging = false;
+		return;
+	}
+
+	if (io.WantCaptureMouse && !isAreaDragging)
+	{
+		return;
+	}
+
+	const DirectX::XMFLOAT2 cam = camera.GetPosition();
+	const DirectX::XMFLOAT2 mouseWorld =
+		ScreenToWorld({ io.MousePos.x, io.MousePos.y }, cam, false);
+
+	if (!isAreaDragging)
+	{
+		if (ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+		{
+			isAreaDragging = true;
+			areaDragStart = mouseWorld;
+		}
+
+		return;
+	}
+
+	if (!ImGui::IsMouseReleased(ImGuiMouseButton_Left))
+	{
+		return;
+	}
+
+	isAreaDragging = false;
+
+	// マス目に合わせる
+	const float minX =
+		std::floor((std::min)(areaDragStart.x, mouseWorld.x) / gridSize) * gridSize;
+	const float maxX =
+		std::ceil((std::max)(areaDragStart.x, mouseWorld.x) / gridSize) * gridSize;
+	const float minY =
+		std::floor((std::min)(areaDragStart.y, mouseWorld.y) / gridSize) * gridSize;
+	const float maxY =
+		std::ceil((std::max)(areaDragStart.y, mouseWorld.y) / gridSize) * gridSize;
+
+	// 1マスより小さい範囲は作らない
+	if (maxX - minX < gridSize || maxY - minY < gridSize)
+	{
+		return;
+	}
+
+	StageAreas::Area area;
+	area.name = "Area" + std::to_string(StageAreas::Count() + 1);
+	area.minX = minX;
+	area.maxX = maxX;
+	area.minY = minY;
+	area.maxY = maxY;
+
+	StageAreas::areas.push_back(std::move(area));
+	selectedArea = StageAreas::Count() - 1;
+}
+
+// 区画とカメラ範囲の枠を描く
+// 編集モードで、プレイ中のカメラ描画範囲を枠で見せる。
+//
+// 編集モードはカメラを引いて（editorViewRange）広く見ているので、
+// 実際のプレイでどこまで画面に入るのかが分からなくなる。
+// プレイヤーの位置を中心に、本番と同じ大きさの枠を描く
+void EditorUI::DrawCameraView(Scene& scene, const Camera2D& camera)
+{
+	if (!IsEditMode() || !showCameraView)
+	{
+		return;
+	}
+
+	// 中心はプレイヤー。カメラが追いかける相手と同じ
+	const GameObject* player = nullptr;
+
+	for (const auto& objPtr : scene.GetObjects())
+	{
+		if (objPtr->GetTag() == ObjectTag::PLAYER)
+		{
+			player = objPtr.get();
+			break;
+		}
+	}
+
+	if (player == nullptr)
+	{
+		return;
+	}
+
+	const DirectX::XMFLOAT3 playerPos = player->GetTransform()->GetPosition();
+
+	const float viewWidth =
+		static_cast<float>(WIN_WIDTH) * CameraController::gameplayViewRange;
+
+	const float viewHeight =
+		static_cast<float>(WIN_HEIGHT) * CameraController::gameplayViewRange;
+
+	float centerX = playerPos.x;
+	float centerY = playerPos.y;
+
+	// 区画があるときは、CameraController と同じ式で枠を収める
+	const int areaIndex = StageAreas::FindIndex(centerX, centerY);
+
+	bool isClamped = false;
+
+	if (areaIndex >= 0 && areaIndex < StageAreas::Count())
+	{
+		const StageAreas::Area& area = StageAreas::areas[areaIndex];
+
+		const auto clampAxis = [](
+			const float value,
+			const float minimum,
+			const float maximum,
+			const float viewSize)
+			{
+				// 区画が画面より小さいときは、その軸の中央に固定する
+				if (maximum - minimum <= viewSize)
+				{
+					return (minimum + maximum) * 0.5f;
+				}
+
+				return std::clamp(
+					value,
+					minimum + viewSize * 0.5f,
+					maximum - viewSize * 0.5f);
+			};
+
+		centerX = clampAxis(
+			centerX, area.CameraMinX(), area.CameraMaxX(), viewWidth);
+
+		centerY = clampAxis(
+			centerY, area.CameraMinY(), area.CameraMaxY(), viewHeight);
+
+		isClamped = true;
+	}
+
+	const DirectX::XMFLOAT2 cam = camera.GetPosition();
+
+	ImDrawList* drawList = ImGui::GetBackgroundDrawList();
+
+	const ImVec2 screenMin = WorldToScreen(
+		{ centerX - viewWidth * 0.5f, centerY + viewHeight * 0.5f }, cam, false);
+
+	const ImVec2 screenMax = WorldToScreen(
+		{ centerX + viewWidth * 0.5f, centerY - viewHeight * 0.5f }, cam, false);
+
+	constexpr ImU32 lineColor = IM_COL32(255, 60, 60, 235);
+
+	drawList->AddRect(screenMin, screenMax, lineColor, 0.f, 0, 2.f);
+
+	// 中心の十字。カメラがどこを向いているか分かるように
+	const ImVec2 center = WorldToScreen({ centerX, centerY }, cam, false);
+
+	drawList->AddLine(
+		{ center.x - 8.f, center.y }, { center.x + 8.f, center.y },
+		lineColor, 1.5f);
+
+	drawList->AddLine(
+		{ center.x, center.y - 8.f }, { center.x, center.y + 8.f },
+		lineColor, 1.5f);
+
+	char label[192];
+
+	std::snprintf(
+		label, sizeof(label),
+		"カメラ描画範囲 %.0f x %.0f px（%.1f x %.1f マス）%s",
+		viewWidth, viewHeight,
+		viewWidth / 64.f, viewHeight / 64.f,
+		isClamped ? " ／ 区画で制限中" : "");
+
+	drawList->AddText(
+		ImVec2(screenMin.x + 6.f, screenMin.y - 18.f), lineColor, label);
+}
+
+// 隠しブロックの場所を示す。
+//
+// ゲーム中は地形とまったく同じ絵なので、どこに置いたか作者にも分からなくなる。
+// 編集モードのときだけ、上から枠とバツ印を重ねる
+void EditorUI::DrawHiddenBlocks(Scene& scene, const Camera2D& camera)
+{
+	if (!IsEditMode() || !showHiddenBlocks)
+	{
+		return;
+	}
+
+	const DirectX::XMFLOAT2 cam = camera.GetPosition();
+
+	ImDrawList* drawList = ImGui::GetBackgroundDrawList();
+
+	constexpr ImU32 markColor = IM_COL32(255, 80, 215, 255);
+
+	for (const auto& objPtr : scene.GetObjects())
+	{
+		if (objPtr->GetPrefabName() != "hidden_block")
+		{
+			continue;
+		}
+
+		const DirectX::XMFLOAT3 p = objPtr->GetTransform()->GetPosition();
+		const DirectX::XMFLOAT3 s = objPtr->GetTransform()->GetScale();
+
+		const ImVec2 markMin = WorldToScreen(
+			{ p.x - s.x * 0.5f, p.y + s.y * 0.5f }, cam, false);
+
+		const ImVec2 markMax = WorldToScreen(
+			{ p.x + s.x * 0.5f, p.y - s.y * 0.5f }, cam, false);
+
+		drawList->AddRect(markMin, markMax, markColor, 0.f, 0, 2.f);
+
+		drawList->AddLine(markMin, markMax, markColor, 1.5f);
+
+		drawList->AddLine(
+			{ markMin.x, markMax.y }, { markMax.x, markMin.y },
+			markColor, 1.5f);
+	}
+}
+
+void EditorUI::DrawAreas(const Camera2D& camera)
+{
+	if (!IsEditMode() || !showAreas)
+	{
+		return;
+	}
+
+	const DirectX::XMFLOAT2 cam = camera.GetPosition();
+
+	ImDrawList* drawList = ImGui::GetBackgroundDrawList();
+
+	for (int i = 0; i < StageAreas::Count(); ++i)
+	{
+		const StageAreas::Area& area = StageAreas::areas[i];
+
+		const ImVec2 screenMin = WorldToScreen({ area.minX, area.maxY }, cam, false);
+		const ImVec2 screenMax = WorldToScreen({ area.maxX, area.minY }, cam, false);
+
+		const bool isSelected = i == selectedArea;
+
+		const ImU32 lineColor = isSelected
+			? IM_COL32(255, 210, 90, 255)
+			: IM_COL32(255, 160, 60, 170);
+
+		drawList->AddRectFilled(
+			screenMin, screenMax,
+			isSelected ? IM_COL32(255, 200, 80, 30) : IM_COL32(255, 160, 60, 14));
+
+		drawList->AddRect(
+			screenMin, screenMax, lineColor, 0.f, 0, isSelected ? 3.f : 2.f);
+
+		char label[160];
+		std::snprintf(label, sizeof(label), "%d：%s", i + 1, area.name.c_str());
+
+		drawList->AddText(
+			ImVec2(screenMin.x + 6.f, screenMin.y + 4.f), lineColor, label);
+
+		// カメラが動ける範囲（区画と違うときだけ描く）
+		if (area.HasCameraExtension())
+		{
+			const ImVec2 cameraMin =
+				WorldToScreen({ area.CameraMinX(), area.CameraMaxY() }, cam, false);
+			const ImVec2 cameraMax =
+				WorldToScreen({ area.CameraMaxX(), area.CameraMinY() }, cam, false);
+
+			drawList->AddRect(
+				cameraMin, cameraMax, IM_COL32(110, 200, 255, 200), 0.f, 0, 1.5f);
+
+			drawList->AddText(
+				ImVec2(cameraMin.x + 6.f, cameraMin.y + 20.f),
+				IM_COL32(110, 200, 255, 200),
+				"カメラ範囲");
+		}
+	}
+
+	// ドラッグ中の範囲
+	if (isAreaDragging)
+	{
+		const ImGuiIO& io = ImGui::GetIO();
+
+		const DirectX::XMFLOAT2 mouseWorld =
+			ScreenToWorld({ io.MousePos.x, io.MousePos.y }, cam, false);
+
+		const ImVec2 a = WorldToScreen(areaDragStart, cam, false);
+		const ImVec2 b = WorldToScreen(mouseWorld, cam, false);
+
+		const ImVec2 topLeft((std::min)(a.x, b.x), (std::min)(a.y, b.y));
+		const ImVec2 bottomRight((std::max)(a.x, b.x), (std::max)(a.y, b.y));
+
+		drawList->AddRectFilled(topLeft, bottomRight, IM_COL32(255, 210, 90, 50));
+		drawList->AddRect(topLeft, bottomRight, IM_COL32(255, 230, 140, 255), 0.f, 0, 2.f);
+	}
+}
+
 void EditorUI::DrawColliderOutlines(Scene& scene, const Camera2D& camera)
 {
+	if (!showColliders)
+	{
+		return;
+	}
+
 	// 見た目のない地形（platform など）も見えるように、編集モードでは全コライダーの枠を描く
 	if (!IsEditMode())
 	{

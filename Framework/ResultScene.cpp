@@ -6,6 +6,7 @@
 #include "SceneManager.h"
 #include "TextRenderer.h"
 #include "WindowSettings.h"
+#include "Gamepad.h"
 
 void ResultScene::OnUpdate(float deltaTime)
 {
@@ -15,7 +16,9 @@ void ResultScene::OnUpdate(float deltaTime)
 		return;
 	}
 
-	if (context.keyboard.KeyIsTriggered(VK_SPACE) || context.keyboard.KeyIsTriggered(VK_RETURN))
+	if (context.keyboard.KeyIsTriggered(VK_SPACE) ||
+		context.keyboard.KeyIsTriggered(VK_RETURN) ||
+		Gamepad::Get().IsConfirmTriggered())
 	{
 		context.sceneManager->RequestChange("Title");
 	}

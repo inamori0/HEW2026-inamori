@@ -1,4 +1,4 @@
-#include "SpriteRendererComponent.h"
+﻿#include "SpriteRendererComponent.h"
 
 #include "MaterialComponent.h"
 #include "GameObject.h"
@@ -26,7 +26,12 @@ void SpriteRendererComponent::Bind(Renderer& renderer)
 
 void SpriteRendererComponent::UpdateUV(const UVTransformData& data)
 {
-    uvCBuffer.Update(renderer, data);
+    // タイリング：UV の大きさを掛けて、画像を繰り返す
+    UVTransformData tiled = data;
+    tiled.scale.x *= tiling.x;
+    tiled.scale.y *= tiling.y;
+
+    uvCBuffer.Update(renderer, tiled);
 }
 
 void SpriteRendererComponent::Render() const

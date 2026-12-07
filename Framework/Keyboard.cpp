@@ -1,5 +1,7 @@
 #include "Keyboard.h"
 
+#include <Windows.h>
+
 bool Keyboard::KeyIsPressed(unsigned char keycode) const
 {
 	return keyStates[keycode];
@@ -105,6 +107,29 @@ void Keyboard::OnChar(unsigned char character)
 {
 	charBuffer.emplace(character);
 	TrimBuffer(charBuffer);
+}
+
+// フォーカスが戻ったときに、OS が持っている実際のキーの状態へ合わせる。
+// 固定キーのダイアログなどで一度フォーカスを失うと、
+// 押しっぱなしのキーの「離した」も「押した」も届かなくなるため
+void Keyboard::SyncFromSystem()
+{
+	for (unsigned int i = 0; i < nKeys; ++i)
+	{
+		const bool isDown =
+			(GetAsyncKeyState(static_cast<int>(i)) & 0x8000) != 0;
+
+		if (isDown && !keyStates[i])
+		{
+			keyStates[i] = true;
+			keyTriggered[i] = true;
+		}
+		else if (!isDown && keyStates[i])
+		{
+			keyStates[i] = false;
+			keyReleasedFlags[i] = true;
+		}
+	}
 }
 
 void Keyboard::ClearState()

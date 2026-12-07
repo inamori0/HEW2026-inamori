@@ -1,16 +1,21 @@
-#include <nlohmann/json.hpp>
+﻿#include <nlohmann/json.hpp>
 #include <DirectXMath.h>
 #include <fstream>
 #include <cmath>
+#include <algorithm>
 #include <filesystem>
 
 #include "SceneLayout.h"
 #include "PrefabRegistry.h"
 #include "Scene.h"
 #include "PlayerController.h"
+#include "StaminaComponent.h"
+#include "CameraController.h"
+#include "StageAreas.h"
 #include "SpeedBoostComponent.h"
 #include "Rigidbody2DComponent.h"
 #include "WarpComponent.h"
+#include "FallingFloorComponent.h"
 
 namespace
 {
@@ -104,9 +109,112 @@ SceneLayout::Result SceneLayout::Save(const Scene& scene, const std::string& sce
 			// ジャンプ力を保存
 			playerSettings["maxJumpHeight"] = Round3(player->maxJumpHeight);
 			playerSettings["jumpToApexTime"] = Round3(player->jumpToApexTime);
+			playerSettings["gravity"] = Round3(player->normalGravity);
+			playerSettings["minJumpHeight"] = Round3(player->minJumpHeight);
+			playerSettings["riseGravityMultiplier"] =
+				Round3(player->riseGravityMultiplier);
+			playerSettings["apexGravityMultiplier"] =
+				Round3(player->apexGravityMultiplier);
+			playerSettings["apexThreshold"] = Round3(player->apexThreshold);
+			playerSettings["jumpBufferTime"] = Round3(player->jumpBufferTime);
+			playerSettings["dashRampTime"] = Round3(player->dashRampTime);
+			playerSettings["fallGravityMultiplier"] =
+				Round3(player->fallGravityMultiplier);
+			playerSettings["maxFallSpeed"] = Round3(player->maxFallSpeed);
+			playerSettings["dashJumpHeightMultiplier"] =
+				Round3(player->dashJumpHeightMultiplier);
+			playerSettings["dashJumpAirSpeedMultiplier"] =
+				Round3(player->dashJumpAirSpeedMultiplier);
+			playerSettings["dashJumpGravityMultiplier"] =
+				Round3(player->dashJumpGravityMultiplier);
+			playerSettings["tightGapClearance"] =
+				Round3(player->tightGapClearance);
+			playerSettings["dashTurnInertia"] =
+				Round3(player->dashTurnInertia);
+			playerSettings["dashStepUpHeight"] =
+				Round3(player->dashStepUpHeight);
+			playerSettings["dashStepUpSpeed"] =
+				Round3(player->dashStepUpSpeed);
+			playerSettings["ledgeAssistHeight"] =
+				Round3(player->ledgeAssistHeight);
+			playerSettings["ledgeAssistMaxVerticalSpeed"] =
+				Round3(player->ledgeAssistMaxVerticalSpeed);
+			playerSettings["ceilingVarJumpGrace"] =
+				Round3(player->ceilingVarJumpGrace);
+			playerSettings["wallHitKnockbackSpeed"] =
+				Round3(player->wallHitKnockbackSpeed);
+			playerSettings["wallHitKnockbackUpSpeed"] =
+				Round3(player->wallHitKnockbackUpSpeed);
+			playerSettings["wallHitLockDuration"] =
+				Round3(player->wallHitLockDuration);
+			playerSettings["jumpStretchX"] = Round3(player->jumpStretchX);
+			playerSettings["jumpStretchY"] = Round3(player->jumpStretchY);
+			playerSettings["landSquashX"] = Round3(player->landSquashX);
+			playerSettings["landSquashY"] = Round3(player->landSquashY);
+			playerSettings["landSquashMaxSpeed"] =
+				Round3(player->landSquashMaxSpeed);
+			playerSettings["squashRecoverSpeed"] =
+				Round3(player->squashRecoverSpeed);
+			playerSettings["cornerCorrectionWidth"] =
+				Round3(player->cornerCorrectionWidth);
 
 			// 横慣性を保存
 			playerSettings["horizontalInertia"] = Round3(player->horizontalInertia);
+
+			// 編集モードで調整した値をすべて保存する
+			playerSettings["dashSpeedMultiplier"] =
+				Round3(player->dashSpeedMultiplier);
+			playerSettings["wallClimbSpeedMultiplier"] =
+				Round3(player->wallClimbSpeedMultiplier);
+
+			playerSettings["slideDuration"] = Round3(player->GetSlideDuration());
+			playerSettings["slideSpeedMultiplier"] =
+				Round3(player->GetSlideSpeedMultiplier());
+			playerSettings["slideHeightRatio"] = Round3(player->slideHeightRatio);
+			playerSettings["crouchSpeedMultiplier"] =
+				Round3(player->crouchSpeedMultiplier);
+
+			playerSettings["coyoteTime"] = Round3(player->GetCoyoteTime());
+			playerSettings["ceilingHangDuration"] =
+				Round3(player->ceilingHangDuration);
+
+			playerSettings["dashStaminaPerSecond"] =
+				Round3(player->dashStaminaPerSecond);
+			playerSettings["jumpStaminaPerSecond"] =
+				Round3(player->jumpStaminaPerSecond);
+			playerSettings["slideStaminaCost"] =
+				Round3(player->slideStaminaCost);
+			playerSettings["wallKickStaminaCost"] =
+				Round3(player->wallKickStaminaCost);
+
+			playerSettings["wallKickSpeedX"] = Round3(player->wallKickSpeedX);
+			playerSettings["wallKickSpeedY"] = Round3(player->wallKickSpeedY);
+			playerSettings["wallKickLockDuration"] =
+				Round3(player->wallKickLockDuration);
+
+			// スタミナそのものの設定
+			if (const StaminaComponent* stamina =
+				obj.GetComponent<StaminaComponent>())
+			{
+				playerSettings["maxStamina"] =
+					Round3(stamina->GetMaxStamina());
+				playerSettings["staminaRecoveryPerSecond"] =
+					Round3(stamina->GetRecoveryPerSecond());
+				playerSettings["staminaMinimumActivation"] =
+					Round3(stamina->GetMinimumActivationAmount());
+			}
+
+			// カメラの設定
+			if (const CameraController* cameraController =
+				obj.GetComponent<CameraController>())
+			{
+				playerSettings["cameraViewRange"] =
+					Round3(CameraController::gameplayViewRange);
+				playerSettings["cameraFollowSharpness"] =
+					Round3(cameraController->followSharpness);
+				playerSettings["cameraTransitionDuration"] =
+					Round3(cameraController->transitionDuration);
+			}
 
 			// 加速能力の設定を保存
 			if (const SpeedBoostComponent* speedBoost =
@@ -116,8 +224,7 @@ SceneLayout::Result SceneLayout::Save(const Scene& scene, const std::string& sce
 				{
 					SpeedBoostComponent::BoostAbility::WallClimb,
 					SpeedBoostComponent::BoostAbility::BreakWall,
-					SpeedBoostComponent::BoostAbility::Dive,
-					SpeedBoostComponent::BoostAbility::AirRun
+					SpeedBoostComponent::BoostAbility::Dive
 				};
 
 				playerSettings["abilities"] =
@@ -159,6 +266,22 @@ SceneLayout::Result SceneLayout::Save(const Scene& scene, const std::string& sce
 			entry["collider"] = std::move(collider);
 		}
 
+		// 落ちる床の設定を保存する。
+		if (const FallingFloorComponent* falling =
+			obj.GetComponent<FallingFloorComponent>())
+		{
+			nlohmann::ordered_json fallingSettings;
+			fallingSettings["triggerDelay"] = Round3(falling->triggerDelay);
+			fallingSettings["shakeDuration"] = Round3(falling->shakeDuration);
+			fallingSettings["shakeAmount"] = Round3(falling->shakeAmount);
+			fallingSettings["fallAcceleration"] =
+				Round3(falling->fallAcceleration);
+			fallingSettings["fallMaxSpeed"] = Round3(falling->fallMaxSpeed);
+			fallingSettings["respawnDelay"] = Round3(falling->respawnDelay);
+
+			entry["fallingFloorSettings"] = std::move(fallingSettings);
+		}
+
 		// ワープ先をシーンデータへ保存する。
 		if (const WarpComponent* warp =
 			obj.GetComponent<WarpComponent>())
@@ -188,6 +311,36 @@ SceneLayout::Result SceneLayout::Save(const Scene& scene, const std::string& sce
 		{
 			text += "\n";
 		}
+	}
+	text += "  ],\n";
+
+	// カメラのエリアを保存する
+	text += " \"areas\": [\n";
+	for (size_t i = 0; i < StageAreas::areas.size(); i++)
+	{
+		const StageAreas::Area& area = StageAreas::areas[i];
+
+		nlohmann::ordered_json areaJson;
+		areaJson["name"] = area.name;
+		areaJson["min"] = nlohmann::ordered_json::array(
+			{ Round3(area.minX), Round3(area.minY) });
+		areaJson["max"] = nlohmann::ordered_json::array(
+			{ Round3(area.maxX), Round3(area.maxY) });
+
+		// カメラが動ける範囲を区画から広げる量（左・右・下・上）
+		if (area.HasCameraExtension())
+		{
+			areaJson["cameraPad"] = nlohmann::ordered_json::array(
+				{
+					Round3(area.cameraLeft),
+					Round3(area.cameraRight),
+					Round3(area.cameraBottom),
+					Round3(area.cameraTop)
+				});
+		}
+
+		text += "  " + areaJson.dump();
+		text += (i + 1 < StageAreas::areas.size()) ? ",\n" : "\n";
 	}
 	text += "  ]\n}\n";
 
@@ -248,6 +401,74 @@ SceneLayout::Result SceneLayout::Load(Scene& scene, const std::string& sceneName
 		result.valid = false;
 		result.message = "読み込み失敗：JSON の形式が不正です（" + path.string() + "）";
 		return result;
+	}
+
+	// カメラのエリアを読み込む（無ければエリア無しとして扱う）
+	StageAreas::areas.clear();
+
+	const auto areasIt = root.find("areas");
+
+	if (areasIt != root.end() && areasIt->is_array())
+	{
+		for (const nlohmann::ordered_json& areaJson : *areasIt)
+		{
+			if (!areaJson.is_object())
+			{
+				continue;
+			}
+
+			DirectX::XMFLOAT2 minimum = {};
+			DirectX::XMFLOAT2 maximum = {};
+
+			const auto minIt = areaJson.find("min");
+			const auto maxIt = areaJson.find("max");
+
+			if (minIt == areaJson.end() || maxIt == areaJson.end() ||
+				!JsonToFloat2(*minIt, minimum) ||
+				!JsonToFloat2(*maxIt, maximum))
+			{
+				continue;
+			}
+
+			StageAreas::Area area;
+			area.minX = (std::min)(minimum.x, maximum.x);
+			area.maxX = (std::max)(minimum.x, maximum.x);
+			area.minY = (std::min)(minimum.y, maximum.y);
+			area.maxY = (std::max)(minimum.y, maximum.y);
+
+			const auto nameIt = areaJson.find("name");
+
+			if (nameIt != areaJson.end() && nameIt->is_string())
+			{
+				area.name = nameIt->get<std::string>();
+			}
+
+			const auto padIt = areaJson.find("cameraPad");
+
+			if (padIt != areaJson.end() && padIt->is_array() &&
+				padIt->size() == 4)
+			{
+				bool isNumber = true;
+
+				for (const nlohmann::ordered_json& element : *padIt)
+				{
+					if (!element.is_number())
+					{
+						isNumber = false;
+					}
+				}
+
+				if (isNumber)
+				{
+					area.cameraLeft = (*padIt)[0].get<float>();
+					area.cameraRight = (*padIt)[1].get<float>();
+					area.cameraBottom = (*padIt)[2].get<float>();
+					area.cameraTop = (*padIt)[3].get<float>();
+				}
+			}
+
+			StageAreas::areas.push_back(std::move(area));
+		}
 	}
 
 	const auto objectsIt = root.find("objects"); // iterator
@@ -380,6 +601,164 @@ SceneLayout::Result SceneLayout::Load(Scene& scene, const std::string& sceneName
 						jumpToApexTimeIt->get<float>();
 				}
 
+				// 重力。保存されていなければ、
+				// 昔どおり高さと最高地点までの時間から計算させる
+				const auto gravityIt = playerSettingsIt->find("gravity");
+
+				if (gravityIt != playerSettingsIt->end() &&
+					gravityIt->is_number())
+				{
+					player->normalGravity = gravityIt->get<float>();
+				}
+				else
+				{
+					player->normalGravity = 0.f;
+				}
+
+				// 保存されていれば調整値を復元する（無ければ初期値のまま）
+				const auto readFloat =
+					[&playerSettingsIt](const char* key, float& target)
+					{
+						const auto it = playerSettingsIt->find(key);
+
+						if (it != playerSettingsIt->end() && it->is_number())
+						{
+							target = it->get<float>();
+						}
+					};
+
+				readFloat(
+					"fallGravityMultiplier",
+					player->fallGravityMultiplier);
+
+				readFloat("maxFallSpeed", player->maxFallSpeed);
+
+				readFloat(
+					"dashJumpHeightMultiplier",
+					player->dashJumpHeightMultiplier);
+				readFloat(
+					"dashJumpAirSpeedMultiplier",
+					player->dashJumpAirSpeedMultiplier);
+				readFloat(
+					"dashJumpGravityMultiplier",
+					player->dashJumpGravityMultiplier);
+
+				readFloat(
+					"tightGapClearance",
+					player->tightGapClearance);
+				readFloat(
+					"dashTurnInertia",
+					player->dashTurnInertia);
+				readFloat(
+					"dashStepUpHeight",
+					player->dashStepUpHeight);
+				readFloat(
+					"dashStepUpSpeed",
+					player->dashStepUpSpeed);
+				readFloat(
+					"ledgeAssistHeight",
+					player->ledgeAssistHeight);
+				readFloat(
+					"ledgeAssistMaxVerticalSpeed",
+					player->ledgeAssistMaxVerticalSpeed);
+				readFloat(
+					"ceilingVarJumpGrace",
+					player->ceilingVarJumpGrace);
+
+				readFloat(
+					"wallHitKnockbackSpeed",
+					player->wallHitKnockbackSpeed);
+				readFloat(
+					"wallHitKnockbackUpSpeed",
+					player->wallHitKnockbackUpSpeed);
+				readFloat(
+					"wallHitLockDuration",
+					player->wallHitLockDuration);
+
+				readFloat("jumpStretchX", player->jumpStretchX);
+				readFloat("jumpStretchY", player->jumpStretchY);
+				readFloat("landSquashX", player->landSquashX);
+				readFloat("landSquashY", player->landSquashY);
+				readFloat(
+					"landSquashMaxSpeed",
+					player->landSquashMaxSpeed);
+				readFloat(
+					"squashRecoverSpeed",
+					player->squashRecoverSpeed);
+				readFloat(
+					"cornerCorrectionWidth",
+					player->cornerCorrectionWidth);
+
+				readFloat("minJumpHeight", player->minJumpHeight);
+				readFloat(
+					"riseGravityMultiplier",
+					player->riseGravityMultiplier);
+				readFloat(
+					"apexGravityMultiplier",
+					player->apexGravityMultiplier);
+				readFloat("apexThreshold", player->apexThreshold);
+				readFloat("jumpBufferTime", player->jumpBufferTime);
+				readFloat("dashRampTime", player->dashRampTime);
+
+				readFloat("dashSpeedMultiplier", player->dashSpeedMultiplier);
+				readFloat(
+					"wallClimbSpeedMultiplier",
+					player->wallClimbSpeedMultiplier);
+
+				readFloat("slideDuration", player->SlideDurationRef());
+				readFloat(
+					"slideSpeedMultiplier",
+					player->SlideSpeedMultiplierRef());
+				readFloat("slideHeightRatio", player->slideHeightRatio);
+				readFloat(
+					"crouchSpeedMultiplier",
+					player->crouchSpeedMultiplier);
+
+				readFloat("coyoteTime", player->CoyoteTimeRef());
+				readFloat("ceilingHangDuration", player->ceilingHangDuration);
+
+				readFloat("dashStaminaPerSecond", player->dashStaminaPerSecond);
+				readFloat("jumpStaminaPerSecond", player->jumpStaminaPerSecond);
+				readFloat("slideStaminaCost", player->slideStaminaCost);
+				readFloat("wallKickStaminaCost", player->wallKickStaminaCost);
+
+				readFloat("wallKickSpeedX", player->wallKickSpeedX);
+				readFloat("wallKickSpeedY", player->wallKickSpeedY);
+				readFloat("wallKickLockDuration", player->wallKickLockDuration);
+
+				// スタミナそのものの設定
+				if (StaminaComponent* stamina =
+					obj->GetComponent<StaminaComponent>())
+				{
+					float maxStamina = stamina->GetMaxStamina();
+					readFloat("maxStamina", maxStamina);
+					stamina->SetMaxStamina(maxStamina);
+
+					float recovery = stamina->GetRecoveryPerSecond();
+					readFloat("staminaRecoveryPerSecond", recovery);
+					stamina->SetRecoveryPerSecond(recovery);
+
+					float minimumActivation =
+						stamina->GetMinimumActivationAmount();
+					readFloat("staminaMinimumActivation", minimumActivation);
+					stamina->SetMinimumActivationAmount(minimumActivation);
+				}
+
+				// カメラの設定
+				if (CameraController* cameraController =
+					obj->GetComponent<CameraController>())
+				{
+					readFloat(
+						"cameraViewRange",
+						CameraController::gameplayViewRange);
+					readFloat(
+						"cameraFollowSharpness",
+						cameraController->followSharpness);
+					readFloat(
+						"cameraTransitionDuration",
+						cameraController->transitionDuration);
+				}
+
 				// 読み込んだ設定からジャンプ速度と重力を再計算
 				player->UpdateJumpSettings();
 
@@ -391,8 +770,7 @@ SceneLayout::Result SceneLayout::Load(Scene& scene, const std::string& sceneName
 					{
 						SpeedBoostComponent::BoostAbility::WallClimb,
 						SpeedBoostComponent::BoostAbility::BreakWall,
-						SpeedBoostComponent::BoostAbility::Dive,
-						SpeedBoostComponent::BoostAbility::AirRun
+						SpeedBoostComponent::BoostAbility::Dive
 					};
 
 					const auto abilitiesIt =
@@ -444,6 +822,36 @@ SceneLayout::Result SceneLayout::Load(Scene& scene, const std::string& sceneName
 					player->horizontalInertia =
 						inertiaIt->get<float>();
 				}
+			}
+		}
+
+		// 保存された落ちる床の設定を復元する。
+		const auto fallingSettingsIt = entry.find("fallingFloorSettings");
+
+		if (fallingSettingsIt != entry.end() &&
+			fallingSettingsIt->is_object())
+		{
+			if (FallingFloorComponent* falling =
+				obj->GetComponent<FallingFloorComponent>())
+			{
+				const auto readFallingFloat =
+					[&fallingSettingsIt](const char* key, float& target)
+					{
+						const auto it = fallingSettingsIt->find(key);
+
+						if (it != fallingSettingsIt->end() && it->is_number())
+						{
+							target = it->get<float>();
+						}
+					};
+
+				readFallingFloat("triggerDelay", falling->triggerDelay);
+				readFallingFloat("shakeDuration", falling->shakeDuration);
+				readFallingFloat("shakeAmount", falling->shakeAmount);
+				readFallingFloat(
+					"fallAcceleration", falling->fallAcceleration);
+				readFallingFloat("fallMaxSpeed", falling->fallMaxSpeed);
+				readFallingFloat("respawnDelay", falling->respawnDelay);
 			}
 		}
 

@@ -4,6 +4,7 @@
 #include "SceneManager.h"
 #include "TextRenderer.h"
 #include "WindowSettings.h"
+#include "Gamepad.h"
 
 void TitleScene::OnEnter()
 {
@@ -12,7 +13,8 @@ void TitleScene::OnEnter()
 
 void TitleScene::OnUpdate(float deltaTime)
 {
-	if (context.keyboard.KeyIsTriggered(VK_RETURN))
+	if (context.keyboard.KeyIsTriggered(VK_RETURN) ||
+		Gamepad::Get().IsConfirmTriggered())
 	{
 		context.sceneManager->RequestChange("Game");
 	}

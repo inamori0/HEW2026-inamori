@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 #include <DirectXMath.h>
 #include <string>
 
@@ -19,6 +19,9 @@ public:
 	void Update(float deltaTime) override;
 	void Bind(Renderer& renderer);
 	void UpdateUV(const UVTransformData& data);
+
+	// 画像を引き伸ばさず繰り返して貼る回数（{1,1} で等倍）
+	void SetTiling(DirectX::XMFLOAT2 repeat) { tiling = repeat; }
 	void Render() const;
 
 	Texture& GetTexture() { return texture; }
@@ -32,6 +35,8 @@ public:
 	bool flipY = false;
 
 	bool isInScreenSpace = false;
+
+	DirectX::XMFLOAT2 tiling = { 1.f, 1.f };
 
 private:
 	Renderer& renderer;

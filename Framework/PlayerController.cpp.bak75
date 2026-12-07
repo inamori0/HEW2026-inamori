@@ -1,0 +1,3203 @@
+﻿#include "PlayerController.h"
+
+#include "DebugLog.h"
+#include "Gamepad.h"
+
+#include <algorithm>
+#include <cmath>
+#include <format>
+
+#include "AnimatorComponent.h"
+#include "GameObject.h"
+#include "Keyboard.h"
+#include "Rigidbody2DComponent.h"
+#include "Scene.h"
+#include "SceneManager.h"
+#include "TextLabel.h"
+#include "BoxCollider2D.h"
+#include "Collider2D.h"
+#include "RetryTransitionComponent.h"
+#include "CameraController.h"
+#include "BreakableObjectComponent.h"
+
+#include "PlayerAudioComponent.h"
+#include "CheckpointComponent.h"
+#include "WarpComponent.h"
+#include "StaminaComponent.h"
+
+namespace
+{
+	// 仕様書 第2章：同じ動きに複数のキーを割り当てる
+	constexpr unsigned char KEY_SHIFT = 0x10;
+	constexpr unsigned char KEY_SPACE = 0x20;
+	constexpr unsigned char KEY_LEFT_ARROW = 0x25;
+	constexpr unsigned char KEY_UP_ARROW = 0x26;
+	constexpr unsigned char KEY_RIGHT_ARROW = 0x27;
+	constexpr unsigned char KEY_DOWN_ARROW = 0x28;
+}
+
+void PlayerController::Awake()
+{
+	MonoBehavior::Awake();
+
+	rb = owner->GetComponent<Rigidbody2DComponent>();
+	anim = owner->GetComponent<AnimatorComponent>();
+	playerAudio = owner->GetComponent<PlayerAudioComponent>();
+	if (rb != nullptr)
+	{
+		UpdateJumpSettings();
+	}
+	hp = maxHP;
+	playTimer = owner->GetContext().globalContext.playTime;
+
+	// シーンデータから読み込まれた開始位置を保存する。
+	initialPosition = owner->GetTransform()->GetPosition();
+
+	// チェックポイントに触れるまでは、開始位置を復帰地点にする。
+	lastCheckpointPosition = initialPosition;
+
+	// プレイヤーの当たり判定を取得
+	DebugLog::Clear();
+	DebugLog::Line("=== start ===");
+
+	playerCollider = owner->GetComponent<BoxCollider2D>();
+
+	if (playerCollider != nullptr)
+	{
+		// 通常時の当たり判定の大きさと位置を保存
+		normalColliderHalfExtents =
+			playerCollider->GetHalfExtents();
+
+		normalColliderOffset =
+			playerCollider->GetOffset();
+
+		// プレイヤーの現在の当たり判定を取得
+		const AABB aabb = playerCollider->GetWorldAABB();
+
+		previousPlayerBottom = aabb.min.y;
+		previousPlayerTop = aabb.max.y;
+		previousPlayerLeft = aabb.min.x;
+		previousPlayerRight = aabb.max.x;
+	}
+
+
+	//加速
+	speedBoost = owner->GetComponent<SpeedBoostComponent>();
+	//スタミナ
+	stamina = owner->GetComponent<StaminaComponent>();
+}
+
+
+
+void PlayerController::UpdateJumpSettings()
+{
+	if (rb == nullptr)
+	{
+		return;
+	}
+	// 0以下の設定値では計算しない
+	if (maxJumpHeight <= 0.f)
+	{
+		return;
+	}
+
+	// 重力が決まっていないときだけ、
+	// 昔の設定（最高地点までの時間）から重力を求める
+	if (normalGravity <= 0.f)
+	{
+		if (jumpToApexTime <= 0.f)
+		{
+			return;
+		}
+
+		normalGravity =
+			(2.0f * maxJumpHeight) /
+			(jumpToApexTime * jumpToApexTime);
+	}
+
+	// 重力と高さからジャンプ速度を計算する
+	jumpPower = std::sqrt(2.0f * normalGravity * maxJumpHeight);
+
+	// 最高地点までの時間は結果として決まる（表示用）
+	jumpToApexTime = jumpPower / normalGravity;
+
+	SetGravityFrom(normalGravity, "L118");
+}
+
+// 重力を変えた場所を記録しながら設定する（調査用）
+void PlayerController::SetGravityFrom(float value, const char* source)
+{
+	if (rb == nullptr)
+	{
+		return;
+	}
+
+	gravitySource = source;
+	rb->SetGravity(value);
+}
+
+// 状態が変わったらログに書き出す（調査用）
+void PlayerController::LogState(float deltaTime)
+{
+	if (rb == nullptr)
+	{
+		return;
+	}
+
+	logTimer += deltaTime;
+
+	const float verticalSpeed = rb->GetVelocity().y;
+
+	// 空中なのに落ちても上がってもいない時間を数える
+	if (!isGrounded && std::abs(verticalSpeed) < 5.f)
+	{
+		floatTimer += deltaTime;
+	}
+	else
+	{
+		floatTimer = 0.f;
+		hasLoggedFloat = false;
+	}
+
+	const bool stateChanged =
+		isDashing != prevDashing ||
+		isGrounded != prevGrounded ||
+		isSliding != prevSliding ||
+
+		isWallTopTransitioning != prevWallTop ||
+		isCeilingKnockback != prevKnockback ||
+		debugWallClimbing != prevClimbing ||
+		(ceilingHangTimer > 0.f) != prevCeilingHang;
+
+	const bool shouldLogFloat = floatTimer > 0.3f && !hasLoggedFloat;
+
+	if (!stateChanged && !shouldLogFloat)
+	{
+		return;
+	}
+
+	if (shouldLogFloat)
+	{
+		hasLoggedFloat = true;
+	}
+
+	const DirectX::XMFLOAT3 position = owner->GetTransform()->GetPosition();
+
+	DebugLog::Line(
+		"%7.2f %s pos(%.0f,%.0f) vel(%.0f,%.0f) grav %.0f from %s "
+		"| dash %d dir %.0f ground %d wall %d n %.0f climb %d ceil %d "
+		"hang %.2f | slide %d walltop %d knock %d loop %d "
+		"contacts %d stamina %.0f float %.2f",
+		logTimer,
+		shouldLogFloat ? "FLOAT" : "state",
+		position.x, position.y,
+		rb->GetVelocity().x, verticalSpeed,
+		rb->GetGravity(),
+		gravitySource != nullptr ? gravitySource : "-",
+		isDashing ? 1 : 0,
+		dashDirection,
+		isGrounded ? 1 : 0,
+		debugTouchingWall ? 1 : 0,
+		debugWallNormalX,
+		debugWallClimbing ? 1 : 0,
+		debugTouchingCeiling ? 1 : 0,
+		ceilingHangTimer,
+		isSliding ? 1 : 0,
+
+		isWallTopTransitioning ? 1 : 0,
+		isCeilingKnockback ? 1 : 0,
+		movementMode == MovementMode::Loop ? 1 : 0,
+		static_cast<int>(groundContacts.size()),
+		GetStaminaRatio() * 100.f,
+		floatTimer);
+
+	prevDashing = isDashing;
+	prevGrounded = isGrounded;
+	prevSliding = isSliding;
+
+	prevWallTop = isWallTopTransitioning;
+	prevKnockback = isCeilingKnockback;
+	prevClimbing = debugWallClimbing;
+	prevCeilingHang = ceilingHangTimer > 0.f;
+}
+
+// 画面に出す調査用
+float PlayerController::GetVelocityYDebug() const
+{
+	return rb != nullptr ? rb->GetVelocity().y : 0.f;
+}
+
+float PlayerController::GetGravityDebug() const
+{
+	return rb != nullptr ? rb->GetGravity() : 0.f;
+}
+
+// ============================================================
+// Celeste（Player.cs）の角の補正を移植したもの
+//
+//   Celeste: private const int UpwardCornerCorrection = 4;
+//   Celeste: private const int DashCornerCorrection   = 4;
+//
+// Celeste のタイルは 8px なので、4px は「半マス」にあたる。
+// こちらは 1 マス = 64px なので、同じ比率は 32px になる
+// ============================================================
+namespace
+{
+	// 判定に使う余白。
+	// 立っている床や、横で触れている壁を「ぶつかっている」と数えないための厚み
+	constexpr float assistFootSkin = 1.0f;
+	constexpr float assistHeadSkin = 1.0f;
+	constexpr float assistSideSkin = 1.0f;
+
+	// よける量を探す刻み
+	constexpr float assistSearchStep = 2.0f;
+
+	// Celeste の MoveHExact(Math.Sign(Speed.X)) / Position += (±i, -1) にあたる、
+	// 補正と同時に進行方向へ 1px 押し込む量。
+	// これが無いと、同じ場所で補正を繰り返すことがある
+	constexpr float assistNudge = 1.0f;
+
+	// 1 フレームで進む距離が小さいときでも、これだけは先を見る
+	constexpr float assistMinProbe = 2.0f;
+}
+
+// 指定した長方形に地形が無いか調べる。
+// Celeste の CollideCheck<Solid>(Position + offset) にあたる
+bool PlayerController::IsAreaFree(
+	const float left,
+	const float right,
+	const float bottom,
+	const float top) const
+{
+	if (owner == nullptr)
+	{
+		return false;
+	}
+
+	auto* scene = owner->GetContext().gameScene;
+
+	if (scene == nullptr)
+	{
+		return false;
+	}
+
+	for (const auto& other : scene->GetObjects())
+	{
+		if (other.get() == owner)
+		{
+			continue;
+		}
+
+		// すり抜け床は下から通れるので、ふさがっているとは数えない
+		const ObjectTag tag = other->GetTag();
+
+		if (tag != ObjectTag::GROUND && tag != ObjectTag::BLOCK)
+		{
+			continue;
+		}
+
+		auto* otherCollider = other->GetComponent<BoxCollider2D>();
+
+		if (otherCollider == nullptr || otherCollider->IsTrigger())
+		{
+			continue;
+		}
+
+		const AABB box = otherCollider->GetWorldAABB();
+
+		if (left < box.max.x && right > box.min.x &&
+			bottom < box.max.y && top > box.min.y)
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
+// 足元の角の補正（Ledge Forgiveness）
+//
+// Celeste: Player.OnCollideH() の「Dash corner correction」にあたる。
+//
+//   else if (Speed.Y == 0 && Speed.X != 0)
+//       for (int i = 1; i <= DashCornerCorrection; i++)
+//           if (!CollideCheck<Solid>(Position + new Vector2(Sign(Speed.X), i)))
+//           { MoveVExact(i); MoveHExact(Sign(Speed.X)); return; }
+//
+// 大事なのは次の 2 点。
+//   ・Speed.Y == 0、つまり縦にほとんど動いていないときだけ働く。
+//     上昇中に持ち上げると、ジャンプが自分で越えられる段差まで
+//     体が飛んで「カクッと」見えるため
+//   ・補正できたら return して、Speed.X = 0 に到達させない。
+//     これで横の速さを保ったまま段差へ乗る
+void PlayerController::TryLedgeAssist(const float deltaTime)
+{
+	if (rb == nullptr || playerCollider == nullptr || owner == nullptr)
+	{
+		return;
+	}
+
+	if (ledgeAssistHeight <= 0.f)
+	{
+		return;
+	}
+
+	// 既存の特殊な動きには手を出さない
+	if (isSliding ||
+		isDead ||
+		movementMode != MovementMode::Normal ||
+		isWallTopTransitioning ||
+		isCeilingKnockback ||
+		ceilingHangTimer > 0.f)
+	{
+		return;
+	}
+
+	const DirectX::XMFLOAT2 velocity = rb->GetVelocity();
+
+	// Celeste の Speed.Y == 0 にあたる条件。
+	// 物理が float なのでちょうど 0 にはならないため、幅を持たせる
+	if (std::abs(velocity.y) > ledgeAssistMaxVerticalSpeed)
+	{
+		return;
+	}
+
+	// Celeste の Math.Sign(Speed.X)。
+	// ダッシュ中はキーを離しても進行方向を保つので、そちらを優先して見る
+	float direction = 0.f;
+
+	if (std::abs(inputX) > 0.5f)
+	{
+		direction = inputX > 0.f ? 1.f : -1.f;
+	}
+	else if (isDashing && dashDirection != 0.f)
+	{
+		direction = dashDirection > 0.f ? 1.f : -1.f;
+	}
+
+	if (direction == 0.f)
+	{
+		return;
+	}
+
+	const AABB box = playerCollider->GetWorldAABB();
+
+	// 1 フレームで進む距離だけ先を見る
+	const float probe =
+		(std::max)(assistMinProbe, std::abs(velocity.x) * deltaTime);
+
+	const float left = box.min.x + direction * probe;
+	const float right = box.max.x + direction * probe;
+	const float bottom = box.min.y + assistFootSkin;
+	const float top = box.max.y - assistHeadSkin;
+
+	// 進む先が空いているなら補正はいらない
+	if (IsAreaFree(left, right, bottom, top))
+	{
+		return;
+	}
+
+	// 入れる高さを下から探す。
+	// ledgeAssistHeight を超える段差は候補にならないので、
+	// 2 マス・3 マスの段差に乗れてしまうことはない
+	for (float lift = assistSearchStep;
+		lift <= ledgeAssistHeight;
+		lift += assistSearchStep)
+	{
+		if (!IsAreaFree(left, right, bottom + lift, top + lift))
+		{
+			continue;
+		}
+
+		// 足元の余白ぶんも足して、段差にめり込まない高さへ上げる。
+		// 同時に進行方向へ 1px 押し込む（Celeste の MoveHExact）
+		DirectX::XMFLOAT3 position = owner->GetTransform()->GetPosition();
+		position.y += lift + assistFootSkin;
+		position.x += direction * assistNudge;
+		owner->GetTransform()->SetPosition(position);
+
+		// 壁への押し付け制限を解除する。
+		//
+		// これが残っていると、次のフレームで HandleNormalMovement が
+		// また横速度を wallPushSpeed まで落とし、
+		// 段差の上へ乗ってもその場で止まってしまう
+		wallMemoryTimer = 0.f;
+		wallMemoryNormalX = 0.f;
+
+		// Celeste は Speed.X = 0 に到達させないことで速さを保つ。
+		// こちらは物理が先に速度を潰しているので、本来の速さへ戻す
+		float restoredSpeed =
+			speedBoost != nullptr
+			? speedBoost->GetMoveSpeed(moveSpeed)
+			: moveSpeed;
+
+		if (isDashing)
+		{
+			restoredSpeed *= GetDashMultiplier();
+		}
+
+		const float restoredVelocityX = direction * restoredSpeed;
+
+		rb->SetVelocity({ restoredVelocityX, 0.f });
+		rb->Wake();
+
+		DebugLog::Line(
+			"LedgeCorrect lift=%.1f dir=%.0f velX=%.0f->%.0f velY=%.0f ground=%d",
+			lift + assistFootSkin,
+			direction,
+			velocity.x,
+			restoredVelocityX,
+			velocity.y,
+			isGrounded ? 1 : 0);
+
+		return;
+	}
+}
+
+// 頭上の角の補正（Upward Corner Correction）
+//
+// Celeste: Player.OnCollideV() の Speed.Y < 0（＝上昇中）の枝にあたる。
+//
+//   if (Speed.X <= 0)
+//       for (int i = 1; i <= UpwardCornerCorrection; i++)
+//           if (!CollideCheck<Solid>(Position + new Vector2(-i, -1)))
+//           { Position += new Vector2(-i, -1); return; }
+//   （Speed.X >= 0 なら +i 側も同じ）
+//
+// 大事なのは次の 2 点。
+//   ・縦には 1px しか動かさない。横へずらすだけで、上昇は物理に任せる。
+//     だから角を抜けるときに体が飛ばず、滑らかに見える
+//   ・補正できたら return して、Speed.Y = 0 に到達させない。
+//     これで上昇が止まらない
+void PlayerController::TryCornerCorrection(const float deltaTime)
+{
+	if (rb == nullptr || playerCollider == nullptr || owner == nullptr)
+	{
+		return;
+	}
+
+	if (cornerCorrectionWidth <= 0.f)
+	{
+		return;
+	}
+
+	if (isSliding ||
+		isDead ||
+		movementMode != MovementMode::Normal ||
+		isWallTopTransitioning ||
+		isCeilingKnockback ||
+		ceilingHangTimer > 0.f)
+	{
+		return;
+	}
+
+	const DirectX::XMFLOAT2 velocity = rb->GetVelocity();
+
+	// y-up なので、Celeste の Speed.Y < 0（上昇中）はこちらでは y > 0
+	if (velocity.y <= 0.f)
+	{
+		return;
+	}
+
+	const AABB box = playerCollider->GetWorldAABB();
+
+	const float rise =
+		(std::max)(assistMinProbe, velocity.y * deltaTime);
+
+	// 頭の先を調べる範囲。横で壁に触れている分は数えない
+	const float left = box.min.x + assistSideSkin;
+	const float right = box.max.x - assistSideSkin;
+	const float bottom = box.min.y + rise;
+	const float top = box.max.y + rise;
+
+	// 頭上が空いているなら何もしない
+	if (IsAreaFree(left, right, bottom, top))
+	{
+		return;
+	}
+
+	// Celeste は Speed.X の符号で左右どちらを先に試すか決める
+	const float firstDirection = velocity.x >= 0.f ? 1.f : -1.f;
+
+	for (float shift = assistSearchStep;
+		shift <= cornerCorrectionWidth;
+		shift += assistSearchStep)
+	{
+		for (int i = 0; i < 2; i++)
+		{
+			const float offset =
+				(i == 0 ? firstDirection : -firstDirection) * shift;
+
+			// よけた先の頭上が空いているか
+			if (!IsAreaFree(left + offset, right + offset, bottom, top))
+			{
+				continue;
+			}
+
+			// よけた先に体が入れるか（壁へ埋まらないように）
+			if (!IsAreaFree(
+				left + offset,
+				right + offset,
+				box.min.y + assistFootSkin,
+				box.max.y - assistHeadSkin))
+			{
+				continue;
+			}
+
+			// Celeste の Position += new Vector2(±i, -1)。
+			// 横へずらし、縦は 1px だけ。速度には触れないので上昇が続く
+			DirectX::XMFLOAT3 position = owner->GetTransform()->GetPosition();
+			position.x += offset;
+			position.y += assistNudge;
+			owner->GetTransform()->SetPosition(position);
+
+			rb->Wake();
+
+			DebugLog::Line(
+				"CornerCorrect shift=%.1f velX=%.0f velY=%.0f",
+				offset,
+				velocity.x,
+				velocity.y);
+
+			return;
+		}
+	}
+
+	// よけきれなかった ＝ 本物の天井に当たった。
+	//
+	// Celeste: if (varJumpTimer < VarJumpTime - CeilingVarJumpGrace)
+	//              varJumpTimer = 0;
+	//
+	// 飛び出した直後でなければ、長押しによる伸びをここで打ち切る。
+	// 天井に頭をつけたまま浮き続けるのを防ぐ
+	if (isJumpHeld && jumpHoldTimer > ceilingVarJumpGrace)
+	{
+		isJumpHeld = false;
+	}
+}
+
+// スクワッシュ＆ストレッチ（Celeste の Sprite.Scale にあたる）
+//
+//   Celeste Jump():      Sprite.Scale = new Vector2(.6f, 1.4f);
+//   Celeste OnCollideV(): float squish = Math.Min(Speed.Y / FastMaxFall, 1);
+//                         Sprite.Scale.X = MathHelper.Lerp(1, 1.6f, squish);
+//                         Sprite.Scale.Y = MathHelper.Lerp(1, .4f, squish);
+//   Celeste Update():    Sprite.Scale = Calc.Approach(Sprite.Scale, One, 1.75f * dt);
+//
+// TransformComponent::SetVisualScale は描画だけに効くので、
+// 伸び縮みしても当たり判定の大きさは変わらない
+void PlayerController::UpdateSquashAndStretch(const float deltaTime)
+{
+	if (owner == nullptr)
+	{
+		return;
+	}
+
+	auto* transform = owner->GetTransform();
+
+	if (transform == nullptr)
+	{
+		return;
+	}
+
+	// 着地した瞬間。直前まで空中で持っていた落下速度で潰れ具合を決める
+	if (isGrounded && !wasGroundedForSquash)
+	{
+		const float impact = std::abs(lastAirVerticalSpeed);
+
+		if (landSquashMaxSpeed > 0.f && impact > 1.f)
+		{
+			const float squish =
+				(std::min)(impact / landSquashMaxSpeed, 1.0f);
+
+			squashScale.x = 1.f + (landSquashX - 1.f) * squish;
+			squashScale.y = 1.f + (landSquashY - 1.f) * squish;
+		}
+	}
+
+	wasGroundedForSquash = isGrounded;
+
+	// 空中にいる間の縦速度をおぼえておく。
+	// 着地したフレームでは速度が 0 に潰されているため
+	if (!isGrounded && rb != nullptr)
+	{
+		lastAirVerticalSpeed = rb->GetVelocity().y;
+	}
+
+	// Celeste の Calc.Approach。毎秒 squashRecoverSpeed の割合で 1 に戻す
+	const float recover = squashRecoverSpeed * deltaTime;
+
+	auto approach = [recover](const float value)
+		{
+			if (value > 1.f)
+			{
+				return (std::max)(1.f, value - recover);
+			}
+
+			return (std::min)(1.f, value + recover);
+		};
+
+	squashScale.x = approach(squashScale.x);
+	squashScale.y = approach(squashScale.y);
+
+	transform->SetVisualScale(squashScale);
+
+	// 足元を床につけたまま伸び縮みさせる
+	transform->SetVisualPivot({ 0.f, -0.5f });
+}
+
+// ジャンプした瞬間に縦へ伸ばす（Celeste: Sprite.Scale = new Vector2(.6f, 1.4f)）
+void PlayerController::ApplyJumpStretch()
+{
+	squashScale.x = jumpStretchX;
+	squashScale.y = jumpStretchY;
+}
+
+// 落下速度の上限
+void PlayerController::ClampFallSpeed()
+{
+	if (rb == nullptr || maxFallSpeed <= 0.f)
+	{
+		return;
+	}
+
+	// Rigidbody2DComponent 側に落下速度の上限は無いので、ここでだけ止める。
+	// （全ての物体にかけず、プレイヤーだけに効かせるため）
+	const DirectX::XMFLOAT2 velocity = rb->GetVelocity();
+
+	if (velocity.y < -maxFallSpeed)
+	{
+		rb->SetVelocity({ velocity.x, -maxFallSpeed });
+	}
+}
+
+// 落ちている間だけ重力を強くする（調整値）
+void PlayerController::ApplyFallGravity()
+{
+	if (rb == nullptr)
+	{
+		return;
+	}
+
+	// スライド中は重力をかけない。空中でもかけないので、
+	// 崖から滑り出すと水平に飛び出す。
+	//
+	// ただし滑りの時間が尽きたあと（slideTimer が 0）は重力を戻す。
+	// そこから先は「頭上が空くまでの延長」なので、
+	// 重力を切ったままだと空中で止まり続けてしまう
+	if (isSliding && slideTimer > 0.f)
+	{
+		SetGravityFrom(0.f, "Slide");
+		return;
+	}
+
+	// 重力を止めている最中は触らない
+	if (ceilingHangTimer > 0.f ||
+
+		isWallTopTransitioning ||
+		movementMode == MovementMode::Loop ||
+		isDead)
+	{
+		return;
+	}
+
+	if (isGrounded)
+	{
+		SetGravityFrom(normalGravity, "L152");
+		return;
+	}
+
+	const float verticalSpeed = rb->GetVelocity().y;
+
+	// 上がっているとき・落ちているときで重力の倍率を分ける
+	float multiplier =
+		verticalSpeed < 0.f ? fallGravityMultiplier : riseGravityMultiplier;
+
+	// 頂点付近はさらに別の倍率。小さくすると頂点でふわっと浮く。
+	//
+	// Celeste: float mult =
+	//     (Math.Abs(Speed.Y) < HalfGravThreshold && Input.Jump.Check) ? .5f : 1f;
+	//
+	// ボタンを押している間だけ軽くなるのが大事で、
+	// それで「長押しで滑空が伸び、離すとすぐ落ちる」が成り立つ
+	if (std::abs(verticalSpeed) < apexThreshold && isJumpButtonHeld)
+	{
+		multiplier *= apexGravityMultiplier;
+	}
+
+	// ダッシュジャンプは飛びすぎるので、空中の重力を別に強められるようにする
+	if (isDashing)
+	{
+		multiplier *= dashJumpGravityMultiplier;
+	}
+
+	SetGravityFrom(normalGravity * multiplier, "ApplyFallGravity");
+}
+
+void PlayerController::Update(float deltaTime)
+{
+	MonoBehavior::Update(deltaTime);
+
+
+	//プレイヤーの足元を記録
+	auto* playerCollider = owner->GetComponent<BoxCollider2D>();
+	if (playerCollider != nullptr)
+	{
+		auto aabb = playerCollider->GetWorldAABB();
+
+		previousPlayerBottom = aabb.min.y;
+		previousPlayerTop = aabb.max.y;
+		previousPlayerLeft = aabb.min.x;
+		previousPlayerRight = aabb.max.x;
+	}
+	invulnerabilityTimer = std::max(0.f, invulnerabilityTimer - deltaTime);
+	auto* retryTransition =
+		owner->GetComponent<RetryTransitionComponent>();//リトライ演出を管理するコンポーネントを取得
+
+	// StageBackground8の下端を越えたら、開始位置へ戻す。
+// StageBackground8の中心Yが-1080、高さが1080なので下端は-1620。
+	constexpr float stageBackground8BottomY = -1620.0f;
+
+	if (!IsDead() &&
+		playerCollider != nullptr &&
+		playerCollider->GetWorldAABB().max.y < stageBackground8BottomY)
+	{
+		RespawnAtInitialPosition();
+		return;
+	}
+
+	//トランジションが終わったタイミングで復帰
+	if (retryTransition != nullptr && retryTransition->ConsumeRespawnRequest())
+	{
+		RespawnAtCheckPoint();
+	}
+
+	//死亡中はspace入力を待つ
+	if (IsDead())
+	{
+		if (speedBoost != nullptr)//加速リセット
+		{
+			speedBoost->ResetBoost();
+		}
+
+		if (rb != nullptr)//プレイヤーが動かないように
+		{
+			rb->SetVelocity({ 0.0f,0.0f });
+		}
+
+		if (retryTransition != nullptr &&//復活
+			!retryTransition->IsRunning() &&
+			keyboard != nullptr &&
+			(keyboard->KeyIsTriggered(' ') ||
+				Gamepad::Get().IsConfirmTriggered()))
+		{
+			retryTransition->Begin();
+		}
+
+		return;
+	}
+
+	//復帰処理でトランジション（暗転）中はプレイヤーの操作を受け付けない
+	if (retryTransition != nullptr && retryTransition->IsRunning())
+	{
+		if (rb != nullptr)
+		{
+			rb->SetVelocity({ 0.0f,0.0f });
+		}
+
+		return;
+	}
+
+
+	// 壁キック後に壁をつかみ直さない時間を減らす
+	wallKickLockTimer = std::max(0.f, wallKickLockTimer - deltaTime);
+
+	// 壁にぶつかってノックバックしている時間を減らす
+	wallHitLockTimer = std::max(0.f, wallHitLockTimer - deltaTime);
+
+	// 通常の天井衝突後の滞空時間を減らす
+	if (ceilingHangTimer > 0.f)
+	{
+		ceilingHangTimer = std::max(
+			0.f,
+			ceilingHangTimer - deltaTime
+		);
+
+		// 滞空時間が終わったら重力を戻して落下させる
+		if (ceilingHangTimer <= 0.f && rb != nullptr)
+		{
+			SetGravityFrom(normalGravity, "L253");
+
+			// 仕様書 第7章：壁のぼり中に天井へぶつけたら、落ちるときにダッシュも解除
+			if (endDashAfterCeilingHang)
+			{
+				endDashAfterCeilingHang = false;
+				EndDash();
+			}
+		}
+	}
+	// 天井にぶつかった後、地面に着地するまで操作を禁止する
+	if (isCeilingKnockback)
+	{
+		// 地面に着地したら操作禁止を解除
+		if (isGrounded)
+		{
+			isCeilingKnockback = false;
+		}
+		else
+		{
+			// 落下中は操作・ジャンプを受け付けない
+			HandleAnimation();
+
+			if (playerAudio != nullptr)
+			{
+				playerAudio->UpdateWalk(deltaTime, false);
+			}
+
+			playTimer += deltaTime;
+			return;
+		}
+	}
+
+
+
+
+	HandleInput();//キー入力取得
+
+	HandleDash();//ダッシュの入力
+
+	UpdateDashRamp(deltaTime);//ダッシュの速度を少しずつ上げる
+
+	UpdateStamina(deltaTime);//スタミナの消費と回復
+
+	HandleSlideInput();//スライドの入力
+
+	UpdateCrouch();//しゃがみ
+
+	// 天井にぶつかって滞空している間は急降下できない
+	if (ceilingHangTimer <= 0.f)
+	{
+		HandleDive();
+	}
+
+	HandleMovement(deltaTime);//地面や壁の状態で移動方法を決める
+
+	// 今のフレームで天井にぶつかった場合も、ジャンプを処理しない
+	if (isCeilingKnockback)
+	{
+		HandleAnimation();
+
+		if (playerAudio != nullptr)
+		{
+			playerAudio->UpdateWalk(deltaTime, false);
+		}
+
+		playTimer += deltaTime;
+		return;
+	}
+
+	// 滞空中はジャンプ入力を受け付けない
+	if (ceilingHangTimer <= 0.f)
+	{
+		HandleJump(deltaTime);
+	}
+
+	UpdateSquashAndStretch(deltaTime);
+
+	TryLedgeAssist(deltaTime);
+
+	TryCornerCorrection(deltaTime);
+
+	ApplyFallGravity();
+
+	ClampFallSpeed();
+
+	LogState(deltaTime);
+
+	HandleAnimation();
+
+
+
+
+	// 接地中に横方向へ実際に移動している場合だけ、歩行音を鳴らす
+	if (playerAudio != nullptr && rb != nullptr)
+	{
+		const bool isWalking =
+			isGrounded &&
+			std::abs(inputX) > 0.5f &&
+			std::abs(rb->GetVelocity().x) > 0.1f;
+
+		playerAudio->UpdateWalk(deltaTime, isWalking);
+	}
+
+	playTimer += deltaTime;
+	
+}
+
+void PlayerController::HandleInput()//キー入力
+{
+	inputX = 0.f;
+	inputY = 0.f;
+	const Gamepad& pad = Gamepad::Get();
+
+	// 仕様書 第2章：← → / A D。コントローラーは左スティックと十字キー
+	if (keyboard->KeyIsPressed('D') ||
+		keyboard->KeyIsPressed(KEY_RIGHT_ARROW) ||
+		pad.IsRightPressed())
+	{
+		inputX += 1.f;
+	}
+
+	if (keyboard->KeyIsPressed('A') ||
+		keyboard->KeyIsPressed(KEY_LEFT_ARROW) ||
+		pad.IsLeftPressed())
+	{
+		inputX -= 1.f;
+	}
+	
+}
+
+void PlayerController::HandleDash()//ダッシュの入力
+{
+	if (keyboard == nullptr || rb == nullptr)
+	{
+		return;
+	}
+	const Gamepad& pad = Gamepad::Get();
+
+	// 仕様書 第2章：Z / Shift。コントローラーは X / RB / RT
+	const bool isDashHeld =
+		keyboard->KeyIsPressed('Z') ||
+		keyboard->KeyIsPressed(KEY_SHIFT) ||
+		pad.IsDashPressed();
+
+	const bool isDashTriggered =
+		keyboard->KeyIsTriggered('Z') ||
+		keyboard->KeyIsTriggered(KEY_SHIFT) ||
+		pad.IsDashTriggered();
+
+	// しゃがみ中に押されたとき、スライディング側から見る。
+	// 途中の return より前に置いて、必ず毎フレーム更新されるようにする
+	dashTriggeredThisFrame = isDashTriggered;
+
+	// 仕様書 第5章：キーを離したら解除。押し直すまで再開しない
+	// 仕様書 第9章：スライディング中は滑り切ってから解除する
+	//
+	// 空中では解除しない。離していても、地面に着いてから解除する。
+	// ただし壁のぼり中は別で、離した瞬間に解除して壁から離れる
+	const bool canEndDashNow = isGrounded || debugWallClimbing;
+
+	if (isDashing && !isDashHeld && !isSliding && canEndDashNow)
+	{
+		EndDash();
+		return;
+	}
+
+	// 仕様書 第5章：開始は地上のみ、かつ最小発動量以上のスタミナが要る
+	const bool canStartDash =
+		isGrounded && (stamina == nullptr || stamina->CanStartAction());
+
+	if (!isDashing && isDashTriggered && canStartDash)
+	{
+		isDashing = true;
+
+		// 押した直後は少し遅く、そこから最高速まで上げる
+		dashRampTimer = 0.f;
+
+		//新しいダッシュだから各装置を再使用可能にリセっと
+		usedAccelerationDevice.clear();
+
+		if (inputX > 0.f)
+		{
+			dashDirection = 1.f;
+		}
+		else if (inputX < 0.f)
+		{
+			dashDirection = -1.f;
+		}
+		else
+		{
+			if (isFacingRight)
+			{
+				dashDirection = 1.f;
+			}
+			else
+			{
+				dashDirection = -1.f;
+			}
+		}
+	}
+}
+
+// ダッシュを始めてからの時間を進める
+void PlayerController::UpdateDashRamp(float deltaTime)
+{
+	if (!isDashing)
+	{
+		dashRampTimer = 0.f;
+		return;
+	}
+
+	dashRampTimer += deltaTime;
+}
+
+// ダッシュの倍率。押した直後は 1 倍で、dashRampTime かけて最高まで上がる
+float PlayerController::GetDashMultiplier() const
+{
+	if (!isDashing)
+	{
+		return 1.f;
+	}
+
+	if (dashRampTime <= 0.f)
+	{
+		return dashSpeedMultiplier;
+	}
+
+	const float ratio =
+		std::clamp(dashRampTimer / dashRampTime, 0.f, 1.f);
+
+	return 1.f + (dashSpeedMultiplier - 1.f) * ratio;
+}
+
+// 今の加速段階
+int PlayerController::GetBoostStack() const
+{
+	return speedBoost != nullptr ? speedBoost->GetStackCount() : 0;
+}
+
+// 仕様書 第5章：ダッシュの解除（加速段階も0に戻る）
+void PlayerController::EndDash()
+{
+	isDashing = false;
+	usedAccelerationDevice.clear();
+
+	if (speedBoost != nullptr)
+	{
+		speedBoost->ResetBoost();
+	}
+}
+
+// 仕様書 第6章：ダッシュ中は減り、していない間は回復する
+void PlayerController::UpdateStamina(float deltaTime)
+{
+	if (stamina == nullptr)
+	{
+		return;
+	}
+
+	if (!isDashing)
+	{
+		// ダッシュしていない間だけ自然回復する（地上でも空中でも）
+		stamina->SetRecoveryEnabled(true);
+		return;
+	}
+
+	stamina->SetRecoveryEnabled(false);
+
+	const bool hasLeft = stamina->Drain(dashStaminaPerSecond * deltaTime);
+
+	// 0 になったらダッシュは強制解除。ただしスライディング中は滑り切ってから
+	if (!hasLeft && !isSliding)
+	{
+		EndDash();
+	}
+}
+
+// 仕様書 第8章：壁と反対側へ、毎回同じ向き・強さで飛ぶ
+void PlayerController::DoWallKick(const DirectX::XMFLOAT2& wallNormal)
+{
+	if (rb == nullptr)
+	{
+		return;
+	}
+
+	// 壁の法線は壁からプレイヤーへ向く。その向きへ飛ぶ
+	const float direction = wallNormal.x > 0.f ? 1.f : -1.f;
+
+	SetGravityFrom(normalGravity, "L467");
+	rb->SetVelocity({ direction * wallKickSpeedX, wallKickSpeedY });
+
+	// Celeste の WallJump も同じく Sprite.Scale = (.6f, 1.4f) を入れる
+	ApplyJumpStretch();
+
+	dashDirection = direction;
+	isFacingRight = direction > 0.f;
+
+	// 壁のぼりの状態を解除する
+	isWallTopTransitioning = false;
+	hasWallTop = false;
+	ceilingHangTimer = 0.f;
+	endDashAfterCeilingHang = false;
+	isCeilingKnockback = false;
+
+	// 同じ壁をすぐにつかみ直さない
+	wallKickLockTimer = wallKickLockDuration;
+
+	// 接触の記憶も捨てる。残っていると蹴った直後に壁へ戻される
+	wallMemoryTimer = 0.f;
+	wallMemoryNormalX = 0.f;
+
+	// 二重にジャンプしないようにする
+	coyoteTimer = 0.f;
+	isJumpHeld = false;
+
+	// 仕様書 第8章：足りなくても蹴れる。足りなければ蹴った後にダッシュ解除
+	bool wasShort = false;
+
+	if (stamina != nullptr)
+	{
+		wasShort = stamina->GetCurrentStamina() < wallKickStaminaCost;
+		stamina->Drain(wallKickStaminaCost);
+	}
+
+	if (wasShort)
+	{
+		EndDash();
+	}
+}
+
+namespace
+{
+	// 床・天井とみなす高さのずれ
+	constexpr float surfaceFaceMargin = 8.0f;
+
+	// 床・天井とみなすのに必要な、横方向の重なり。
+	// これが無いと、横に並んだタイルの角に触れただけで
+	// 真上・真下の面だと判定してしまう
+	constexpr float surfaceOverlapMargin = 8.0f;
+
+	// 2 つの範囲が横にどれだけ重なっているか
+	float HorizontalOverlap(const AABB& a, const AABB& b)
+	{
+		return (std::min)(a.max.x, b.max.x) - (std::max)(a.min.x, b.min.x);
+	}
+}
+
+// 相手の面がプレイヤーの足元にあるか（本当に床か）
+bool PlayerController::IsFloorContact(const GameObject& other) const
+{
+	if (playerCollider == nullptr)
+	{
+		return true;
+	}
+
+	const auto* otherCollider = other.GetComponent<BoxCollider2D>();
+
+	if (otherCollider == nullptr)
+	{
+		return true;
+	}
+
+	const AABB playerAABB = playerCollider->GetWorldAABB();
+	const AABB otherAABB = otherCollider->GetWorldAABB();
+
+	// 真下にあるか。角に触れているだけなら床ではない
+	if (HorizontalOverlap(playerAABB, otherAABB) < surfaceOverlapMargin)
+	{
+		return false;
+	}
+
+	// 面の上端が足より高い位置にあるなら、横の壁を踏んだことになっている
+	return otherAABB.max.y <= playerAABB.min.y + surfaceFaceMargin;
+}
+
+// 相手の面がプレイヤーの頭上にあるか（本当に天井か）
+bool PlayerController::IsCeilingContact(const GameObject& other) const
+{
+	if (playerCollider == nullptr)
+	{
+		return true;
+	}
+
+	const auto* otherCollider = other.GetComponent<BoxCollider2D>();
+
+	if (otherCollider == nullptr)
+	{
+		return true;
+	}
+
+	const AABB playerAABB = playerCollider->GetWorldAABB();
+	const AABB otherAABB = otherCollider->GetWorldAABB();
+
+	// 真上にあるか。
+	// 壁をのぼっている最中は、上のタイルと角で触れるだけなので天井ではない
+	if (HorizontalOverlap(playerAABB, otherAABB) < surfaceOverlapMargin)
+	{
+		return false;
+	}
+
+	// 面の下端が頭より低い位置にあるなら、横の壁に頭をぶつけたことになっている
+	return otherAABB.min.y >= playerAABB.max.y - surfaceFaceMargin;
+}
+
+// 仕様書 第9章：立ち上がれるだけの空きが頭上にあるか
+bool PlayerController::HasHeadroomToStand() const
+{
+	if (playerCollider == nullptr || owner == nullptr)
+	{
+		return true;
+	}
+
+	auto* scene = owner->GetContext().gameScene;
+	if (scene == nullptr)
+	{
+		return true;
+	}
+
+	// 立ち上がったときに占める範囲（足元はそのまま、上へ伸ばす）
+	const AABB current = playerCollider->GetWorldAABB();
+
+	constexpr float margin = 2.0f;
+
+	const float left = current.min.x + margin;
+	const float right = current.max.x - margin;
+	const float bottom = current.min.y + margin;
+
+	// halfExtents は大きさに対する割合なので、実際の高さへ直す
+	const float scaleY =
+		std::abs(owner->GetTransform()->GetScale().y);
+	const float standHeight = normalColliderHalfExtents.y * 2.f * scaleY;
+
+	const float top = current.min.y + standHeight - margin;
+
+	for (const auto& other : scene->GetObjects())
+	{
+		if (other.get() == owner)
+		{
+			continue;
+		}
+
+		const ObjectTag tag = other->GetTag();
+		if (tag != ObjectTag::GROUND && tag != ObjectTag::BLOCK)
+		{
+			continue;
+		}
+
+		auto* otherCollider = other->GetComponent<BoxCollider2D>();
+		if (otherCollider == nullptr)
+		{
+			continue;
+		}
+
+		const AABB box = otherCollider->GetWorldAABB();
+
+		if (left < box.max.x && right > box.min.x &&
+			bottom < box.max.y && top > box.min.y)
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
+// Xキーでスライドを開始する
+// 通常状態で下を押している間はしゃがむ。
+// 当たり判定はスライディングと同じ高さになり、ゆっくりだけ動ける
+void PlayerController::UpdateCrouch()
+{
+	if (playerCollider == nullptr || keyboard == nullptr)
+	{
+		return;
+	}
+
+	const bool isDownPressed =
+		keyboard->KeyIsPressed('S') ||
+		keyboard->KeyIsPressed(KEY_DOWN_ARROW) ||
+		Gamepad::Get().IsDownPressed();
+
+	const bool canCrouch =
+		isDownPressed &&
+		isGrounded &&
+		!isDashing &&
+		!isSliding &&
+		!isDead &&
+		!isWallTopTransitioning &&
+		movementMode == MovementMode::Normal;
+
+	if (!isCrouching)
+	{
+		if (!canCrouch)
+		{
+			return;
+		}
+
+		// 縮める前の形をおぼえる（スライディングと同じ考え方）
+		normalColliderHalfExtents = playerCollider->GetHalfExtents();
+		normalColliderOffset = playerCollider->GetOffset();
+
+		const float crouchHalfHeight =
+			normalColliderHalfExtents.y * slideHeightRatio;
+
+		playerCollider->SetHalfExtents({
+			normalColliderHalfExtents.x,
+			crouchHalfHeight
+			});
+
+		// 当たり判定の下端を維持する
+		playerCollider->SetOffset({
+			normalColliderOffset.x,
+			normalColliderOffset.y -
+				(normalColliderHalfExtents.y - crouchHalfHeight)
+			});
+
+		isCrouching = true;
+		return;
+	}
+
+	// 下を離したら立ち上がる。ただし頭上が空くまではそのまま
+	if (canCrouch || !HasHeadroomToStand())
+	{
+		return;
+	}
+
+	playerCollider->SetHalfExtents(normalColliderHalfExtents);
+	playerCollider->SetOffset(normalColliderOffset);
+
+	isCrouching = false;
+}
+
+void PlayerController::HandleSlideInput()
+{
+	if (keyboard == nullptr || rb == nullptr || playerCollider == nullptr)
+	{
+		return;
+	}
+
+	// 仕様書 第2章：X / ↓ / S。コントローラーは B と下入力
+	const bool isSlideTriggered =
+		keyboard->KeyIsTriggered('X') ||
+		keyboard->KeyIsTriggered('S') ||
+		keyboard->KeyIsTriggered(KEY_DOWN_ARROW) ||
+		Gamepad::Get().IsSlideTriggered() ||
+		// しゃがんだままダッシュを押したら、まずスライディングを出す
+		(isCrouching && dashTriggeredThisFrame);
+
+	// 仕様書 第9章：地上でダッシュ中のときだけ出せる
+	if (!isSlideTriggered ||
+		isSliding || !isDashing || !isGrounded || isDead)
+	{
+		return;
+	}
+
+	// スライド開始
+	isSliding = true;
+	slideTimer = slideDuration;
+
+	// 仕様書 第9章：スタミナが足りなくても出せる。足りない分は0まで減らす
+	slideStaminaWasShort = false;
+
+	if (stamina != nullptr)
+	{
+		slideStaminaWasShort =
+			stamina->GetCurrentStamina() < slideStaminaCost;
+
+		stamina->Drain(slideStaminaCost);
+	}
+
+	// ダッシュしている向きへ進む（途中で変えられない）
+	slideDirection = dashDirection;
+
+	// スライド前の形をここでおぼえ直す。
+	//
+	// Awake 時点の値を使うと、シーンに保存された当たり判定
+	//（Game.json の collider）や、編集モードで調整した形が
+	// 反映されず、スライドが終わったときに
+	// プレハブの形へ戻ってしまう。
+	// 大きさやオフセットが違うと、その差の分だけ
+	// 立ち位置がずれ、「下へ下がったまま戻らない」になる
+	// しゃがみ中からスライドへ移るときはおぼえ直さない。
+	// しゃがみの形を「通常の形」として記録してしまうため
+	if (!isCrouching)
+	{
+		normalColliderHalfExtents = playerCollider->GetHalfExtents();
+		normalColliderOffset = playerCollider->GetOffset();
+	}
+
+	isCrouching = false;
+
+	const float slideHalfHeight =
+		normalColliderHalfExtents.y * slideHeightRatio;
+
+	playerCollider->SetHalfExtents({
+		normalColliderHalfExtents.x,
+		slideHalfHeight
+		});
+
+	// 当たり判定の下端を維持する
+	playerCollider->SetOffset({
+		normalColliderOffset.x,
+		normalColliderOffset.y -
+			(normalColliderHalfExtents.y - slideHalfHeight)
+		});
+}
+
+// スライド中の移動
+void PlayerController::HandleSlideMovement(float deltaTime)
+{
+	if (rb == nullptr)
+	{
+		EndSlide();
+		return;
+	}
+
+	// スライド時間を減らす
+	slideTimer -= deltaTime;
+
+	// 仕様書 第9章：時間が終わっても、頭上が空くまで延長する。
+	//
+	// 頭上が無いときに立ち上がらせると、
+	// 1 マスの隙間の中で天井に埋まって止まる。
+	// 滞空中に滑り続ける問題は、重力側（ApplyFallGravity）で抑える
+	if (slideTimer <= 0.f)
+	{
+		if (HasHeadroomToStand())
+		{
+			EndSlide();
+			return;
+		}
+
+		// 延長中は時間を0で止めるだけ。追加のスタミナ消費はしない
+		slideTimer = 0.f;
+	}
+
+	// 向いている方向へ進む
+	DirectX::XMFLOAT2 velocity = rb->GetVelocity();
+
+	// スライディングの速さはダッシュ速度への倍率で決める。
+	// 固定値だと、ダッシュを速くしたときに
+	// スライディングのほうが遅くなってしまう
+	float slideCurrentSpeed = moveSpeed;
+
+	if (speedBoost != nullptr)
+	{
+		slideCurrentSpeed = speedBoost->GetMoveSpeed(moveSpeed);
+	}
+
+	slideCurrentSpeed *= dashSpeedMultiplier * slideSpeedMultiplier;
+
+	velocity.x = slideDirection * slideCurrentSpeed;
+
+	rb->SetVelocity(velocity);
+}
+
+
+// スライドを終了して当たり判定を元に戻す
+void PlayerController::EndSlide()
+{
+	if (playerCollider != nullptr)
+	{
+		// 元の当たり判定の大きさに戻す
+		playerCollider->SetHalfExtents(normalColliderHalfExtents);
+
+		// 元の当たり判定の位置に戻す
+		playerCollider->SetOffset(normalColliderOffset);
+	}
+
+	isSliding = false;
+	slideTimer = 0.f;
+
+	// 仕様書 第9章：滑り切ってから、ダッシュを続けるか解除するかを決める
+	const bool isDashHeld =
+		keyboard != nullptr &&
+		(keyboard->KeyIsPressed('Z') || keyboard->KeyIsPressed(KEY_SHIFT));
+
+	const bool isStaminaEmpty = stamina != nullptr && stamina->IsEmpty();
+
+	if (isDashing && (!isDashHeld || slideStaminaWasShort || isStaminaEmpty))
+	{
+		EndDash();
+	}
+
+	slideStaminaWasShort = false;
+}
+
+// 空中でSキーを押すと急降下する
+void PlayerController::HandleDive()
+{
+	if (rb == nullptr || keyboard == nullptr || speedBoost == nullptr)
+	{
+		return;
+	}
+
+	if (!speedBoost->HasAbility(SpeedBoostComponent::BoostAbility::Dive))
+	{
+		return;
+	}
+
+	// 地面や壁に接触している間は急降下できない
+	if (isTouchingGround || isGrounded)
+	{
+		return;
+	}
+
+	if (keyboard->KeyIsTriggered('S'))
+	{
+		isDiving = true;
+
+		DirectX::XMFLOAT2 velocity = rb->GetVelocity();
+
+		// 下方向へ強い速度を与える
+		velocity.y = -moveSpeed * 2.f;
+
+		rb->SetVelocity(velocity);
+	}
+}
+
+
+void PlayerController::HandleMovement(float deltaTime)
+{
+	if (rb == nullptr)
+	{
+		return;
+	}
+
+	// 天井に接触しているか確認
+	bool isTouchingCeiling = false;
+	bool isTouchingWall = false;//壁との接触
+
+	// その壁が「ダッシュで壊せる壁」か
+	bool isTouchingBreakableWall = false;
+
+	DirectX::XMFLOAT2 wallNormal = { 0.f, 0.f };//壁の法線
+
+	auto* playerCollider = owner->GetComponent<BoxCollider2D>();
+
+	if (playerCollider == nullptr)
+	{
+		return;
+	}
+
+	// スライド中はスライド専用の移動を行う
+	if (isSliding)
+	{
+		HandleSlideMovement(deltaTime);
+		return;
+	}
+	const AABB playerAABB = playerCollider->GetWorldAABB();
+	// 壁の上端を越えるときの移動方向
+	// 仕様書 第7章：壁をのぼるのはダッシュ中だけなので、
+	// 上端へ乗る処理もダッシュ中に限る。
+	// （ただ壁へ向かって入力しているだけで空中に張り付いてしまうため）
+	float wallTopMoveDirection = 0.f;
+
+	if (isDashing)
+	{
+		wallTopMoveDirection = dashDirection;
+	}
+	// 壁上端への移動中に足場との接触がなくなったら通常移動に戻す
+	if (isWallTopTransitioning && !isTouchingGround)
+	{
+		isWallTopTransitioning = false;
+		hasWallTop = false;
+	}
+
+	for (const auto& contact : groundContacts)//接触中の地形を調べる
+
+
+	{
+		const DirectX::XMFLOAT2 normal = contact.second;//接触面の法線
+
+		if (normal.y < -0.5f && IsCeilingContact(*contact.first))//天井接触
+		{
+			isTouchingCeiling = true;
+		}
+
+		// 壁かどうかは相手の位置から決める。
+		// タイルが並んでいるとつなぎ目で法線が上下向きに出ることがあり、
+		// 法線だけを見ていると壁のぼりに入れないことがある
+		{
+			const GameObject* wall = contact.first;//壁の上橋到達で、足場でいどう
+			const auto* wallCollider =
+				wall->GetComponent<BoxCollider2D>();
+
+			bool isWallFace = false;
+			float wallFacingX = 0.f;
+
+			if (wallCollider != nullptr)
+			{
+				const AABB faceAABB = wallCollider->GetWorldAABB();
+
+				// 足元より十分高い面でなければ、ただの床
+				const bool isAboveFeet =
+					faceAABB.max.y > playerAABB.min.y + surfaceFaceMargin;
+
+				// プレイヤーの高さと重なっているか
+				const bool overlapsHeight =
+					playerAABB.min.y < faceAABB.max.y - 1.f &&
+					playerAABB.max.y > faceAABB.min.y + 1.f;
+
+				if (isAboveFeet && overlapsHeight)
+				{
+					const float playerCenterX =
+						(playerAABB.min.x + playerAABB.max.x) * 0.5f;
+					const float faceCenterX =
+						(faceAABB.min.x + faceAABB.max.x) * 0.5f;
+
+					// 壁から離れる向きが法線
+					wallFacingX = faceCenterX > playerCenterX ? -1.f : 1.f;
+					isWallFace = true;
+				}
+			}
+			else
+			{
+				// 当たり判定が取れないときは法線を信じる
+				isWallFace = std::abs(normal.x) > 0.5f;
+				wallFacingX = normal.x > 0.f ? 1.f : -1.f;
+			}
+
+			// 壁でなければ、この下の床の処理へ進む
+			if (isWallFace)
+			{
+				isTouchingWall = true;
+				wallNormal = { wallFacingX, 0.f };
+
+				// ダッシュで壊せる壁かどうか。
+				// 壊れる壁にノックバックしてしまうと、
+				// 横に並んだ壊れる壁を連続で抜けられない
+				if (const auto* breakableWall =
+					wall->GetComponent<BreakableObjectComponent>())
+				{
+					if (breakableWall->GetBreakType() ==
+						BreakableObjectComponent::BreakType::Boost)
+					{
+						isTouchingBreakableWall = true;
+					}
+				}
+			}
+
+			if (isWallFace && wallCollider != nullptr)
+			{
+				const AABB wallAABB = wallCollider->GetWorldAABB();
+
+				// 壁の上端位置を記憶する
+				wallTopY = wallAABB.max.y;
+				hasWallTop = true;
+
+				// 壁の位置から、上端を越えるときの移動方向を記憶する
+				if (wallNormal.x > 0.f)
+				{
+					wallTopDirection = -1.f;
+				}
+				else
+				{
+					wallTopDirection = 1.f;
+				}
+
+				// 仕様書 第7章：頂上に立てる空きがあるときだけ乗る
+				if (wallTopMoveDirection == wallTopDirection &&
+					playerAABB.min.y >= wallTopY - 2.f &&
+					HasHeadroomToStand())
+				{
+					isWallTopTransitioning = true;
+				}
+			}
+		}
+
+		// 上側の足場に乗ったか確認
+		if (normal.y > 0.5f)
+		{
+			const GameObject* ground = contact.first;
+			const auto* groundCollider =
+				ground->GetComponent<BoxCollider2D>();
+
+			if (groundCollider != nullptr)
+			{
+				const AABB groundAABB =
+					groundCollider->GetWorldAABB();
+
+				const float distance =
+					std::abs(playerAABB.min.y - groundAABB.max.y);//プレイヤーの足元と足場の上面との距離を計算
+
+				if (distance < 8.f)
+				{
+					isWallTopTransitioning = false;
+					hasWallTop = false;
+				}
+			}
+		}
+	}
+	// 壁への接触は 1 フレームおきに切れる。
+	//
+	// 壁を押している間、めり込みは wallPushSpeed で 0.2px 程度に
+	// 抑えられているので、離れるフレームが必ず混ざる。
+	// そのたびに壁のぼりが解除されると、登りがもたついて見える。
+	// （ログでは climb 1 → climb 0 が 1 フレームごとに入れ替わっていた）
+	//
+	// 直前に触れていた記憶を使って、欠落したフレームを埋める
+	//
+	// 注意：記憶を更新できるのは「本当に触れている」ときだけ。
+	// 埋めた値で記憶を更新すると、記憶が自分を延命し続けて
+	// 壁から離れても永久に「壁に触れている」ことになる
+	const bool isTouchingWallRaw = isTouchingWall;
+
+	if (!isTouchingWall &&
+		wallMemoryTimer > 0.f &&
+		wallMemoryNormalX != 0.f)
+	{
+		isTouchingWall = true;
+		wallNormal = { wallMemoryNormalX, 0.f };
+	}
+
+	// 壁との接触が切れても、記憶した上端位置で判定する
+	if (hasWallTop &&
+		isDashing &&
+		wallTopMoveDirection == wallTopDirection &&
+		playerAABB.min.y >= wallTopY - 2.f &&
+		HasHeadroomToStand())
+	{
+		isWallTopTransitioning = true;
+	}
+
+	// ダッシュ中の進行方向を取得する
+	float wallClimbDirection = 0.f;
+
+	if (isDashing)
+	{
+		wallClimbDirection = dashDirection;
+	}
+
+	// 壁から離れる方向にダッシュしているか
+	const bool isMovingAwayFromWall =
+		isTouchingWall &&
+		wallClimbDirection != 0.f &&
+		wallClimbDirection * wallNormal.x > 0.f;
+
+	// 仕様書 第5章：地上で壁にぶつかるとダッシュは解除され、ノックバックする。
+	//
+	// 以前は OnCollisionEnter2D で「ぶつかった瞬間」だけ見ていたが、
+	// Enter は最初の 1 回しか来ない上に、そのフレームで
+	// isGrounded が落ちていると見逃すため、ダッシュが続いてしまっていた。
+	// ここで毎フレーム見る。
+	//
+	// isGrounded はタイルの継ぎ目で 1 フレームおきに落ちることがあるので、
+	// コヨーテタイムの残りも見て「地面にいる」と判断する。
+	// 上昇中（ジャンプ直後）は第7章の壁のぼりに入るので対象外
+	{
+		const float verticalSpeed = rb->GetVelocity().y;
+
+		const bool isOnFloorNow =
+			(isGrounded || coyoteTimer > 0.f) && verticalSpeed <= 1.f;
+
+		// 壁へ向かって進んでいるか。
+		// wallNormal は壁からプレイヤーへ向くので、積が負なら押し込んでいる
+		// ここだけは記憶ではなく生の接触を見る。
+		// 記憶で判定すると、壁を離れた直後の何も無い場所で
+		// ノックバックしてしまう
+		const bool isDashingIntoWall =
+			isDashing &&
+			isTouchingWallRaw &&
+			!isTouchingBreakableWall &&
+			dashDirection * wallNormal.x < 0.f;
+
+		if (isDashingIntoWall && isOnFloorNow)
+		{
+			EndDash();
+
+			// 壁から遠ざかる向きへ押し戻しつつ、少し上へも跳ね上げる。
+			// max なのは、すでに上へ速いときにそれを減らさないため
+			rb->SetVelocity({
+				wallNormal.x * wallHitKnockbackSpeed,
+				(std::max)(verticalSpeed, wallHitKnockbackUpSpeed)
+				});
+
+			// ノックバック中は横入力を受け付けない。
+			// これが無いと次のフレームで HandleNormalMovement が
+			// 速度を上書きし、押し戻しが消えてしまう
+			wallHitLockTimer = wallHitLockDuration;
+			wallMemoryTimer = 0.f;
+
+			DebugLog::Line(
+				"WallHit knockback normalX=%.0f speed=%.0f ground=%d coyote=%.2f",
+				wallNormal.x,
+				wallHitKnockbackSpeed,
+				isGrounded ? 1 : 0,
+				coyoteTimer);
+		}
+	}
+
+	// 仕様書 第7章：空中でダッシュ中に壁へ当たると、自動で登る
+	// 専用のキーも、加速の能力も要らない
+	const bool isWallClimbInput =
+		isDashing &&
+		!isGrounded &&
+		wallKickLockTimer <= 0.f &&
+		isTouchingWall &&
+		wallClimbDirection != 0.f &&
+		!isMovingAwayFromWall;
+
+	// 仕様書 第8章：壁のぼり中（天井で止まっている間も含む）に Space で壁キック
+	if (isDashing && !isGrounded && isTouchingWall &&
+		!isMovingAwayFromWall && keyboard != nullptr)
+	{
+		const bool isKickTriggered =
+			keyboard->KeyIsTriggered(KEY_SPACE) ||
+			keyboard->KeyIsTriggered('W') ||
+			keyboard->KeyIsTriggered(KEY_UP_ARROW) ||
+			Gamepad::Get().IsJumpTriggered();
+
+		if (isKickTriggered)
+		{
+			DoWallKick(wallNormal);
+			return;
+		}
+	}
+
+	// 実際に壁を登っている最中か
+	const bool isWallRunning = isWallClimbInput;
+
+	// 画面に出す調査用の状態
+	debugTouchingWall = isTouchingWall;
+	debugTouchingCeiling = isTouchingCeiling;
+	debugWallNormalX = wallNormal.x;
+	debugWallClimbing = isWallClimbInput;
+
+	// 壁に触れたことを少しの間おぼえておく。
+	// 壁を押している間、接触は 1 フレームおきに切れるため、
+	// 「今触れているか」だけで判断すると、切れたフレームに
+	// 全速で押し込んでしまう
+	if (isTouchingWallRaw)
+	{
+		wallMemoryTimer = wallMemoryDuration;
+		wallMemoryNormalX = wallNormal.x;
+	}
+	else
+	{
+		wallMemoryTimer = std::max(0.f, wallMemoryTimer - deltaTime);
+	}
+
+	// 天井に接触した瞬間だけ処理する
+	if (isTouchingCeiling && !wasTouchingCeiling)
+	{
+		// 猶予走行を解除
+
+		if (isWallRunning)
+		{
+			// 仕様書 第7章：登っている途中で天井に頭をぶつけたら落ちる
+			// 落ち始めるまでの短い間は、壁キックで逃げられる
+			ceilingHangTimer = ceilingHangDuration;
+			endDashAfterCeilingHang = true;
+
+			SetGravityFrom(0.f, "L996");
+
+			auto velocity = rb->GetVelocity();
+			velocity.y = 0.f;
+			rb->SetVelocity(velocity);
+		}
+		else
+		{
+			// 通常ジャンプなどで天井にぶつかった場合
+			const float upSpeed = rb->GetVelocity().y;
+
+			// 上へ向かっているときだけ、少しその高さにとどまる。
+			// 落ちながら天井に触れたときに張り付くと、天井を伝う動きになってしまう
+			if (upSpeed > 0.f)
+			{
+				// ぶつかったときの勢いに応じて、とどまる時間を変える。
+				// 軽く当たっただけならすぐ落ち、全力で当たると最大までとどまる
+				const float ratio = jumpPower > 0.f
+					? std::min(1.f, upSpeed / jumpPower)
+					: 1.f;
+
+				ceilingHangTimer = ceilingHangDuration * ratio;
+
+				// 重力を一時停止
+				SetGravityFrom(0.f, "L1020");
+
+				// 上昇速度を止める
+				auto velocity = rb->GetVelocity();
+				velocity.y = 0.f;
+				rb->SetVelocity(velocity);
+			}
+		}
+	}
+
+	wasTouchingCeiling = isTouchingCeiling;
+
+	
+
+
+
+	
+	// 地形に沿った移動へ切り替える
+	const bool useSurfaceMovement =
+		(
+			isWallTopTransitioning ||
+			(
+				isWallClimbInput &&
+				!isTouchingCeiling
+				)
+			);
+
+
+	// 天井にぶつかった直後はノックバックの速度を維持する
+	if (isCeilingKnockback)
+	{
+		return;
+	}
+
+	// 壁のぼりが可能な状態なら地形に沿った移動に切り替える
+	if (useSurfaceMovement)
+	{
+		movementMode = MovementMode::Loop;
+	}
+	else
+	{
+		movementMode = MovementMode::Normal;
+	}
+
+	switch (movementMode)
+	{
+	case MovementMode::Normal://通常移動
+		HandleNormalMovement(deltaTime);
+		break;
+
+	case MovementMode::Loop://地形に沿った移動
+		HandleLoopMovement(deltaTime);
+		break;
+	}
+}
+
+void PlayerController::HandleLoopMovement(float deltaTime)
+{
+	if (rb == nullptr)
+	{
+		return;
+	}
+	// 仕様書 第5章：方向を変えられるのは地上だけ（壁のぼり中は変えない）
+	if (isDashing && isGrounded && inputX != 0.f)
+	{
+		dashDirection = inputX;
+	}
+
+	// ダッシュ中は最後に設定した方向を維持する
+	float moveDirection;
+
+	if (isDashing)
+	{
+		moveDirection = dashDirection;
+	}
+	else
+	{
+		moveDirection = inputX;
+	}
+	// 壁の上端から足場へ移動中
+	if (isWallTopTransitioning)
+	{
+		float currentSpeed = speedBoost->GetMoveSpeed(moveSpeed);
+
+		// ダッシュ中は速度倍率を適用する
+		if (isDashing)
+		{
+			currentSpeed *= GetDashMultiplier();
+		}
+
+		rb->SetVelocity({
+			moveDirection * currentSpeed,
+			0.f
+			});
+
+		return;
+	}
+
+	if (!isTouchingGround)//地形にぶつかってないと地形に沿った移動はしない
+	{
+		return;
+	}
+
+	// 入力がない場合は移動を停止する
+	if (moveDirection == 0.f)
+	{
+		rb->SetVelocity({ 0.f, 0.f });
+		return;
+	}
+
+	// 現在の進行方向に適した地形の法線を選ぶ
+	const DirectX::XMFLOAT2 normal = SelectSurfaceNormal();
+
+
+
+	if (normal.x == 0.f && normal.y == 0.f)
+	{
+		return;
+	}
+
+	// 法線に対して直角な、地形に沿った移動方向
+	DirectX::XMFLOAT2 tangent = {
+		normal.y,
+		-normal.x
+	};
+
+	// 左入力なら進行方向を反転
+	if (moveDirection < 0.f)
+	{
+		tangent.x = -tangent.x;
+		tangent.y = -tangent.y;
+	}
+
+	float currentSpeed = speedBoost->GetMoveSpeed(moveSpeed);
+
+	// ダッシュ中は速度倍率を適用する
+	if (isDashing)
+	{
+		currentSpeed *= GetDashMultiplier();
+	}
+
+	// 仕様書 第7章：壁をのぼっている間だけ、さらに倍率を掛ける
+	if (std::abs(normal.x) > 0.5f)
+	{
+		currentSpeed *= wallClimbSpeedMultiplier;
+
+		// 壁沿いの移動は横の速度が 0 になるため、
+		// 押し戻された分だけ壁から離れて接触が切れることがある。
+		// 軽く壁へ押しつけて、登っている間は触れたままにする
+		rb->SetVelocity({
+			-normal.x * wallStickSpeed,
+			tangent.y * currentSpeed
+			});
+
+		return;
+	}
+
+	// 地形に沿って移動
+	rb->SetVelocity({
+		tangent.x * currentSpeed,
+		tangent.y * currentSpeed
+		});
+}
+
+
+DirectX::XMFLOAT2 PlayerController::SelectSurfaceNormal() const
+{
+	// 地形を選ぶときに使う移動方向を決める
+	float moveDirection;
+
+	if (isDashing)
+	{
+		moveDirection = dashDirection;
+	}
+	else
+	{
+		moveDirection = inputX;
+	}
+
+	if (groundContacts.empty() || moveDirection == 0.f)
+	{
+		return { 0.f, 0.f };
+	}
+
+	auto* playerCollider = owner->GetComponent<BoxCollider2D>();
+
+	if (playerCollider == nullptr)
+	{
+		return { 0.f, 0.f };
+	}
+
+	const AABB playerAABB = playerCollider->GetWorldAABB();//現在のプレイヤーの当たり判定の範囲を取得
+
+
+	// 進行方向にある壁を探す。
+	// 法線はタイルのつなぎ目で当てにならないので、相手の位置から決める
+	for (const auto& contact : groundContacts)
+	{
+		const GameObject* ground = contact.first;// 接触している地形のオブジェクトを取得
+
+		if (ground == nullptr)
+		{
+			continue;
+		}
+
+		const auto* groundCollider =
+			ground->GetComponent<BoxCollider2D>();
+
+		if (groundCollider == nullptr)
+		{
+			continue;
+		}
+
+		const AABB groundAABB = groundCollider->GetWorldAABB();
+
+		// 足元より十分高い面でなければ、ただの床
+		if (groundAABB.max.y <= playerAABB.min.y + surfaceFaceMargin)
+		{
+			continue;
+		}
+
+		// プレイヤーがまだ壁の高さの範囲内にいるか
+		const bool overlapsWallHeight =
+			playerAABB.min.y < groundAABB.max.y - 1.f &&
+			playerAABB.max.y > groundAABB.min.y + 1.f;
+
+		if (!overlapsWallHeight)
+		{
+			continue;
+		}
+
+		const float playerCenterX =
+			(playerAABB.min.x + playerAABB.max.x) * 0.5f;
+		const float groundCenterX =
+			(groundAABB.min.x + groundAABB.max.x) * 0.5f;
+
+		// 進行方向側にある面だけを壁として選ぶ
+		const float toWall = groundCenterX - playerCenterX;
+
+		if (toWall * moveDirection <= 0.f)
+		{
+			continue;
+		}
+
+		// 壁から離れる向きが法線
+		return { toWall > 0.f ? -1.f : 1.f, 0.f };
+	}
+
+	// 壁の上端を越えたら、上面を選ぶ
+	DirectX::XMFLOAT2 bestNormal = { 0.f, 0.f };
+	float bestDistance = 1000000.f;
+
+	for (const auto& contact : groundContacts)
+	{
+		const GameObject* ground = contact.first;
+		const DirectX::XMFLOAT2 normal = contact.second;
+
+		if (ground == nullptr || normal.y < 0.5f)
+		{
+			continue;
+		}
+
+		const auto* groundCollider =
+			ground->GetComponent<BoxCollider2D>();
+
+		if (groundCollider == nullptr)
+		{
+			continue;
+		}
+
+		const AABB groundAABB = groundCollider->GetWorldAABB();
+
+		// プレイヤーの足元と地形上面の距離
+		const float distance =
+			std::abs(playerAABB.min.y - groundAABB.max.y);
+
+		if (distance < bestDistance)
+		{
+			bestDistance = distance;
+			bestNormal = normal;
+		}
+	}
+
+	return bestNormal;
+}
+
+void PlayerController::HandleNormalMovement(float deltaTime)
+{
+	if (rb == nullptr)
+	{
+		return;
+	}
+
+	// 壁にぶつかってノックバックしている間は、横速度に触らない。
+	// 押し戻される感触を残すため
+	if (wallHitLockTimer > 0.f)
+	{
+		return;
+	}
+
+	float dirX = inputX;
+	float dirY = inputY;
+
+	const float length = std::sqrt(dirX * dirX + dirY * dirY);
+
+	if (length > 0.f)
+	{
+		dirX /= length;
+		dirY /= length;
+	}
+
+	float currentMoveSpeed;
+
+	if (speedBoost != nullptr)
+	{
+		currentMoveSpeed = speedBoost->GetMoveSpeed(moveSpeed);
+	}
+	else
+	{
+		currentMoveSpeed = moveSpeed;
+	}
+
+	// しゃがみ中はゆっくりだけ動ける
+	if (isCrouching)
+	{
+		currentMoveSpeed *= crouchSpeedMultiplier;
+	}
+
+	// ダッシュ中だけ速度を上げる
+	if (isDashing)
+	{
+		currentMoveSpeed *= GetDashMultiplier();
+
+		// ダッシュジャンプの飛距離を抑えるため、空中では別の倍率をかける
+		if (!isGrounded)
+		{
+			currentMoveSpeed *= dashJumpAirSpeedMultiplier;
+		}
+	}
+
+	// ダッシュ中はキーを離しても進行方向を維持する
+	float moveDirection;
+
+	if (isDashing)
+	{
+		moveDirection = dashDirection;
+	}
+	else
+	{
+		moveDirection = dirX;
+	}
+
+	// 目標となる横速度を計算
+	const float targetVelocityX = moveDirection * currentMoveSpeed;
+
+	// 慣性が0なら従来どおり即座に速度を変更
+	float newVelocityX = targetVelocityX;
+
+	if (horizontalInertia > 0.f)
+	{
+		// 慣性の値が大きいほど、目標速度にゆっくり近づく
+		const float rate =
+			1.f - std::exp(-deltaTime / horizontalInertia);
+
+		const float currentVelocityX = rb->GetVelocity().x;
+
+		newVelocityX = currentVelocityX
+			+ (targetVelocityX - currentVelocityX) * rate;
+	}
+
+	// 壁に押し付けているときは、壁へ向かう速度をごく小さくする。
+	//
+	// 全速で押すと 1 フレームで 3〜4px めり込む。
+	// 縦に積んだタイルの境目では、その横のめり込みより
+	// タイルとの縦の重なりのほうが小さくなる瞬間があり、
+	// 物理が「縦に当たった」と判断して上へ押し返し、落下を打ち消す。
+	// これが壁に引っかかって落ちなくなる原因。
+	// めり込みを 0.2px 程度に抑えれば、必ず横として解決される
+	if (wallMemoryTimer > 0.f &&
+		newVelocityX * wallMemoryNormalX < 0.f)
+	{
+		newVelocityX = -wallMemoryNormalX * wallPushSpeed;
+	}
+
+	// 横速度だけ変更し、ジャンプや落下の速度は維持する
+	rb->SetVelocity({
+		newVelocityX,
+		rb->GetVelocity().y
+		});
+
+	// 仕様書 第5章：方向を変えられるのは地上だけ
+	if (isDashing && isGrounded && inputX != 0.f)
+	{
+		dashDirection = inputX;
+	}
+}
+
+void PlayerController::HandleAnimation()
+{
+	if (anim == nullptr)
+	{
+		return;
+	}
+
+	// 実際の横移動速度を取得する。
+	// Rigidbodyがない場合は、停止中として扱う。
+	float velocityX = 0.0f;
+
+	if (rb != nullptr)
+	{
+		velocityX = rb->GetVelocity().x;
+	}
+
+	// 微小な速度で向きが頻繁に切り替わらないようにする。
+	constexpr float moveThreshold = 0.1f;
+
+	// 壁にぶつかってノックバックしている間は向きを変えない。
+	//
+	// 押し戻されて横速度が逆向きになるため、速度だけで決めると
+	// ぶつかった瞬間に振り返ってしまう。壁を見たまま弾かれたい
+	const bool canTurn = wallHitLockTimer <= 0.f;
+
+	// プレイヤーの移動している方向に向きを更新する。
+	if (canTurn && velocityX > moveThreshold)
+	{
+		isFacingRight = true;
+	}
+	else if (canTurn && velocityX < -moveThreshold)
+	{
+		isFacingRight = false;
+	}
+
+	const char* nextAnimation = nullptr;
+
+	if (isSliding)
+	{
+		// スライドを始めたときに向いていた方向
+		nextAnimation = slideDirection >= 0.0f ? "SlideRight" : "SlideLeft";
+	}
+
+	else if (isCrouching)
+	{
+		// しゃがみ専用の絵は無いので、スライディングの絵を使う
+		nextAnimation = isFacingRight ? "SlideRight" : "SlideLeft";
+	}
+
+	else if (isDashing)
+	{
+		//実際の移動中ではなく、ダッシュ開始時に向いていた方向
+		nextAnimation = dashDirection >= 0.0f ? "DashRight" : "DashLeft";
+	}
+
+	else if (!isGrounded)
+	{
+		if (isFacingRight)
+		{
+			nextAnimation = "JumpRight";
+		}
+		else
+		{
+			nextAnimation = "JumpLeft";
+		}
+	}
+	else if (std::abs(velocityX) > moveThreshold)
+	{
+		if (isFacingRight)
+		{
+			nextAnimation = "WalkRight";
+		}
+		else
+		{
+			nextAnimation = "WalkLeft";
+		}
+	}
+	else
+	{
+		if (isFacingRight)
+		{
+			nextAnimation = "StaticRight";
+		}
+		else
+		{
+			nextAnimation = "StaticLeft";
+		}
+	}
+
+	if (anim->GetCurrAnimName() != nextAnimation)
+	{
+		anim->SetCurrAnimation(nextAnimation);
+	}
+}
+
+
+void PlayerController::OnCollisionEnter2D(const GameObject& other)
+{
+
+	// 針に上から落ちてきた場合だけ死亡
+	if (other.GetTag() == ObjectTag::SPIKE)
+	{
+		auto* playerCollider = owner->GetComponent<BoxCollider2D>();
+		auto* spikeCollider = other.GetComponent<BoxCollider2D>();
+
+		if (playerCollider != nullptr && spikeCollider != nullptr && rb != nullptr)
+		{
+			//プレイヤーとトゲの現在の当たり判定の範囲
+			const auto spikeAABB = spikeCollider->GetWorldAABB();
+			const auto playerAABB = playerCollider->GetWorldAABB();
+
+
+			const auto* spikeTransform = other.GetTransform();
+			const float spikeRotation =
+				spikeTransform->GetRotation().z;
+
+			// 180度回転しているか
+	// GetRotation() はラジアンなので、そのままcosで判定する
+			const bool upsideDown = std::cos(spikeRotation) < 0.f;
+
+			const float spikeTop = spikeAABB.max.y;
+			const float spikeBottom = spikeAABB.min.y;
+
+			const float playerBottom = playerAABB.min.y;
+			const float playerTop = playerAABB.max.y;
+
+			// プレイヤーとトゲが横方向に重なっているか
+			const bool horizontalOverlap =
+				previousPlayerRight > spikeAABB.min.x &&
+				previousPlayerLeft < spikeAABB.max.x;
+
+			// 通常向き：上から落ちてトゲに接触したか
+			const bool landedOnSpike =
+				rb->GetVelocity().y < 0.f &&
+				previousPlayerBottom >= spikeTop - 1.f &&
+				playerBottom < spikeTop;
+
+			// 上下逆：下から上昇してトゲに接触したか
+			const bool hitUpsideDownSpike =
+				rb->GetVelocity().y > 0.f &&
+				previousPlayerTop <= spikeBottom + 1.f &&
+				playerTop > spikeBottom;
+
+			// 向きに応じて死亡判定を切り替える
+			bool hitSpike;
+
+			if (upsideDown)
+			{
+				hitSpike = hitUpsideDownSpike;
+			}
+			else
+			{
+				hitSpike = landedOnSpike;
+			}
+
+			if (horizontalOverlap && hitSpike)
+			{
+				isDead = true;
+				rb->SetVelocity({ 0.f, 0.f });
+			}
+
+		}
+		return;
+	}
+
+}
+
+// ダッシュで壊せる壁なら壊す。壊したら true
+//
+// Enter だけでなく Stay からも呼ぶ。
+// Enter は組み合わせごとに 1 回しか来ないため、
+// 角をかすって最初に触れた瞬間の法線が縦向きだと、
+// そのブロックは二度と壊せなくなる。
+// 縦に積んだ壊れる壁で途中から進めなくなる原因
+bool PlayerController::TryBreakWall(const GameObject& other)
+{
+	const auto* breakableWall =
+		other.GetComponent<BreakableObjectComponent>();
+
+	if (breakableWall == nullptr ||
+		breakableWall->GetBreakType() !=
+		BreakableObjectComponent::BreakType::Boost)
+	{
+		return false;
+	}
+
+	// 調査用。壊せるはずの壁に触れているのに壊せない理由を残す。
+	// 毎フレーム来るので 0.25 秒に 1 行に間引く
+	const auto logReason = [this](const char* reason, const float value)
+		{
+			if (playTimer - lastBreakLogTime < 0.25f)
+			{
+				return;
+			}
+
+			lastBreakLogTime = playTimer;
+
+			DebugLog::Line(
+				"BreakWall %s value=%.1f dash=%d dir=%.0f slide=%d ground=%d",
+				reason,
+				value,
+				isDashing ? 1 : 0,
+				dashDirection,
+				isSliding ? 1 : 0,
+				isGrounded ? 1 : 0);
+		};
+
+	if (!isDashing)
+	{
+		logReason("skip:notDashing", 0.f);
+		return false;
+	}
+
+	// 法線は使わず、位置で「横からぶつかっているか」を見る。
+	// SAT の法線は重なりの小さい軸で決まるので、
+	// 角では縦向きになり、横からぶつかっていても壊せない
+	if (playerCollider == nullptr)
+	{
+		return false;
+	}
+
+	const auto* wallCollider = other.GetComponent<BoxCollider2D>();
+
+	if (wallCollider == nullptr)
+	{
+		return false;
+	}
+
+	const AABB playerAABB = playerCollider->GetWorldAABB();
+	const AABB wallAABB = wallCollider->GetWorldAABB();
+
+	// 縦に少しでも重なっていれば、横からぶつかっているとみなす。
+	//
+	// ここを 8px にしていたとき、縦に積んだ壊れる壁で詰まった。
+	// 下段を壊して進むと、次に行き手を塡ぐのは上段のブロックで、
+	// それとの縦の重なりは頭がわずかに入るだけの 5px 程度しか無い。
+	// 重なっている以上は実際に行き手を塡いでいるので、壊せないと止まる
+	constexpr float breakOverlapMargin = 2.0f;
+
+	const float overlapY =
+		(std::min)(playerAABB.max.y, wallAABB.max.y) -
+		(std::max)(playerAABB.min.y, wallAABB.min.y);
+
+	if (overlapY < breakOverlapMargin)
+	{
+		logReason("skip:overlapY", overlapY);
+		return false;
+	}
+
+	// 進んでいる向きにある壁か
+	const float playerCenterX =
+		(playerAABB.min.x + playerAABB.max.x) * 0.5f;
+
+	const float wallCenterX =
+		(wallAABB.min.x + wallAABB.max.x) * 0.5f;
+
+	const float towardWall = wallCenterX > playerCenterX ? 1.f : -1.f;
+
+	if (dashDirection * towardWall <= 0.f)
+	{
+		logReason("skip:direction", towardWall);
+		return false;
+	}
+
+	breakableWall->Break();
+
+	// 接触の記録からも外す。
+	// 残しておくと、次のフレーム以降に
+	// 破棄済みのポインタをたどってしまう
+	groundContacts.erase(&other);
+	isTouchingGround = !groundContacts.empty();
+
+	DebugLog::Line(
+		"BreakWall OK overlapY=%.1f dir=%.0f slide=%d",
+		overlapY,
+		dashDirection,
+		isSliding ? 1 : 0);
+
+	return true;
+}
+
+void PlayerController::OnCollisionEnter2D(
+	const GameObject& other,
+	const CollisionManifold& manifold)
+{
+	// 相手がワープTriggerなら、指定位置へ移動する。
+	if (const auto* warp = other.GetComponent<WarpComponent>())
+	{
+		WarpToPosition(warp->GetTargetPosition());
+		return;
+	}
+
+	// 既存のトゲとの衝突処理
+	OnCollisionEnter2D(other);
+
+	if (other.GetTag() != ObjectTag::GROUND &&
+		other.GetTag() != ObjectTag::ONE_WAY_PLATFORM)
+	{
+		return;
+	}
+
+	DirectX::XMFLOAT2 normal =
+	{
+		-manifold.normal.x,
+		-manifold.normal.y
+	};
+
+	// 壁との衝突か確認する
+	const bool isWallCollision = std::abs(normal.x) > 0.5f;
+
+	// ダッシュしながら壊れる壁へ横からぶつかった場合は、
+	// 何より先に壊す。
+	//
+	// 先にスライドの壁処理を通すと、最初の 1 マスを壊した時点で
+	// 滑りが終わってしまい、次のマスにはダッシュでぶつかることになる。
+	// その結果「壁への衝突」と判定されてノックバックする
+	if (TryBreakWall(other))
+	{
+		return;
+	}
+
+	// スライド中に壁へぶつかったときの処理。
+	//
+	// 1 マスの隙間を滑るとき、天井タイルの角から
+	// 横向きの法線が出て「壁にぶつかった」と誤判定され、
+	// 滑りがその場で止まってしまう。天井なら無視する
+	if (isSliding && isWallCollision && !IsCeilingContact(other))
+	{
+		// 頭上が空いているときだけ立ち上がる
+		// （一マスの隙間の中では立ち上がれず、詰まってしまうため）
+		if (HasHeadroomToStand())
+		{
+			EndSlide();
+		}
+		else
+		{
+			// 立ち上がれないので、滑ったまま止まる
+			slideTimer = 0.f;
+		}
+
+		if (rb != nullptr)
+		{
+			auto velocity = rb->GetVelocity();
+			velocity.x = 0.f;
+			rb->SetVelocity(velocity);
+		}
+	}
+
+	// 壁を壊す能力を持っているか記録する
+	const bool canBreakBoostWall =
+		speedBoost != nullptr &&
+		speedBoost->HasAbility(
+			SpeedBoostComponent::BoostAbility::BreakWall
+		);
+
+
+	// 仕様書 第5章の「地上で壁にぶつかるとダッシュ解除」は、
+	// 接触の瞬間だけでは取りこぼしが出るため
+	// HandleMovement 側で毎フレーム見る（HandleWallHit）
+
+	const auto* breakable =
+		other.GetComponent<BreakableObjectComponent>();
+
+
+	if (breakable != nullptr)
+	{
+		// （横から壊す判定はこの関数の先頭で済ませている）
+
+		// 急降下中に、壊れる床へ上からぶつかった場合
+		if (breakable->GetBreakType() ==
+			BreakableObjectComponent::BreakType::Dive &&
+			isDiving &&
+			normal.y > 0.5f)
+		{
+			breakable->Break();
+			isDiving = false;
+			return;
+		}
+	}
+
+
+	// 通常の地形との接触処理
+	groundContacts[&other] = normal;
+	collisionNormal = normal;
+	isTouchingGround = true;
+
+	// OnCollisionStay2D と同じく、法線だけでなく位置も確かめる。
+	// タイルの角では、横の壁なのに上向きの法線が出ることがあるため
+	if (normal.y > 0.5f && IsFloorContact(other))
+	{
+		isGrounded = true;
+		isDiving = false;
+
+		//地面の上に新しく接触したときに着地音を鳴らす
+		if (playerAudio != nullptr)
+		{
+			playerAudio->PlayLand();
+		}
+
+		DirectX::XMFLOAT2 normal = {
+			-manifold.normal.x,
+			-manifold.normal.y
+		};
+
+		groundContacts[&other] = normal;
+		collisionNormal = normal;
+		isTouchingGround = true;
+	}
+}
+
+// プレイヤーが最後に触れたチェックポイントを登録する。
+void PlayerController::SetCheckpoint(
+	const DirectX::XMFLOAT3& position,
+	GameObject* checkpoint)
+{
+	// 別のチェックポイントに触れたときだけ、旗の表示を切り替える。
+	if (lastCheckpointObject != checkpoint)
+	{
+		// 以前の旗があれば、アニメーションを止めて静止画像に戻す。
+		if (lastCheckpointObject != nullptr)
+		{
+			CheckpointComponent* previousCheckpoint =
+				lastCheckpointObject->GetComponent<CheckpointComponent>();
+
+			if (previousCheckpoint != nullptr)
+			{
+				previousCheckpoint->SetActivated(false);
+			}
+		}
+
+		// 今回触れた旗を、最後に触れたチェックポイントとして記録する。
+		lastCheckpointObject = checkpoint;
+
+		// 新しい旗だけアニメーションさせる。
+		if (lastCheckpointObject != nullptr)
+		{
+			CheckpointComponent* currentCheckpoint =
+				lastCheckpointObject->GetComponent<CheckpointComponent>();
+
+			if (currentCheckpoint != nullptr)
+			{
+				currentCheckpoint->SetActivated(true);
+			}
+		}
+	}
+
+	// 復帰時に使う座標を保存する。
+	lastCheckpointPosition = position;
+}
+void PlayerController::RespawnAtCheckPoint()
+{
+	owner->GetTransform()->SetPosition(lastCheckpointPosition);
+
+	auto* cameraConroller = owner->GetComponent<CameraController>();
+
+	if (cameraConroller != nullptr)
+	{
+		cameraConroller->SnapToTarget();
+	}
+
+	if (rb != nullptr)
+	{
+		SetGravityFrom(normalGravity, "L1810");
+		rb->SetVelocity({ 0.0f, 0.0f });
+		rb->SetAngularVel(0.f);
+		rb->Wake();
+	}
+
+	// 特殊移動や天井衝突の状態を解除
+	groundContacts.clear();
+	isTouchingGround = false;
+	isCeilingKnockback = false;
+	ceilingHangTimer = 0.f;
+	wasTouchingCeiling = false;
+	movementMode = MovementMode::Normal;
+	// 復帰時にダッシュ状態を解除する
+	isDashing = false;
+	dashDirection = 0.f;
+	isDead = false;
+	isGrounded = false;
+
+	hp = maxHP;
+	invulnerabilityTimer = invulnerabilityDuration;
+
+	// 復帰後のプレイヤーの位置情報を更新する
+	auto* playerCollider = owner->GetComponent<BoxCollider2D>();
+
+	if (playerCollider != nullptr)
+	{
+		const AABB playerAABB = playerCollider->GetWorldAABB();
+
+		previousPlayerBottom = playerAABB.min.y;
+		previousPlayerTop = playerAABB.max.y;
+		previousPlayerLeft = playerAABB.min.x;
+		previousPlayerRight = playerAABB.max.x;
+	}
+}
+
+void PlayerController::RespawnAtInitialPosition()
+{
+	// プレイヤーをゲーム開始位置へ戻す。
+	owner->GetTransform()->SetPosition(initialPosition);
+
+	// 落下中の速度や猶予移動の重力設定をリセットする。
+	if (rb != nullptr)
+	{
+		SetGravityFrom(normalGravity, "L1855");
+		rb->SetVelocity({ 0.0f, 0.0f });
+		rb->SetAngularVel(0.0f);
+		rb->Wake();
+	}
+
+	// 落下前の接触状態や特殊移動状態を解除する。
+	groundContacts.clear();
+	// 復帰時にダッシュ状態を解除する
+	isDashing = false;
+	dashDirection = 0.f;
+	isGrounded = false;
+	isTouchingGround = false;
+	isDiving = false;
+	isCeilingKnockback = false;
+	ceilingHangTimer = 0.f;
+	wasTouchingCeiling = false;
+	isWallTopTransitioning = false;
+	hasWallTop = false;
+	coyoteTimer = 0.0f;
+	collisionNormal = { 0.0f, 0.0f };
+	movementMode = MovementMode::Normal;
+
+	// 落下によって加速が残らないようにする。
+	if (speedBoost != nullptr)
+	{
+		speedBoost->ResetBoost();
+	}
+
+	// プレイヤー状態を通常に戻す。
+	isDead = false;
+	hp = maxHP;
+	invulnerabilityTimer = invulnerabilityDuration;
+
+	// 復帰先へカメラを合わせる。
+	CameraController* cameraController =
+		owner->GetComponent<CameraController>();
+
+	if (cameraController != nullptr)
+	{
+		cameraController->SnapToTarget();
+	}
+
+	// 次の衝突判定で使う前フレームの位置情報も更新する。
+	BoxCollider2D* playerCollider =
+		owner->GetComponent<BoxCollider2D>();
+
+	if (playerCollider != nullptr)
+	{
+		const AABB playerAABB = playerCollider->GetWorldAABB();
+
+		previousPlayerBottom = playerAABB.min.y;
+		previousPlayerTop = playerAABB.max.y;
+		previousPlayerLeft = playerAABB.min.x;
+		previousPlayerRight = playerAABB.max.x;
+	}
+}
+
+void PlayerController::HandleJump(float deltaTime)
+{
+	if (rb == nullptr || keyboard == nullptr)
+	{
+		return;
+	}
+
+	// 地面にいる間はジャンプ猶予時間をリセット
+	if (isGrounded)
+	{
+		coyoteTimer = coyoteTime;
+	}
+	else
+	{
+		coyoteTimer = std::max(0.f, coyoteTimer - deltaTime);
+	}
+
+
+	// 仕様書 第2章：Space / W / ↑
+	const Gamepad& pad = Gamepad::Get();
+
+	const bool isJumpTriggered =
+		keyboard->KeyIsTriggered(KEY_SPACE) ||
+		keyboard->KeyIsTriggered('W') ||
+		keyboard->KeyIsTriggered(KEY_UP_ARROW) ||
+		pad.IsJumpTriggered();
+
+	const bool isJumpPressed =
+		keyboard->KeyIsPressed(KEY_SPACE) ||
+		keyboard->KeyIsPressed('W') ||
+		keyboard->KeyIsPressed(KEY_UP_ARROW) ||
+		pad.IsJumpPressed();
+
+	// Celeste の Input.Jump.Check。頂点で重力を軽くする判定に使う
+	isJumpButtonHeld = isJumpPressed;
+
+	// Celeste の varJumpTimer にあたる、飛び出してからの時間
+	if (isJumpHeld)
+	{
+		jumpHoldTimer += deltaTime;
+	}
+
+	// 仕様書 第4章：押している間だけ上昇し、離すと上昇が止まる
+	if (isJumpHeld)
+	{
+		const DirectX::XMFLOAT2 velocity = rb->GetVelocity();
+
+		if (velocity.y <= 0.f)
+		{
+			isJumpHeld = false;
+		}
+		else if (!isJumpPressed)
+		{
+			// 離しても、最小ジャンプ高度までは上がるように速度を残す
+			float minSpeed = 0.f;
+
+			if (minJumpHeight > 0.f && normalGravity > 0.f)
+			{
+				minSpeed =
+					std::sqrt(2.f * normalGravity * minJumpHeight);
+			}
+
+			rb->SetVelocity(
+				{ velocity.x, std::min(velocity.y, minSpeed) });
+
+			isJumpHeld = false;
+		}
+		else if (isDashing && stamina != nullptr)
+		{
+			// 仕様書 第6章：ダッシュ中のジャンプは押していた時間に比例して減る
+			stamina->Drain(jumpStaminaPerSecond * deltaTime);
+		}
+	}
+
+	// 先行入力：押した瞬間を少しの間おぼえておく
+	if (isJumpTriggered)
+	{
+		jumpBufferTimer = jumpBufferTime;
+	}
+	else
+	{
+		jumpBufferTimer = std::max(0.f, jumpBufferTimer - deltaTime);
+	}
+
+	// 通常のジャンプ
+	if (coyoteTimer > 0.f && jumpBufferTimer > 0.f)
+	{
+		{
+			DirectX::XMFLOAT2 velocity = rb->GetVelocity();
+
+			// ダッシュ中はジャンプの高さを別に調整できる
+			velocity.y = isDashing
+				? jumpPower * dashJumpHeightMultiplier
+				: jumpPower;
+
+			rb->SetVelocity(velocity);
+
+			// Celeste: varJumpTimer = VarJumpTime;
+			jumpHoldTimer = 0.f;
+
+			ApplyJumpStretch();
+
+			//ジャンプ時にジャンプ音を鳴らす
+			if (playerAudio != nullptr)
+			{
+				playerAudio->PlayJump();
+			}
+
+			isGrounded = false;
+			coyoteTimer = 0.f;
+			jumpBufferTimer = 0.f;
+			isJumpHeld = true;
+		}
+
+	}
+}
+
+void PlayerController::OnCollisionStay2D(const GameObject& other)
+{
+	MonoBehavior::OnCollisionStay2D(other);
+}
+
+void PlayerController::OnCollisionStay2D(
+	const GameObject& other,
+	const CollisionManifold& manifold)
+{
+	// 針との接触が続いている間も、死亡判定を行う
+	if (other.GetTag() == ObjectTag::SPIKE)
+	{
+		OnCollisionEnter2D(other);
+		return;
+	}
+
+	if (other.GetTag() != ObjectTag::GROUND &&
+		other.GetTag() != ObjectTag::ONE_WAY_PLATFORM)
+	{
+		return;
+	}
+
+	// 触れている間は毎フレーム試す。
+	// Enter の 1 回だけだと、その瞬間の法線次第で永久に壊せなくなる
+	if (TryBreakWall(other))
+	{
+		return;
+	}
+
+	DirectX::XMFLOAT2 normal =
+	{
+		-manifold.normal.x,
+		-manifold.normal.y
+	};
+
+
+
+	groundContacts[&other] = normal;
+	collisionNormal = normal;
+	isTouchingGround = !groundContacts.empty();
+	//接触中の地形で一つでも床があれば接地扱い
+	isGrounded = std::any_of(
+		groundContacts.begin(),
+		groundContacts.end(),
+		[this](const auto& contact)
+		{
+			return contact.second.y > 0.5f &&
+				IsFloorContact(*contact.first);
+		});
+
+	if (isGrounded)
+	{
+		isDiving = false;
+	}
+}
+void PlayerController::OnCollisionExit2D(const GameObject& other)
+{
+	if (other.GetTag() == ObjectTag::GROUND ||
+		other.GetTag() == ObjectTag::ONE_WAY_PLATFORM)
+	{
+		const bool wasGrounded = isGrounded;
+
+		groundContacts.erase(&other);
+
+		isTouchingGround = !groundContacts.empty();
+
+		// まだ足場に接触しているか調べる
+		bool hasFloorContact = false;
+
+		for (const auto& contact : groundContacts)
+		{
+			if (contact.second.y > 0.5f &&
+				IsFloorContact(*contact.first))
+			{
+				hasFloorContact = true;
+				break;
+			}
+		}
+
+		isGrounded = hasFloorContact;
+
+		if (isTouchingGround)
+		{
+			collisionNormal = groundContacts.begin()->second;
+		}
+		else
+		{
+			collisionNormal = { 0.f, 0.f };
+		}
+
+	}
+}
+
+
+
+
+void PlayerController::Respawn()
+{
+	owner->GetTransform()->SetPosition(lastCheckpointPosition);
+
+	if (rb != nullptr)
+	{
+		rb->SetVelocity({ 0.f, 0.f });
+		rb->SetAngularVel(0.f);
+		rb->Wake();
+	}
+	isGrounded = false;
+	isDead = false;
+	auto* playerCollider = owner->GetComponent<BoxCollider2D>();
+	if (playerCollider != nullptr)
+	{
+		auto aabb = playerCollider->GetWorldAABB();
+
+		previousPlayerBottom = aabb.min.y;
+		previousPlayerTop = aabb.max.y;
+		previousPlayerLeft = aabb.min.x;
+		previousPlayerRight = aabb.max.x;
+	}
+}
+
+void PlayerController::WarpToPosition(const DirectX::XMFLOAT3& position)
+{
+	//スライド中なら、当たり判定を通常状態に戻す
+	if (isSliding)
+	{
+		EndSlide();
+	}
+
+	owner->GetTransform()->SetPosition(position);
+
+	if (rb != nullptr)
+	{
+		SetGravityFrom(normalGravity, "L2165");
+		rb->SetVelocity({ 0.0f,0.0f });
+		rb->SetAngularVel(0.0f);
+		rb->Wake();
+	}
+
+	//ワープ前の接触・特殊移動状態を解除する
+	// ワープ前の接触・特殊移動状態を解除する。
+	groundContacts.clear();
+	isGrounded = false;
+	isTouchingGround = false;
+	isDashing = false;
+	dashDirection = 0.0f;
+	isDiving = false;
+	isWallTopTransitioning = false;
+	hasWallTop = false;
+	isCeilingKnockback = false;
+	ceilingHangTimer = 0.0f;
+	wasTouchingCeiling = false;
+	hasPreviousSurfaceNormal = false;
+	movementMode = MovementMode::Normal;
+
+	//カメラを移動先へ即合わせる
+	if (auto* cameraController = owner->GetComponent<CameraController>())
+	{
+		cameraController->SnapToTarget();
+	}
+
+	//前フレームの当たり判定位置もワープ先に更新する
+	if (auto* playerCollider = owner->GetComponent<BoxCollider2D>())
+	{
+		const AABB aabb = playerCollider->GetWorldAABB();
+
+		previousPlayerBottom = aabb.min.y;
+		previousPlayerTop = aabb.max.y;
+		previousPlayerLeft = aabb.min.x;
+		previousPlayerRight = aabb.max.x;
+	}
+}
+
+//チェックポイントや加速装置に触れたとき
+void PlayerController::RecoverStamina()
+{
+	if (stamina != nullptr)
+	{
+		stamina->Recover(stamina->GetMaxStamina());
+	}
+}
+
+//スタミナ残量を、最大値に対しての割合で
+float PlayerController::GetStaminaRatio() const
+{
+	if (stamina == nullptr)
+	{
+		return 0.0f;
+	}
+
+	return stamina->GetRatio();
+}
+
+//最小発動量を下回っていないかどうか
+bool PlayerController::CanStartStaminaAction() const
+{
+	return stamina != nullptr && stamina->CanStartAction();
+}
+
+bool PlayerController::TryActivateAccelerationDevice(const GameObject* device)
+{
+	//ダッシュ中でないなら何も起こらない
+	if (!isDashing || IsDead() || device == nullptr || speedBoost == nullptr || stamina == nullptr)
+	{
+		return false;
+	}
+
+	//同じ奪取中なら何も起こさない
+	if (!usedAccelerationDevice.insert(device).second)
+	{
+		return false;
+	}
+
+	//既存の加速処理でスタックを増やす
+	speedBoost->AddStack();
+
+	//加速と同時に一度だけスタミナ回復
+	RecoverStamina();
+
+	return true;
+}

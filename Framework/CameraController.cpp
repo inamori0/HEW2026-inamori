@@ -8,6 +8,7 @@
 #include "GameObject.h"
 #include "WindowSettings.h"
 #include "StageLayout.h"
+#include "StageAreas.h"
 
 namespace
 {
@@ -19,9 +20,34 @@ namespace
 		float maxY;
 	};
 
-	// 画像の範囲から、そのステージのカメラ範囲を作る。
+	// 編集モードで作ったエリアがあればそれを使い、
+	// 無ければ従来どおり背景画像の範囲を部屋として使う。
+	int GetRoomCount()
+	{
+		if (!StageAreas::areas.empty())
+		{
+			return StageAreas::Count();
+		}
+
+		return StageLayout::imageCount;
+	}
+
+	// その部屋でカメラが動ける範囲
 	Room GetRoom(int roomIndex)
 	{
+		if (!StageAreas::areas.empty())
+		{
+			const StageAreas::Area& area = StageAreas::areas[roomIndex];
+
+			return
+			{
+				area.CameraMinX(),
+				area.CameraMaxX(),
+				area.CameraMinY(),
+				area.CameraMaxY()
+			};
+		}
+
 		const StageLayout::ImageData& image =
 			StageLayout::images[roomIndex];
 
@@ -33,8 +59,6 @@ namespace
 			image.centerY + image.height * 0.5f + image.cameraTopExtension
 		};
 	}
-
-	constexpr int roomCount = StageLayout::imageCount;
 
 	float ClampAxis(
 		float value,
@@ -77,7 +101,14 @@ void CameraController::Awake()
 
 int CameraController::FindRoom(const DirectX::XMFLOAT3& position) const
 {
-	for (int i = 0;i < roomCount;++i)
+	// 編集モードで作ったエリアがあるときは、区画そのもので判定する。
+	// カメラが動ける範囲は区画より広いことがあるので、ここには使わない
+	if (!StageAreas::areas.empty())
+	{
+		return StageAreas::FindIndex(position.x, position.y);
+	}
+
+	for (int i = 0;i < GetRoomCount();++i)
 	{
 		const Room room = GetRoom(i);
 
@@ -95,6 +126,12 @@ DirectX::XMFLOAT2 CameraController::ClampToRoom(
 	DirectX::XMFLOAT2 position,
 	int roomIndex) const
 {
+	// エリアが 1 つも無いときは制限しない
+	if (roomIndex < 0 || roomIndex >= GetRoomCount())
+	{
+		return position;
+	}
+
 	const Room room = GetRoom(roomIndex);
 
 	return
@@ -110,14 +147,35 @@ void CameraController::LateUpdate(float deltaTime)
 		return;
 	}
 
+	// 編集モードで表示範囲を変えられるので、毎フレーム計算し直す
+	viewWidth = static_cast<float>(WIN_WIDTH) * gameplayViewRange;
+	viewHeight = static_cast<float>(WIN_HEIGHT) * gameplayViewRange;
+
+	const auto playerPosition = owner->GetTransform()->GetPosition();
+	const float dt = (std::max)(0.0f, deltaTime);
+
+	// エリアが 1 つも無いときは、ただプレイヤーを追いかける
+	if (GetRoomCount() == 0)
+	{
+		const auto current = camera->GetPosition();
+		const float amount = 1.0f - std::exp(-followSharpness * dt);
+
+		camera->SetPosition(
+			{
+				current.x + (playerPosition.x - current.x) * amount,
+				current.y + (playerPosition.y - current.y) * amount
+			});
+
+		currentRoom = -1;
+		isTransitioning = false;
+		return;
+	}
+
 	if (currentRoom < 0)
 	{
 		SnapToTarget();
 		return;
 	}
-
-	const auto playerPosition = owner->GetTransform()->GetPosition();
-	const float dt = (std::max)(0.0f, deltaTime);
 
 	if (!isTransitioning)
 	{
@@ -196,6 +254,19 @@ void CameraController::SnapToTarget()
 	}
 
 	const auto position = owner->GetTransform()->GetPosition();
+
+	// エリアが 1 つも無いときはプレイヤーの位置へ合わせるだけ
+	if (GetRoomCount() == 0)
+	{
+		currentRoom = -1;
+		camera->SetPosition({ position.x, position.y });
+		transitionStart = { position.x, position.y };
+		transitionTarget = transitionStart;
+		transitionTimer = 0.0f;
+		isTransitioning = false;
+		return;
+	}
+
 	currentRoom = FindRoom(position);
 
 	//復帰位置が部屋の外なら、一番近い部屋へ
@@ -203,7 +274,7 @@ void CameraController::SnapToTarget()
 	{
 		float nearestDistance = (std::numeric_limits<float>::max)();
 
-		for (int i = 0;i < roomCount;++i)
+		for (int i = 0;i < GetRoomCount();++i)
 		{
 			const Room room = GetRoom(i);
 			

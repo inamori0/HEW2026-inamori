@@ -1,4 +1,4 @@
-#include "App.h"
+﻿#include "App.h"
 #include "AnimatorComponent.h"
 #include "CameraController.h"
 #include "CollisionTests.h"
@@ -7,6 +7,8 @@
 #include "Material.h"
 #include "ModelReader.h"
 #include "MonoBehavior.h"
+#include "PlayerController.h"
+#include "Gamepad.h"
 #include "PrefabRegistry.h"
 #include "ResultScene.h"
 #include "SpriteRendererComponent.h"
@@ -56,6 +58,9 @@ int App::Run()
 		// 1フレームで進めるゲーム時間に上限を設ける。
 		const float deltaTime =
 			std::min(measuredDeltaTime, 1.0f / 30.0f);
+
+		// コントローラーの入力を 1 フレームに 1 回読む
+		Gamepad::Get().Update();
 
 		HandleInput(deltaTime);
 		Update(deltaTime);
@@ -114,7 +119,7 @@ void App::HandleInput(float deltaTime)
 #ifndef NDEBUG
 	if (wnd.keyboard.KeyIsTriggered(VK_F1))
 	{
-		editor.ToggleVisible();
+		editor.ToggleVisible(sceneManager);
 	}
 #endif
 
@@ -138,7 +143,7 @@ void App::Draw(float deltaTime)
 	renderer.Set2DViewRange(
 		useGameplayZoom
 		? CameraController::gameplayViewRange
-		: 1.0f);
+		: editor.GetViewRange());
 
 	renderer.SetView(camera.GetView());
 	renderer.Set2DMode();
@@ -147,7 +152,15 @@ void App::Draw(float deltaTime)
 	if (Scene* scene = sceneManager.GetCurrScene())
 	{
 		DrawTextLabels(*scene);
-		DebugRender(*scene);
+
+		// 編集モードではエディター側が枠を描くので、ここでは描かない。
+		// 「当たり判定を表示」のチェックで消せるようにする
+		if (editor.IsVisible() &&
+			editor.ShowColliders() &&
+			!editor.IsEditMode())
+		{
+			DebugRender(*scene);
+		}
 		DebugTextRender(*scene, deltaTime);
 		scene->OnDrawUI(textRenderer);
 	}
@@ -184,6 +197,48 @@ void App::DebugTextRender(Scene& scene, float deltaTime)
 	if (editor.IsEditMode())
 	{
 		textRenderer.DebugLine(TextColor::Yellow, "EDIT MODE - game stopped (F1 > Play)");
+	}
+
+	// 壁のぼりの調査用。プレイヤーの状態を出す
+	for (auto& go : scene.GetObjects())
+	{
+		const auto* player = go->GetComponent<PlayerController>();
+
+		if (player == nullptr)
+		{
+			continue;
+		}
+
+		textRenderer.DebugLine(
+			TextColor::Cyan,
+			"dash %d  ground %d  wall %d (n %.0f)  climb %d  ceil %d",
+			player->IsDashing() ? 1 : 0,
+			player->IsGrounded() ? 1 : 0,
+			player->IsTouchingWallDebug() ? 1 : 0,
+			player->GetWallNormalXDebug(),
+			player->IsWallClimbingDebug() ? 1 : 0,
+			player->IsTouchingCeilingDebug() ? 1 : 0);
+
+		textRenderer.DebugLine(
+			TextColor::Cyan,
+			"dir %.0f  kicklock %.2f  contacts %d  stamina %.0f%%  hang %.2f",
+			player->GetDashDirection(),
+			player->GetWallKickLockTimer(),
+			player->GetContactCountDebug(),
+			player->GetStaminaRatio() * 100.f,
+			player->GetCeilingHangTimerDebug());
+
+		textRenderer.DebugLine(
+			TextColor::Cyan,
+			"vy %.0f  grav %.0f  loop %d  walltop %d  knock %d  slide %d",
+			player->GetVelocityYDebug(),
+			player->GetGravityDebug(),
+			player->IsLoopMovementDebug() ? 1 : 0,
+			player->IsWallTopTransitioningDebug() ? 1 : 0,
+			player->IsCeilingKnockbackDebug() ? 1 : 0,
+			player->IsSlidingDebug() ? 1 : 0);
+
+		break;
 	}
 }
 
