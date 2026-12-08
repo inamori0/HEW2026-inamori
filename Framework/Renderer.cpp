@@ -8,6 +8,8 @@ Renderer::Renderer(HWND hWnd, int width, int height, int bufferWidth, int buffer
 {
 	screenWidth = width;
 	screenHeight = height;
+	backBufferWidth = bufferWidth;
+	backBufferHeight = bufferHeight;
 
 	// device & swap chain
 	DXGI_SWAP_CHAIN_DESC sd = {};
@@ -245,6 +247,41 @@ void Renderer::Set2DViewRange(float range)  //視野の拡大
 		0.1f,
 		100.0f
 	);
+}
+
+void Renderer::Set2DViewSize(const float width, const float height)
+{
+	orthoMatrix = DirectX::XMMatrixOrthographicLH(
+		width,
+		height,
+		0.1f,
+		100.0f
+	);
+}
+
+void Renderer::SetViewportLogical(const float x, const float y, const float width, const float height)
+{
+	// 論理座標（screenWidth×screenHeight）から、実際のバッファのピクセルへ直す
+	const float toBufferX = static_cast<float>(backBufferWidth) / static_cast<float>(screenWidth);
+	const float toBufferY = static_cast<float>(backBufferHeight) / static_cast<float>(screenHeight);
+
+	D3D11_VIEWPORT vp = {};
+	vp.TopLeftX = x * toBufferX;
+	vp.TopLeftY = y * toBufferY;
+	vp.Width = width * toBufferX;
+	vp.Height = height * toBufferY;
+	vp.MinDepth = 0;
+	vp.MaxDepth = 1;
+	pContext->RSSetViewports(1, &vp);
+}
+
+void Renderer::SetViewportFull()
+{
+	SetViewportLogical(
+		0.f,
+		0.f,
+		static_cast<float>(screenWidth),
+		static_cast<float>(screenHeight));
 }
 
 ViewRect2D Renderer::GetViewRect2D() const

@@ -324,6 +324,8 @@ void TextRenderer::Flush(Renderer& inRenderer)
 	// 画面に重ねる文字は、ズーム（Set2DViewRange）の入らない UI 用の射影で描く。
 	// ワールドと同じ射影だと、プレイ中（ズーム 0.65）と編集モードとで
 	// ゲージの位置も大きさも変わり、編集モードで合わせた位置がずれる
+	// UI の座標はウィンドウ全体が基準なので、ゲーム画面に絞った描画範囲を戻してから描く
+	inRenderer.SetViewportFull();
 	FlushBatch(inRenderer, screenVerts, DirectX::XMMatrixIdentity(), inRenderer.GetUIProj());
 }
 

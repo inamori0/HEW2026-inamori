@@ -69,6 +69,16 @@ public:
 	void Set2DMode();
 	void Set2DViewRange(float range);
 
+	// 2D の正射影を、映すワールドの幅と高さで直接決める（縦横比を変えるとき用）
+	void Set2DViewSize(float width, float height);
+
+	// 描く範囲を、ウィンドウの論理座標（1920×1080、左上原点）の四角形に絞る。
+	// 縦横比を変えたときに、ゲーム画面の外（黒い帯）へ描かないようにするため
+	void SetViewportLogical(float x, float y, float width, float height);
+
+	// 描く範囲をウィンドウ全体に戻す
+	void SetViewportFull();
+
 	// 現在のビュー行列と 2D 用の正射影から、画面に映っている範囲を求める
 	ViewRect2D GetViewRect2D() const;
 
@@ -115,4 +125,8 @@ private:
 	DirectX::XMMATRIX activeProj = {};
 
 	bool isDrawInScreen = false;
+
+	// スワップチェーンの実ピクセル数。論理座標から実ピクセルへ直すのに使う
+	int backBufferWidth = 0;
+	int backBufferHeight = 0;
 };

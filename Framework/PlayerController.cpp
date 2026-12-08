@@ -1469,13 +1469,18 @@ void PlayerController::UpdateTransitionCenter() const
 		return;
 	}
 
-	// ワールド座標から、画面のどのあたりかを割合で出す
+	// ワールド座標から、画面のどのあたりかを割合で出す。
+	// 暗転の円はウィンドウ全体に描くので、縦横比を変えて帯が入っているときは
+	// ゲーム画面の中心（帯の分ずれた位置）を基準にする
+	const CameraController::ScreenRect rect =
+		CameraController::GetGameplayScreenRect();
+
 	const float screenX =
 		(position.x - cameraPosition.x) / range +
-		static_cast<float>(WIN_WIDTH) * 0.5f;
+		rect.x + rect.width * 0.5f;
 
 	const float screenY =
-		static_cast<float>(WIN_HEIGHT) * 0.5f -
+		rect.y + rect.height * 0.5f -
 		(position.y - cameraPosition.y) / range;
 
 	retryTransition->SetCenterRatio(

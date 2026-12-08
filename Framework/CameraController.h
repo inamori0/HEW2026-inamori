@@ -11,6 +11,25 @@ public:
 	// 通常範囲に対しての比率。編集モードから調整する
 	static inline float gameplayViewRange = 0.65f;
 
+	// プレイ中の画面の縦横比（横 ÷ 縦）。編集モードから調整する。
+	// ウィンドウ（16:9）と違う比率にすると、入りきらない側に黒い帯が入る
+	static inline float gameplayAspect = 16.0f / 9.0f;
+
+	// ウィンドウ（論理 1920×1080、左上原点）の中で、
+	// プレイ中のゲーム画面が占める四角形。縦横比を保ったまま入る一番大きいもの
+	struct ScreenRect
+	{
+		float x;
+		float y;
+		float width;
+		float height;
+	};
+
+	static ScreenRect GetGameplayScreenRect();
+
+	// プレイ中に画面へ映るワールドの広さ（ズームと縦横比の両方を入れたもの）
+	static DirectX::XMFLOAT2 GetGameplayViewSize();
+
 	// カメラが追従する速さ。大きくすると速く、小さくするとゆっくり動く
 	float followSharpness = 8.0f;
 

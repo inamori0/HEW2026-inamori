@@ -195,6 +195,13 @@ private:
 	void ResizeCollider(
 		GameObject& obj, Camera2D& camera, DirectX::XMFLOAT2 mouse);
 
+	// オブジェクトそのもの（見た目のスケール）の大きさを変える取っ手
+	void DrawObjectHandles(Camera2D& camera);
+	int PickObjectHandle(
+		GameObject& obj, Camera2D& camera, DirectX::XMFLOAT2 mouse);
+	void ResizeObject(
+		GameObject& obj, Camera2D& camera, DirectX::XMFLOAT2 mouse);
+
 	// 置こうとしているマスを空ける。
 	// 別の種類が置いてあれば消して上書きし、置いてよければ true を返す
 	bool PrepareCell(
@@ -309,6 +316,22 @@ private:
 
 	// つかんだ場所が、ゲージの左上からどれだけ離れているか（論理ピクセル）
 	DirectX::XMFLOAT2 hudDragGrab = {};
+
+	// ゲージの右下の取っ手をつかんで、大きさを変えている最中か
+	bool isHudResizing = false;
+
+	// つかんだときの倍率と幅。マウスが動いた幅の比で倍率を決める
+	float hudResizeStartScale = 1.f;
+	float hudResizeStartWidth = 1.f;
+
+	// オブジェクトの大きさを取っ手で変えている最中か
+	bool isObjectResizing = false;
+
+	// つかんでいる取っ手（0〜7、ColliderHandlePos と同じ並び）
+	int objectHandle = -1;
+
+	// 大きさを変え始める前の状態。離したときに 1 回だけ履歴へ積む
+	ObjectSnapshot objectResizeStart;
 
 	// 編集モードに入った直後にプレイヤーを選ぶ
 	bool selectPlayerOnNextDraw = true;

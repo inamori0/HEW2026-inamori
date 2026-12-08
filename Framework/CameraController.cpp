@@ -80,6 +80,47 @@ namespace
 	}
 }
 
+CameraController::ScreenRect CameraController::GetGameplayScreenRect()
+{
+	constexpr float windowWidth = static_cast<float>(WIN_WIDTH);
+	constexpr float windowHeight = static_cast<float>(WIN_HEIGHT);
+
+	// 0 や負の値が入ると割り算が壊れるので、ありえる範囲に収める
+	const float aspect = std::clamp(gameplayAspect, 0.25f, 4.0f);
+
+	// ウィンドウより横長なら横いっぱい（上下に帯）、縦長なら縦いっぱい（左右に帯）
+	float width = windowWidth;
+	float height = windowWidth / aspect;
+
+	if (height > windowHeight)
+	{
+		height = windowHeight;
+		width = windowHeight * aspect;
+	}
+
+	return
+	{
+		(windowWidth - width) * 0.5f,
+		(windowHeight - height) * 0.5f,
+		width,
+		height
+	};
+}
+
+DirectX::XMFLOAT2 CameraController::GetGameplayViewSize()
+{
+	// 1 ピクセルあたりのワールドの長さは縦横比によらず同じにする。
+	// こうすると、比率を変えても足場やキャラの見た目の大きさは変わらず、
+	// 映る範囲だけが広がったり狭まったりする
+	const ScreenRect rect = GetGameplayScreenRect();
+
+	return
+	{
+		rect.width * gameplayViewRange,
+		rect.height * gameplayViewRange
+	};
+}
+
 void CameraController::Awake()
 {
 	MonoBehavior::Awake();
@@ -89,11 +130,9 @@ void CameraController::Awake()
 	//viewHeight = static_cast<float>(WIN_HEIGHT);
 
 	// ズーム後に画面へ映るワールドサイズを計算する。
-	viewWidth =
-		static_cast<float>(WIN_WIDTH) * gameplayViewRange;
-
-	viewHeight =
-		static_cast<float>(WIN_HEIGHT) * gameplayViewRange;
+	const DirectX::XMFLOAT2 viewSize = GetGameplayViewSize();
+	viewWidth = viewSize.x;
+	viewHeight = viewSize.y;
 
 	//開始時はカメラをプレイヤーに合わせる
 	SnapToTarget();
@@ -148,8 +187,9 @@ void CameraController::LateUpdate(float deltaTime)
 	}
 
 	// 編集モードで表示範囲を変えられるので、毎フレーム計算し直す
-	viewWidth = static_cast<float>(WIN_WIDTH) * gameplayViewRange;
-	viewHeight = static_cast<float>(WIN_HEIGHT) * gameplayViewRange;
+	const DirectX::XMFLOAT2 viewSize = GetGameplayViewSize();
+	viewWidth = viewSize.x;
+	viewHeight = viewSize.y;
 
 	const auto playerPosition = owner->GetTransform()->GetPosition();
 	const float dt = (std::max)(0.0f, deltaTime);

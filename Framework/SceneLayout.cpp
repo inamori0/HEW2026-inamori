@@ -212,6 +212,8 @@ SceneLayout::Result SceneLayout::Save(const Scene& scene, const std::string& sce
 			{
 				playerSettings["cameraViewRange"] =
 					Round3(CameraController::gameplayViewRange);
+				playerSettings["cameraAspect"] =
+					Round3(CameraController::gameplayAspect);
 				playerSettings["cameraFollowSharpness"] =
 					Round3(cameraController->followSharpness);
 				playerSettings["cameraTransitionDuration"] =
@@ -357,6 +359,7 @@ SceneLayout::Result SceneLayout::Save(const Scene& scene, const std::string& sce
 	{
 		nlohmann::ordered_json hudJson;
 		hudJson["staminaGauge"] = Float2ToJson(HudLayout::staminaGauge);
+		hudJson["staminaGaugeScale"] = Round3(HudLayout::staminaGaugeScale);
 		text += " \"hud\": " + hudJson.dump() + ",\n";
 	}
 
@@ -452,6 +455,7 @@ SceneLayout::Result SceneLayout::Load(Scene& scene, const std::string& sceneName
 	// 画面に重ねる UI の位置を読み込む。
 	// 無ければ既定の位置に戻す（前に読んだシーンの位置を引き継がないため）
 	HudLayout::staminaGauge = HudLayout::defaultStaminaGauge;
+	HudLayout::staminaGaugeScale = HudLayout::defaultStaminaGaugeScale;
 
 	if (const auto hudIt = root.find("hud");
 		hudIt != root.end() && hudIt->is_object())
@@ -459,6 +463,13 @@ SceneLayout::Result SceneLayout::Load(Scene& scene, const std::string& sceneName
 		if (const auto it = hudIt->find("staminaGauge"); it != hudIt->end())
 		{
 			JsonToFloat2(*it, HudLayout::staminaGauge);
+		}
+
+		if (const auto it = hudIt->find("staminaGaugeScale");
+			it != hudIt->end() && it->is_number())
+		{
+			HudLayout::staminaGaugeScale = std::clamp(
+				it->get<float>(), HudLayout::minScale, HudLayout::maxScale);
 		}
 	}
 
@@ -895,6 +906,12 @@ SceneLayout::Result SceneLayout::Load(Scene& scene, const std::string& sceneName
 					readFloat(
 						"cameraViewRange",
 						CameraController::gameplayViewRange);
+
+					// 縦横比を保存する前の JSON には無い。そのときはウィンドウと同じ 16:9
+					CameraController::gameplayAspect = 16.0f / 9.0f;
+					readFloat(
+						"cameraAspect",
+						CameraController::gameplayAspect);
 					readFloat(
 						"cameraFollowSharpness",
 						cameraController->followSharpness);

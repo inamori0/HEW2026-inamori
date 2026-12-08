@@ -165,11 +165,14 @@ void GameScene::OnDrawUI(TextRenderer& text)
 	// 以前は 2.0 倍で描いていたが、画面の文字にもプレイ中のズーム（0.65）が
 	// かかっていたので、実際には 2.0 / 0.65 ≒ 3.08 倍に見えていた。
 	// ズームを外したので、見た目の大きさをそろえて 3 倍にする
-	constexpr float scale = 3.0f;
+	constexpr float baseScale = 3.0f;
+
+	// 編集モードで変えた倍率をかける
+	const float scale = baseScale * HudLayout::staminaGaugeScale;
 
 	const DirectX::XMFLOAT2 segmentSize = text.Measure(segment, scale);
 	const float segmentWidth = segmentSize.x;
-	const float spacing = 3.0f;
+	const float spacing = 3.0f * HudLayout::staminaGaugeScale;
 
 	// 位置は編集モードで動かせるように HudLayout から取る。
 	// 大きさはエディタがドラッグの当たりに使うので、描くたびに知らせておく

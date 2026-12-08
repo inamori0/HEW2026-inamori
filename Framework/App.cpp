@@ -140,10 +140,23 @@ void App::Draw(float deltaTime)
 		!editor.IsEditMode() &&
 		!editor.IsPaused();
 
-	renderer.Set2DViewRange(
-		useGameplayZoom
-		? CameraController::gameplayViewRange
-		: editor.GetViewRange());
+	if (useGameplayZoom)
+	{
+		// プレイ中は、縦横比に合わせたゲーム画面の中だけに描く。
+		// 外側は BeginFrame で黒く塗ったまま残り、帯になる
+		const CameraController::ScreenRect rect = CameraController::GetGameplayScreenRect();
+		const DirectX::XMFLOAT2 viewSize = CameraController::GetGameplayViewSize();
+
+		renderer.SetViewportLogical(rect.x, rect.y, rect.width, rect.height);
+		renderer.Set2DViewSize(viewSize.x, viewSize.y);
+	}
+	else
+	{
+		// 編集モードはマウスの座標変換がウィンドウ全体を前提にしているので、
+		// 縦横比にかかわらずウィンドウ全体に描く
+		renderer.SetViewportFull();
+		renderer.Set2DViewRange(editor.GetViewRange());
+	}
 
 	renderer.SetView(camera.GetView());
 	renderer.Set2DMode();

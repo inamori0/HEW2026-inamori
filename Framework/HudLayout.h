@@ -23,6 +23,14 @@ namespace HudLayout
 	// スタミナゲージの左上の位置
 	inline DirectX::XMFLOAT2 staminaGauge = defaultStaminaGauge;
 
+	// スタミナゲージの大きさの倍率。1 で元の大きさ
+	inline constexpr float defaultStaminaGaugeScale = 1.0f;
+	inline float staminaGaugeScale = defaultStaminaGaugeScale;
+
+	// 倍率の下限と上限。0 にすると見えなくなってつかめなくなるため
+	inline constexpr float minScale = 0.2f;
+	inline constexpr float maxScale = 5.0f;
+
 	// 直前のフレームで描いたゲージの大きさ。
 	// 大きさは文字の幅から決まるので、描いた側が毎フレーム入れておき、
 	// エディタはこれを使ってドラッグの当たりと枠を決める

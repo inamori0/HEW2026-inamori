@@ -149,6 +149,33 @@ namespace
 
 	constexpr float colliderHandleGrab = 8.f;   // 画面上のつかみ範囲
 
+	// オブジェクトの見た目の矩形（ワールド）。
+	// スプライトは -0.5〜0.5 の四角形をスケールしたものなので、位置 ± スケール/2。
+	// 回転しているものは辺が斜めになり、取っ手で辺を動かす意味が崩れるので扱わない
+	bool GetObjectWorldBox(
+		GameObject& obj,
+		DirectX::XMFLOAT2& outMin,
+		DirectX::XMFLOAT2& outMax)
+	{
+		const TransformComponent* transform = obj.GetTransform();
+
+		if (transform == nullptr || std::abs(transform->GetRotation().z) > 0.001f)
+		{
+			return false;
+		}
+
+		const DirectX::XMFLOAT3 pos = transform->GetPosition();
+		const DirectX::XMFLOAT3 scale = transform->GetScale();
+
+		const float halfX = std::abs(scale.x) * 0.5f;
+		const float halfY = std::abs(scale.y) * 0.5f;
+
+		outMin = { pos.x - halfX, pos.y - halfY };
+		outMax = { pos.x + halfX, pos.y + halfY };
+
+		return true;
+	}
+
 	// スプライトは -0.5〜0.5 の四角形を Transform でスケール・回転したもの
 	void GetObjCorners(GameObject& obj, DirectX::XMFLOAT2 outCorners[4])
 	{
@@ -371,6 +398,7 @@ void EditorUI::Draw(SceneManager& sceneManager, Camera2D& camera)
 	if (selectedObject)
 	{
 		DrawSelectionOutline(camera);
+		DrawObjectHandles(camera);
 		DrawColliderHandles(camera);
 	}
 }
@@ -1454,6 +1482,26 @@ void EditorUI::HandleViewportMouse(Scene& scene, Camera2D& camera)
 		return;
 	}
 
+	// オブジェクトの大きさの取っ手も同じ扱い。離したときに 1 回だけ履歴に積む
+	if (isObjectResizing)
+	{
+		if (selectedObject == nullptr ||
+			!ImGui::IsMouseDown(ImGuiMouseButton_Left))
+		{
+			if (selectedObject != nullptr)
+			{
+				RecordModify(*selectedObject, objectResizeStart);
+			}
+
+			isObjectResizing = false;
+			objectHandle = -1;
+			return;
+		}
+
+		ResizeObject(*selectedObject, camera, mouse);
+		return;
+	}
+
 	if (!io.WantCaptureMouse &&
 		selectedObject != nullptr &&
 		ImGui::IsMouseClicked(ImGuiMouseButton_Left))
@@ -1464,6 +1512,18 @@ void EditorUI::HandleViewportMouse(Scene& scene, Camera2D& camera)
 		{
 			isColliderResizing = true;
 			colliderHandle = handle;
+			isDragging = false;
+			return;
+		}
+
+		// 当たり判定の取っ手と重なったときは、今までどおり当たり判定を優先する
+		const int objHandle = PickObjectHandle(*selectedObject, camera, mouse);
+
+		if (objHandle >= 0)
+		{
+			isObjectResizing = true;
+			objectHandle = objHandle;
+			objectResizeStart = TakeSnapshot(*selectedObject);
 			isDragging = false;
 			return;
 		}
@@ -1874,6 +1934,171 @@ int EditorUI::PickColliderHandle(
 	}
 
 	return -1;
+}
+
+// 選択中のオブジェクトの見た目の四隅と辺の中点に、大きさを変える取っ手を描く。
+// 当たり判定の取っ手（水色）と見分けられるよう、こちらは橙色にする
+void EditorUI::DrawObjectHandles(Camera2D& camera)
+{
+	if (!IsEditMode() || selectedObject == nullptr)
+	{
+		return;
+	}
+
+	DirectX::XMFLOAT2 boxMin;
+	DirectX::XMFLOAT2 boxMax;
+
+	if (!GetObjectWorldBox(*selectedObject, boxMin, boxMax))
+	{
+		return;
+	}
+
+	const DirectX::XMFLOAT2 cam = camera.GetPosition();
+	const bool isScreenSpace = IsObjectScreenSpace(*selectedObject);
+
+	ImDrawList* drawList = ImGui::GetForegroundDrawList();
+
+	for (int i = 0; i < 8; ++i)
+	{
+		const ImVec2 screen = WorldToScreen(
+			ColliderHandlePos(boxMin, boxMax, i), cam, isScreenSpace);
+
+		const bool isHeld = isObjectResizing && objectHandle == i;
+
+		const ImU32 fill = isHeld
+			? IM_COL32(255, 255, 255, 255)
+			: IM_COL32(255, 170, 60, 230);
+
+		constexpr float size = 4.f;
+
+		drawList->AddRectFilled(
+			{ screen.x - size, screen.y - size },
+			{ screen.x + size, screen.y + size },
+			fill);
+
+		drawList->AddRect(
+			{ screen.x - size, screen.y - size },
+			{ screen.x + size, screen.y + size },
+			IM_COL32(0, 0, 0, 220));
+	}
+}
+
+// マウスの下にある、オブジェクトの大きさの取っ手を探す。無ければ -1
+int EditorUI::PickObjectHandle(
+	GameObject& obj,
+	Camera2D& camera,
+	const DirectX::XMFLOAT2 mouse)
+{
+	DirectX::XMFLOAT2 boxMin;
+	DirectX::XMFLOAT2 boxMax;
+
+	if (!GetObjectWorldBox(obj, boxMin, boxMax))
+	{
+		return -1;
+	}
+
+	const DirectX::XMFLOAT2 cam = camera.GetPosition();
+	const bool isScreenSpace = IsObjectScreenSpace(obj);
+
+	for (int i = 0; i < 8; ++i)
+	{
+		const ImVec2 screen = WorldToScreen(
+			ColliderHandlePos(boxMin, boxMax, i), cam, isScreenSpace);
+
+		if (std::abs(screen.x - mouse.x) <= colliderHandleGrab &&
+			std::abs(screen.y - mouse.y) <= colliderHandleGrab)
+		{
+			return i;
+		}
+	}
+
+	return -1;
+}
+
+// つかんだ辺をマウスの位置まで動かし、反対側の辺は動かさずに大きさを変える。
+// 辺はマス目に合わせる（Alt を押している間は合わせない）
+void EditorUI::ResizeObject(
+	GameObject& obj,
+	Camera2D& camera,
+	const DirectX::XMFLOAT2 mouse)
+{
+	DirectX::XMFLOAT2 boxMin;
+	DirectX::XMFLOAT2 boxMax;
+
+	if (!GetObjectWorldBox(obj, boxMin, boxMax))
+	{
+		return;
+	}
+
+	const bool isScreenSpace = IsObjectScreenSpace(obj);
+	const DirectX::XMFLOAT2 world =
+		ScreenToWorld(mouse, camera.GetPosition(), isScreenSpace);
+
+	int dirX = 0;
+	int dirY = 0;
+	ColliderHandleDirs(objectHandle, dirX, dirY);
+
+	const ImGuiIO& io = ImGui::GetIO();
+	const bool useSnap = isGridEnabled && !io.KeyAlt && !isScreenSpace && gridSize > 0.f;
+
+	const auto snap = [&](const float value)
+		{
+			return useSnap ? std::round(value / gridSize) * gridSize : value;
+		};
+
+	// マス目に合わせているときは 1 マスより小さくしない。
+	// 合わせていないときも、0 にするとつかめなくなるので少しは残す
+	const float least = useSnap ? gridSize : 4.f;
+
+	if (dirX < 0)
+	{
+		boxMin.x = (std::min)(snap(world.x), boxMax.x - least);
+	}
+	else if (dirX > 0)
+	{
+		boxMax.x = (std::max)(snap(world.x), boxMin.x + least);
+	}
+
+	if (dirY < 0)
+	{
+		boxMin.y = (std::min)(snap(world.y), boxMax.y - least);
+	}
+	else if (dirY > 0)
+	{
+		boxMax.y = (std::max)(snap(world.y), boxMin.y + least);
+	}
+
+	TransformComponent* transform = obj.GetTransform();
+	const DirectX::XMFLOAT3 pos = transform->GetPosition();
+	const DirectX::XMFLOAT3 scale = transform->GetScale();
+
+	// 左右・上下の反転はスケールの符号で表しているので、符号は残す
+	const float signX = scale.x < 0.f ? -1.f : 1.f;
+	const float signY = scale.y < 0.f ? -1.f : 1.f;
+
+	transform->SetScale({
+		(boxMax.x - boxMin.x) * signX,
+		(boxMax.y - boxMin.y) * signY,
+		scale.z
+		});
+
+	transform->SetPosition({
+		(boxMin.x + boxMax.x) * 0.5f,
+		(boxMin.y + boxMax.y) * 0.5f,
+		pos.z
+		});
+
+	// 当たり判定はスケールに対する比率なので、見た目と一緒に大きさが変わる。
+	// 慣性モーメントはその大きさから決まるので、作り直す
+	auto* col = obj.GetComponent<BoxCollider2D>();
+	auto* rb = obj.GetComponent<Rigidbody2DComponent>();
+
+	if (col != nullptr && rb != nullptr)
+	{
+		rb->SetInertia(col->ComputeInertia(rb->GetMass()));
+	}
+
+	WakeObjRb(obj, true);
 }
 
 // つかんだ辺をマウスの位置まで動かし、比率へ戻して書き込む
@@ -2895,6 +3120,12 @@ void EditorUI::DrawRectPreview(const Camera2D& camera)
 }
 
 // エリア（ステージの区画）とカメラの設定ウィンドウ
+namespace
+{
+	// ゲージの右下の取っ手のつかみ範囲（画面のピクセル）
+	constexpr float hudHandleGrab = 10.f;
+}
+
 bool EditorUI::HandleHudDrag()
 {
 	// ゲージを描いていないシーン（タイトルなど）では大きさが 0 のまま。
@@ -2902,6 +3133,7 @@ bool EditorUI::HandleHudDrag()
 	if (!IsEditMode() || HudLayout::staminaGaugeSize.x <= 0.f)
 	{
 		isHudDragging = false;
+		isHudResizing = false;
 		return false;
 	}
 
@@ -2911,6 +3143,30 @@ bool EditorUI::HandleHudDrag()
 	const DirectX::XMFLOAT2 ratio = LogicPerClientPixel();
 	const DirectX::XMFLOAT2 mouse = { io.MousePos.x * ratio.x, io.MousePos.y * ratio.y };
 
+	const DirectX::XMFLOAT2 pos = HudLayout::staminaGauge;
+	const DirectX::XMFLOAT2 size = HudLayout::staminaGaugeSize;
+
+	if (isHudResizing)
+	{
+		if (!ImGui::IsMouseDown(ImGuiMouseButton_Left))
+		{
+			isHudResizing = false;
+			return true;
+		}
+
+		// 左上は動かさず、右下をつかんだ位置までの幅の比で倍率を決める。
+		// 縦横を別々に伸ばすと ■ がつぶれるので、倍率は 1 つだけにする
+		const float width = (std::max)(mouse.x - pos.x, 1.f);
+		const float scale = hudResizeStartScale * width / hudResizeStartWidth;
+
+		// 0.05 刻みにそろえて、保存した値が読みやすいようにする
+		HudLayout::staminaGaugeScale = std::clamp(
+			std::round(scale * 20.f) / 20.f,
+			HudLayout::minScale,
+			HudLayout::maxScale);
+		return true;
+	}
+
 	if (isHudDragging)
 	{
 		if (!ImGui::IsMouseDown(ImGuiMouseButton_Left))
@@ -2919,14 +3175,12 @@ bool EditorUI::HandleHudDrag()
 			return true;
 		}
 
-		const DirectX::XMFLOAT2 size = HudLayout::staminaGaugeSize;
-
 		// 画面の外へ出すと、つかみ直せなくなる。
 		// 1px 単位にそろえるのは、文字が半端な位置でにじまないようにするため
 		HudLayout::staminaGauge =
 		{
-			std::round(std::clamp(mouse.x - hudDragGrab.x, 0.f, WIN_WIDTH - size.x)),
-			std::round(std::clamp(mouse.y - hudDragGrab.y, 0.f, WIN_HEIGHT - size.y))
+			std::round(std::clamp(mouse.x - hudDragGrab.x, 0.f, (std::max)(WIN_WIDTH - size.x, 0.f))),
+			std::round(std::clamp(mouse.y - hudDragGrab.y, 0.f, (std::max)(WIN_HEIGHT - size.y, 0.f)))
 		};
 		return true;
 	}
@@ -2936,8 +3190,21 @@ bool EditorUI::HandleHudDrag()
 		return false;
 	}
 
-	const DirectX::XMFLOAT2 pos = HudLayout::staminaGauge;
-	const DirectX::XMFLOAT2 size = HudLayout::staminaGaugeSize;
+	// 右下の取っ手を先に見る。枠の中でもあるので、後に見ると移動になってしまう
+	const float grabX = hudHandleGrab * ratio.x;
+	const float grabY = hudHandleGrab * ratio.y;
+
+	const bool isOnHandle =
+		std::abs(mouse.x - (pos.x + size.x)) <= grabX &&
+		std::abs(mouse.y - (pos.y + size.y)) <= grabY;
+
+	if (isOnHandle)
+	{
+		isHudResizing = true;
+		hudResizeStartScale = HudLayout::staminaGaugeScale;
+		hudResizeStartWidth = (std::max)(size.x, 1.f);
+		return true;
+	}
 
 	const bool isInside =
 		mouse.x >= pos.x && mouse.x <= pos.x + size.x &&
@@ -2955,38 +3222,86 @@ bool EditorUI::HandleHudDrag()
 
 void EditorUI::DrawHudOverlay()
 {
-	if (!IsEditMode() || HudLayout::staminaGaugeSize.x <= 0.f)
+	if (!IsEditMode())
+	{
+		return;
+	}
+
+	const DirectX::XMFLOAT2 ratio = LogicPerClientPixel();
+	ImDrawList* drawList = ImGui::GetForegroundDrawList();
+
+	// 縦横比を 16:9 以外にしているときは、プレイ中にゲーム画面になる範囲を示す。
+	// UI はウィンドウ全体が基準なので、この枠の外に置くとプレイ中は黒い帯の上に出る
+	{
+		const CameraController::ScreenRect rect = CameraController::GetGameplayScreenRect();
+		const bool isLetterboxed =
+			rect.width < static_cast<float>(WIN_WIDTH) - 0.5f ||
+			rect.height < static_cast<float>(WIN_HEIGHT) - 0.5f;
+
+		if (isLetterboxed)
+		{
+			const ImVec2 topLeft = { rect.x / ratio.x, rect.y / ratio.y };
+			const ImVec2 bottomRight = { (rect.x + rect.width) / ratio.x, (rect.y + rect.height) / ratio.y };
+
+			drawList->AddRect(topLeft, bottomRight, IM_COL32(255, 255, 255, 160), 0.f, 0, 1.f);
+			drawList->AddText(
+				{ topLeft.x + 4.f, bottomRight.y - ImGui::GetFontSize() - 4.f },
+				IM_COL32(255, 255, 255, 200),
+				"プレイ中の画面");
+		}
+	}
+
+	if (HudLayout::staminaGaugeSize.x <= 0.f)
 	{
 		return;
 	}
 
 	// どこをつかめば動くのか分かるように、ゲージを枠で囲む
-	const DirectX::XMFLOAT2 ratio = LogicPerClientPixel();
 	const DirectX::XMFLOAT2 pos = HudLayout::staminaGauge;
 	const DirectX::XMFLOAT2 size = HudLayout::staminaGaugeSize;
 
 	const ImVec2 topLeft = { pos.x / ratio.x, pos.y / ratio.y };
 	const ImVec2 bottomRight = { (pos.x + size.x) / ratio.x, (pos.y + size.y) / ratio.y };
 
-	ImDrawList* drawList = ImGui::GetForegroundDrawList();
-	const ImU32 color = isHudDragging
+	const ImU32 color = (isHudDragging || isHudResizing)
 		? IM_COL32(255, 255, 255, 255)
 		: IM_COL32(80, 200, 255, 220);
 
 	drawList->AddRect(topLeft, bottomRight, color, 0.f, 0, 2.f);
 	drawList->AddText({ topLeft.x, topLeft.y - ImGui::GetFontSize() - 2.f }, color, "スタミナゲージ");
 
-	// 数値でも合わせられるようにする。ドラッグだけだと 1px の調整がしづらい
+	// 右下の取っ手。ここをつかむと大きさが変わる
+	constexpr float handleSize = 5.f;
+
+	drawList->AddRectFilled(
+		{ bottomRight.x - handleSize, bottomRight.y - handleSize },
+		{ bottomRight.x + handleSize, bottomRight.y + handleSize },
+		isHudResizing ? IM_COL32(255, 255, 255, 255) : IM_COL32(255, 170, 60, 230));
+
+	drawList->AddRect(
+		{ bottomRight.x - handleSize, bottomRight.y - handleSize },
+		{ bottomRight.x + handleSize, bottomRight.y + handleSize },
+		IM_COL32(0, 0, 0, 220));
+
+	// 数値でも合わせられるようにする。ドラッグだけだと細かい調整がしづらい
 	ImGui::SetNextWindowSize({ 300.f, 0.f }, ImGuiCond_FirstUseEver);
 
 	if (ImGui::Begin("画面の UI"))
 	{
-		ImGui::TextDisabled("画面上の枠をドラッグで移動");
-		ImGui::DragFloat2("スタミナゲージ", &HudLayout::staminaGauge.x, 1.f, 0.f, static_cast<float>(WIN_WIDTH), "%.0f");
+		ImGui::TextDisabled("枠の中をドラッグで移動、右下の取っ手で大きさ");
+		ImGui::DragFloat2("位置", &HudLayout::staminaGauge.x, 1.f, 0.f, static_cast<float>(WIN_WIDTH), "%.0f");
+		ImGui::DragFloat(
+			"大きさ",
+			&HudLayout::staminaGaugeScale,
+			0.01f,
+			HudLayout::minScale,
+			HudLayout::maxScale,
+			"%.2f 倍");
 
-		if (ImGui::Button("元の位置に戻す"))
+		if (ImGui::Button("元の位置と大きさに戻す"))
 		{
 			HudLayout::staminaGauge = HudLayout::defaultStaminaGauge;
+			HudLayout::staminaGaugeScale = HudLayout::defaultStaminaGaugeScale;
 		}
 	}
 
@@ -3185,10 +3500,48 @@ void EditorUI::DrawAreaWindow(Scene& scene)
 		&CameraController::gameplayViewRange,
 		0.01f, 0.1f, 3.f);
 
-	ImGui::TextDisabled(
-		"画面に映る広さ：%.0f × %.0f",
-		static_cast<float>(WIN_WIDTH) * CameraController::gameplayViewRange,
-		static_cast<float>(WIN_HEIGHT) * CameraController::gameplayViewRange);
+	// 縦横比。よく使う比率はボタンで、それ以外は数値で入れる
+	{
+		struct AspectPreset
+		{
+			const char* label;
+			float value;
+		};
+
+		static constexpr AspectPreset presets[] =
+		{
+			{ "16:9", 16.0f / 9.0f },
+			{ "4:3", 4.0f / 3.0f },
+			{ "21:9", 21.0f / 9.0f },
+			{ "1:1", 1.0f },
+		};
+
+		ImGui::Text("縦横比");
+
+		for (const AspectPreset& preset : presets)
+		{
+			ImGui::SameLine();
+
+			if (ImGui::SmallButton(preset.label))
+			{
+				CameraController::gameplayAspect = preset.value;
+			}
+		}
+
+		ImGui::DragFloat(
+			"縦横比（横 ÷ 縦）",
+			&CameraController::gameplayAspect,
+			0.01f, 0.25f, 4.f, "%.3f");
+	}
+
+	{
+		const DirectX::XMFLOAT2 viewSize = CameraController::GetGameplayViewSize();
+
+		ImGui::TextDisabled(
+			"画面に映る広さ：%.0f × %.0f",
+			viewSize.x,
+			viewSize.y);
+	}
 
 	if (cameraController != nullptr)
 	{
@@ -3318,11 +3671,10 @@ void EditorUI::DrawCameraView(Scene& scene, const Camera2D& camera)
 
 	const DirectX::XMFLOAT3 playerPos = player->GetTransform()->GetPosition();
 
-	const float viewWidth =
-		static_cast<float>(WIN_WIDTH) * CameraController::gameplayViewRange;
-
-	const float viewHeight =
-		static_cast<float>(WIN_HEIGHT) * CameraController::gameplayViewRange;
+	// 縦横比も入れた、プレイ中に実際に映る広さ
+	const DirectX::XMFLOAT2 viewSize = CameraController::GetGameplayViewSize();
+	const float viewWidth = viewSize.x;
+	const float viewHeight = viewSize.y;
 
 	float centerX = playerPos.x;
 	float centerY = playerPos.y;
