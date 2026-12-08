@@ -51,6 +51,10 @@ void GameScene::OnEnter()
 	{
 		back->SetName("StageBackground");
 
+		// 編集モードでコピーできるように、プレハブ名を持たせる。
+		// 配置オブジェクトにはしない（JSON の objects とは別枠で保存する）
+		back->SetPrefabName("background");
+
 		auto& animator =
 			back->AddComponent<AnimatorComponent>(back->GetRenderer());
 

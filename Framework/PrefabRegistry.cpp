@@ -549,6 +549,26 @@ void RegisterPrefabs()
 		});
 
 	//共通ワープのトリガー。移動先はシーンごとにインスペクターで設定
+	// ステージ全体の背景。
+	//
+	// 当たり判定も Rigidbody も持たない、ただの絵。
+	// プレハブにしてあるのは、編集モードでコピーして
+	// 横に並べられるようにするため
+	PrefabRegistry::Instance().Register("background", [](GameObject& object)
+		{
+			object.SetTag(ObjectTag::DEFAULT);
+
+			auto& anim =
+				object.AddComponent<AnimatorComponent>(object.GetRenderer());
+
+			anim.SetRenderLayer(RenderLayer::BackGround);
+			anim.SetSortOrder(0);
+			anim.SetStatic(L"../../assets/haikei.png");
+
+			// 5 画面分の幅、2 画面分の高さ
+			object.GetTransform()->SetScale({ 9600.0f, 2160.0f, 1.0f });
+		});
+
 	PrefabRegistry::Instance().Register("warp", [](GameObject& object)
 		{
 			object.SetName("Warp");

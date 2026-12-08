@@ -339,6 +339,7 @@ void EditorUI::Draw(SceneManager& sceneManager, Camera2D& camera)
 	if (!isTransitioning)
 	{
 		HandleHistoryShortcuts(*scene);
+		HandleClipboard(*scene, camera);
 		HandleCamPan(camera);
 		HandleCamZoom();
 		HandleAreaTool(camera);
@@ -1316,6 +1317,7 @@ void EditorUI::HandleViewportMouse(Scene& scene, Camera2D& camera)
 	{
 		isDragging = false;
 		isRectDragging = false;
+		isAreaMoving = false;
 		return;
 	}
 
@@ -1324,6 +1326,7 @@ void EditorUI::HandleViewportMouse(Scene& scene, Camera2D& camera)
 	{
 		isDragging = false;
 		isRectDragging = false;
+		isAreaMoving = false;
 		return;
 	}
 
@@ -1351,6 +1354,35 @@ void EditorUI::HandleViewportMouse(Scene& scene, Camera2D& camera)
 			return;
 		}
 
+		if (isAreaMoving)
+		{
+			if (!ImGui::IsMouseDown(ImGuiMouseButton_Left))
+			{
+				isAreaMoving = false;
+			}
+			else
+			{
+				MoveArea(camera, areaMouse);
+			}
+
+			isDragging = false;
+			isRectDragging = false;
+			return;
+		}
+
+		// 選んでいないエリアでも、枠の線の上なら拾う
+		const int edgeArea =
+			(!areaIo.WantCaptureMouse &&
+				PickAreaHandle(camera, areaMouse) < 0)
+			? PickAreaEdge(camera, areaMouse)
+			: -1;
+
+		// 線の上では、つかんで動かせることが分かるようにする
+		if (edgeArea >= 0)
+		{
+			ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeAll);
+		}
+
 		if (!areaIo.WantCaptureMouse &&
 			ImGui::IsMouseClicked(ImGuiMouseButton_Left))
 		{
@@ -1360,6 +1392,28 @@ void EditorUI::HandleViewportMouse(Scene& scene, Camera2D& camera)
 			{
 				isAreaResizing = true;
 				areaHandle = handle;
+				isDragging = false;
+				isRectDragging = false;
+				return;
+			}
+
+			// 取っ手でなくても、枠の線をつかめば区画ごと動かせる。
+			// 選んでいないエリアなら、まずそれを選ぶ
+			if (edgeArea >= 0)
+			{
+				selectedArea = edgeArea;
+
+				const DirectX::XMFLOAT2 world =
+					ScreenToWorld(areaMouse, camera.GetPosition(), false);
+
+				const StageAreas::Area& area =
+					StageAreas::areas[edgeArea];
+
+				isAreaMoving = true;
+				areaMoveGrab = { world.x - area.minX, world.y - area.minY };
+
+				// エリアを選んだときは、オブジェクトの選択は外す
+				selectedObject = nullptr;
 				isDragging = false;
 				isRectDragging = false;
 				return;
@@ -1527,6 +1581,128 @@ void EditorUI::DrawAreaHandles(const Camera2D& camera)
 			{ screen.x + size, screen.y + size },
 			IM_COL32(0, 0, 0, 220));
 	}
+}
+
+// 枠の線の上にマウスがあるか。
+//
+// 取っ手は角と辺の中央だけなので、それ以外の線の上でも
+// つかめるようにして、区画ごと動かせるようにする
+bool EditorUI::IsOnAreaEdge(
+	const Camera2D& camera,
+	const DirectX::XMFLOAT2 mouse,
+	const int areaIndex) const
+{
+	if (!IsEditMode() || !showAreas || isAreaToolActive)
+	{
+		return false;
+	}
+
+	if (areaIndex < 0 || areaIndex >= StageAreas::Count())
+	{
+		return false;
+	}
+
+	const StageAreas::Area& area = StageAreas::areas[areaIndex];
+
+	const DirectX::XMFLOAT2 cam = camera.GetPosition();
+
+	// 画面では +Y が下なので、左上 =(minX, maxY)、右下 =(maxX, minY)
+	const ImVec2 topLeft = WorldToScreen({ area.minX, area.maxY }, cam, false);
+	const ImVec2 bottomRight =
+		WorldToScreen({ area.maxX, area.minY }, cam, false);
+
+	const float left = (std::min)(topLeft.x, bottomRight.x);
+	const float right = (std::max)(topLeft.x, bottomRight.x);
+	const float top = (std::min)(topLeft.y, bottomRight.y);
+	const float bottom = (std::max)(topLeft.y, bottomRight.y);
+
+	constexpr float grab = 6.f;
+
+	// 枠の外側へ大きく外れていたら見ない
+	if (mouse.x < left - grab || mouse.x > right + grab ||
+		mouse.y < top - grab || mouse.y > bottom + grab)
+	{
+		return false;
+	}
+
+	const bool isNearSide =
+		std::abs(mouse.x - left) <= grab ||
+		std::abs(mouse.x - right) <= grab;
+
+	const bool isNearTopBottom =
+		std::abs(mouse.y - top) <= grab ||
+		std::abs(mouse.y - bottom) <= grab;
+
+	return isNearSide || isNearTopBottom;
+}
+
+// 枠の線をクリックされたエリアを探す。無ければ -1。
+//
+// 今選んでいるエリアを先に見る。枠どうしが重なっている所で、
+// つかんでいたエリアが勝手に切り替わらないようにするため
+int EditorUI::PickAreaEdge(
+	const Camera2D& camera,
+	const DirectX::XMFLOAT2 mouse) const
+{
+	if (IsOnAreaEdge(camera, mouse, selectedArea))
+	{
+		return selectedArea;
+	}
+
+	for (int i = 0; i < StageAreas::Count(); ++i)
+	{
+		if (i == selectedArea)
+		{
+			continue;
+		}
+
+		if (IsOnAreaEdge(camera, mouse, i))
+		{
+			return i;
+		}
+	}
+
+	return -1;
+}
+
+// 大きさを変えずに、区画ごと動かす
+void EditorUI::MoveArea(
+	const Camera2D& camera,
+	const DirectX::XMFLOAT2 mouse)
+{
+	if (selectedArea < 0 || selectedArea >= StageAreas::Count())
+	{
+		return;
+	}
+
+	StageAreas::Area& area = StageAreas::areas[selectedArea];
+
+	const DirectX::XMFLOAT2 cam = camera.GetPosition();
+	const DirectX::XMFLOAT2 world = ScreenToWorld(mouse, cam, false);
+
+	const ImGuiIO& io = ImGui::GetIO();
+
+	const auto snap = [&](const float value)
+		{
+			if (!isGridEnabled || io.KeyAlt || gridSize <= 0.f)
+			{
+				return value;
+			}
+
+			return std::round(value / gridSize) * gridSize;
+		};
+
+	// 大きさは変えたくないので、先に覚えてから動かす
+	const float width = area.Width();
+	const float height = area.Height();
+
+	const float newMinX = snap(world.x - areaMoveGrab.x);
+	const float newMinY = snap(world.y - areaMoveGrab.y);
+
+	area.minX = newMinX;
+	area.maxX = newMinX + width;
+	area.minY = newMinY;
+	area.maxY = newMinY + height;
 }
 
 // マウスの下にあるエリアの取っ手を探す。無ければ -1
@@ -1919,6 +2095,26 @@ void EditorUI::DrawPrefabPalette(Scene& scene, const Camera2D& camera)
 			hasPaintedCell = false;
 		}
 
+		// 範囲消しゴム：ドラッグした四角の中にあるものをまとめて消す
+		if (ImGui::Selectable(
+			"範囲消しゴム", isRectEraser, 0, ImVec2(0.f, iconSize)))
+		{
+			const bool wasActive = isRectEraser;
+
+			CancelBrush();
+			CancelRectTool();
+
+			isRectEraser = !wasActive;
+		}
+
+		if (isRectEraser)
+		{
+			ImGui::TextColored(
+				{ 1.f, 0.5f, 0.5f, 1.f },
+				"ドラッグした範囲のものをまとめて消します（Escでやめる）");
+			ImGui::TextDisabled("Ctrl+Z で一度に戻せます");
+		}
+
 		ImGui::Separator();
 
 		for (int i = 0; i < IM_ARRAYSIZE(entries); ++i)
@@ -1952,6 +2148,7 @@ void EditorUI::DrawPrefabPalette(Scene& scene, const Camera2D& camera)
 				if (entry.isRect)
 				{
 					CancelBrush();
+					isRectEraser = false;
 					rectPrefab = isSelected ? std::string{} : entry.prefabName;
 					isRectDragging = false;
 				}
@@ -2250,7 +2447,7 @@ void EditorUI::HandleRectTool(Scene& scene, const Camera2D& camera)
 		}
 		else
 		{
-			rectPrefab.clear();
+			CancelRectTool();
 		}
 
 		return;
@@ -2285,6 +2482,13 @@ void EditorUI::HandleRectTool(Scene& scene, const Camera2D& camera)
 
 	if (columns <= 0 || rows <= 0 || columns * rows > maxCells)
 	{
+		return;
+	}
+
+	// 範囲消しゴム：四角の中に入っているものをまとめて消す
+	if (isRectEraser)
+	{
+		EraseInRect(scene, rect.min, rect.max);
 		return;
 	}
 
@@ -2374,9 +2578,78 @@ void EditorUI::HandleRectTool(Scene& scene, const Camera2D& camera)
 	}
 }
 
+// 四角の中に中心が入っているものをまとめて消す。
+//
+// 1 マスずつ探すと、1 マスより大きいもの（落ちる床など）を
+// 何度も見つけてしまうので、オブジェクトの側から見る
+void EditorUI::EraseInRect(
+	Scene& scene,
+	const DirectX::XMFLOAT2 rectMin,
+	const DirectX::XMFLOAT2 rectMax)
+{
+	std::vector<GameObject*> targets;
+
+	for (const auto& object : scene.GetObjects())
+	{
+		if (object == nullptr ||
+			object->GetTag() == ObjectTag::PLAYER ||
+			scene.IsPendingDestroy(object.get()))
+		{
+			continue;
+		}
+
+		// 背景のように当たり判定のないものは消さない
+		if (object->GetComponent<BoxCollider2D>() == nullptr)
+		{
+			continue;
+		}
+
+		// プレハブ名がないもの（コードで直接作ったもの）は
+		// 戻せないので消さない
+		if (object->GetPrefabName().empty())
+		{
+			continue;
+		}
+
+		const DirectX::XMFLOAT3 position =
+			object->GetTransform()->GetPosition();
+
+		if (position.x < rectMin.x || position.x > rectMax.x ||
+			position.y < rectMin.y || position.y > rectMax.y)
+		{
+			continue;
+		}
+
+		targets.push_back(object.get());
+	}
+
+	if (targets.empty())
+	{
+		return;
+	}
+
+	// ここからまとめて 1 回の操作として記録する
+	BeginHistoryGroup();
+
+	for (GameObject* target : targets)
+	{
+		RecordDestroy(*target);
+		scene.Destroy(target);   // FlushPending で実際に消える
+
+		if (selectedObject == target)
+		{
+			selectedObject = nullptr;
+			isDragging = false;
+		}
+	}
+
+	EndHistoryGroup();
+}
+
 void EditorUI::CancelRectTool()
 {
 	rectPrefab.clear();
+	isRectEraser = false;
 	isRectDragging = false;
 }
 
@@ -2603,14 +2876,27 @@ void EditorUI::DrawRectPreview(const Camera2D& camera)
 	const ImVec2 screenMin = WorldToScreen({ rect.min.x, rect.max.y }, cam, false);
 	const ImVec2 screenMax = WorldToScreen({ rect.max.x, rect.min.y }, cam, false);
 
+	// 消すときは赤、置くときは水色
+	const ImU32 fillColor = isRectEraser
+		? IM_COL32(255, 90, 90, isRectDragging ? 60 : 30)
+		: IM_COL32(80, 200, 255, isRectDragging ? 60 : 30);
+
+	const ImU32 lineColor = isRectEraser
+		? IM_COL32(255, 90, 90, 230)
+		: IM_COL32(80, 200, 255, 230);
+
 	ImDrawList* drawList = ImGui::GetForegroundDrawList();
-	drawList->AddRectFilled(screenMin, screenMax, IM_COL32(80, 200, 255, isRectDragging ? 60 : 30));
-	drawList->AddRect(screenMin, screenMax, IM_COL32(80, 200, 255, 230), 0.f, 0, 2.f);
+	drawList->AddRectFilled(screenMin, screenMax, fillColor);
+	drawList->AddRect(screenMin, screenMax, lineColor, 0.f, 0, 2.f);
 
 	const int cellsX = static_cast<int>(std::lround((rect.max.x - rect.min.x) / gridSize));
 	const int cellsY = static_cast<int>(std::lround((rect.max.y - rect.min.y) / gridSize));
-	const std::string label = rectPrefab + "  " + std::to_string(cellsX) + " x " + std::to_string(cellsY);
-	drawList->AddText({ screenMin.x, screenMin.y - ImGui::GetTextLineHeight() - 2.f }, IM_COL32(80, 200, 255, 255),
+
+	const std::string label =
+		(isRectEraser ? std::string("範囲消しゴム") : rectPrefab) +
+		"  " + std::to_string(cellsX) + " x " + std::to_string(cellsY);
+
+	drawList->AddText({ screenMin.x, screenMin.y - ImGui::GetTextLineHeight() - 2.f }, lineColor,
 		label.c_str());
 }
 
@@ -2636,6 +2922,12 @@ void EditorUI::DrawAreaWindow(Scene& scene)
 		"ステージを画面一枚分くらいに区切ったものがエリアです。"
 		"プレイヤーが入っている区画が担当エリアになり、"
 		"境を越えるとカメラが次のエリアへ移ります。");
+
+	ImGui::TextDisabled(
+		"枠の線をクリックで選択／そのままドラッグで移動");
+	ImGui::TextDisabled("Ctrl+C でコピー、Ctrl+V でマウスの位置に貼り付け");
+	ImGui::TextDisabled(
+		"オブジェクトを選んでいるときは、そちらがコピーされます");
 
 	if (ImGui::Checkbox("ドラッグで区画を作る", &isAreaToolActive) &&
 		isAreaToolActive)
@@ -2664,6 +2956,7 @@ void EditorUI::DrawAreaWindow(Scene& scene)
 	}
 
 	int removeIndex = -1;
+	int copyIndex = -1;
 
 	for (int i = 0; i < StageAreas::Count(); ++i)
 	{
@@ -2674,8 +2967,11 @@ void EditorUI::DrawAreaWindow(Scene& scene)
 		char label[128];
 		std::snprintf(
 			label, sizeof(label),
-			"%d：%s（%.0f × %.0f）",
-			i + 1, area.name.c_str(), area.Width(), area.Height());
+			"%d：%s（%d × %d マス）",
+			i + 1,
+			area.name.c_str(),
+			CellCount(area.Width()),
+			CellCount(area.Height()));
 
 		const bool isOpen = ImGui::TreeNodeEx(
 			label,
@@ -2738,6 +3034,13 @@ void EditorUI::DrawAreaWindow(Scene& scene)
 
 			ImGui::SameLine();
 
+			if (ImGui::Button("複製"))
+			{
+				copyIndex = i;
+			}
+
+			ImGui::SameLine();
+
 			if (ImGui::Button("削除"))
 			{
 				removeIndex = i;
@@ -2747,6 +3050,22 @@ void EditorUI::DrawAreaWindow(Scene& scene)
 		}
 
 		ImGui::PopID();
+	}
+
+	// 複製：同じ大きさのものを、すぐ右どなりに作る。
+	// 区画を横に並べていくことが多いので、重ねずに置く
+	if (copyIndex >= 0)
+	{
+		StageAreas::Area copy = StageAreas::areas[copyIndex];
+
+		const float shift = copy.Width() > 0.f ? copy.Width() : gridSize;
+
+		copy.minX += shift;
+		copy.maxX += shift;
+		copy.name += " のコピー";
+
+		StageAreas::areas.push_back(copy);
+		selectedArea = StageAreas::Count() - 1;
 	}
 
 	if (removeIndex >= 0)
@@ -3033,6 +3352,17 @@ void EditorUI::DrawHiddenBlocks(Scene& scene, const Camera2D& camera)
 	}
 }
 
+// 長さ（px）をマス数に直す。四捨五入して返す
+int EditorUI::CellCount(const float length) const
+{
+	if (gridSize <= 0.f)
+	{
+		return 0;
+	}
+
+	return static_cast<int>(std::lround(length / gridSize));
+}
+
 void EditorUI::DrawAreas(const Camera2D& camera)
 {
 	if (!IsEditMode() || !showAreas)
@@ -3065,7 +3395,13 @@ void EditorUI::DrawAreas(const Camera2D& camera)
 			screenMin, screenMax, lineColor, 0.f, 0, isSelected ? 3.f : 2.f);
 
 		char label[160];
-		std::snprintf(label, sizeof(label), "%d：%s", i + 1, area.name.c_str());
+		std::snprintf(
+			label, sizeof(label),
+			"%d：%s  %d × %d マス",
+			i + 1,
+			area.name.c_str(),
+			CellCount(area.Width()),
+			CellCount(area.Height()));
 
 		drawList->AddText(
 			ImVec2(screenMin.x + 6.f, screenMin.y + 4.f), lineColor, label);
@@ -3104,6 +3440,19 @@ void EditorUI::DrawAreas(const Camera2D& camera)
 
 		drawList->AddRectFilled(topLeft, bottomRight, IM_COL32(255, 210, 90, 50));
 		drawList->AddRect(topLeft, bottomRight, IM_COL32(255, 230, 140, 255), 0.f, 0, 2.f);
+
+		// 作っている最中も大きさが分かるようにする
+		char dragLabel[64];
+		std::snprintf(
+			dragLabel, sizeof(dragLabel),
+			"%d × %d マス",
+			CellCount(std::abs(mouseWorld.x - areaDragStart.x)),
+			CellCount(std::abs(mouseWorld.y - areaDragStart.y)));
+
+		drawList->AddText(
+			ImVec2(topLeft.x + 6.f, topLeft.y + 4.f),
+			IM_COL32(255, 230, 140, 255),
+			dragLabel);
 	}
 }
 
@@ -3244,8 +3593,21 @@ void EditorUI::RemapInstanceId(const std::uint64_t oldId, const std::uint64_t ne
 	}
 }
 
+void EditorUI::BeginHistoryGroup()
+{
+	historyGroup = nextHistoryGroup;
+	nextHistoryGroup += 1;
+}
+
+void EditorUI::EndHistoryGroup()
+{
+	historyGroup = 0;
+}
+
 void EditorUI::PushHistory(HistoryEntry entry)
 {
+	entry.groupId = historyGroup;
+
 	// 新しい操作をしたら、やり直しの履歴は捨てる
 	redoHistory.clear();
 	undoHistory.push_back(std::move(entry));
@@ -3327,6 +3689,29 @@ void EditorUI::Undo(Scene& scene)
 		return;
 	}
 
+	// まとめて消した／置いたものは、まとめて戻す
+	const std::uint64_t group = undoHistory.back().groupId;
+
+	UndoOne(scene);
+
+	if (group == 0)
+	{
+		return;
+	}
+
+	while (!undoHistory.empty() && undoHistory.back().groupId == group)
+	{
+		UndoOne(scene);
+	}
+}
+
+void EditorUI::UndoOne(Scene& scene)
+{
+	if (undoHistory.empty())
+	{
+		return;
+	}
+
 	HistoryEntry entry = std::move(undoHistory.back());
 	undoHistory.pop_back();
 	isDragging = false;
@@ -3366,6 +3751,28 @@ void EditorUI::Undo(Scene& scene)
 }
 
 void EditorUI::Redo(Scene& scene)
+{
+	if (redoHistory.empty())
+	{
+		return;
+	}
+
+	const std::uint64_t group = redoHistory.back().groupId;
+
+	RedoOne(scene);
+
+	if (group == 0)
+	{
+		return;
+	}
+
+	while (!redoHistory.empty() && redoHistory.back().groupId == group)
+	{
+		RedoOne(scene);
+	}
+}
+
+void EditorUI::RedoOne(Scene& scene)
 {
 	if (redoHistory.empty())
 	{
@@ -3444,8 +3851,157 @@ void EditorUI::HandleHistoryShortcuts(Scene& scene)
 	}
 }
 
+// Ctrl+C で選んでいるものを覚え、Ctrl+V で貼り付ける。
+//
+// オブジェクトが選ばれていればそれを、
+// 選ばれていなければエリアを対象にする。
+// 貼り付け先はマウスの位置。続けて押せば、押した場所に次々置ける
+void EditorUI::HandleClipboard(Scene& scene, const Camera2D& camera)
+{
+	if (!IsEditMode() || isDragging || isRectDragging ||
+		isAreaMoving || isAreaResizing)
+	{
+		return;
+	}
+
+	const ImGuiIO& io = ImGui::GetIO();
+
+	// テキスト入力中・ウィジェット操作中は ImGui 側の操作を優先する
+	if (!io.KeyCtrl || io.WantTextInput || ImGui::IsAnyItemActive())
+	{
+		return;
+	}
+
+	// マス目に合わせる。グリッドを切っていればそのまま
+	const auto snap = [&](const float value)
+		{
+			if (!isGridEnabled || gridSize <= 0.f)
+			{
+				return value;
+			}
+
+			return std::round(value / gridSize) * gridSize;
+		};
+
+	if (ImGui::IsKeyPressed(ImGuiKey_C))
+	{
+		// オブジェクトが選ばれていれば、そちらを優先する。
+		// プレハブ名がないものは作り直せないので覚えない
+		if (selectedObject != nullptr &&
+			!selectedObject->GetPrefabName().empty())
+		{
+			objectClipboard = TakeSnapshot(*selectedObject);
+			hasObjectClipboard = true;
+			hasAreaClipboard = false;
+		}
+		else if (selectedArea >= 0 && selectedArea < StageAreas::Count())
+		{
+			areaClipboard = StageAreas::areas[selectedArea];
+			hasAreaClipboard = true;
+			hasObjectClipboard = false;
+		}
+
+		return;
+	}
+
+	if (!ImGui::IsKeyPressed(ImGuiKey_V))
+	{
+		return;
+	}
+
+	// ----------------------------------------- オブジェクトを貼る
+	if (hasObjectClipboard)
+	{
+		ObjectSnapshot paste = objectClipboard;
+
+		// 背景は継ぎ目ができると困るので、
+		// マウスではなく元の 1 枚ぶん右へきっちり並べる
+		const bool isBackground = paste.prefabName == "background";
+
+		if (isBackground)
+		{
+			const float width = std::abs(paste.scale.x);
+
+			paste.position.x +=
+				width > 0.f ? width : gridSize;
+		}
+		else if (!io.WantCaptureMouse)
+		{
+			const DirectX::XMFLOAT2 world = ScreenToWorld(
+				{ io.MousePos.x, io.MousePos.y },
+				camera.GetPosition(),
+				false);
+
+			paste.position.x = snap(world.x);
+			paste.position.y = snap(world.y);
+		}
+		else
+		{
+			paste.position.x +=
+				gridSize > 0.f ? gridSize : 1.f;
+		}
+
+		GameObject* added = Respawn(scene, paste);
+
+		if (added == nullptr)
+		{
+			return;
+		}
+
+		WakeObjRb(*added, true);
+		RecordCreate(*added);
+
+		selectedObject = added;
+		isDragging = false;
+
+		// 続けて押したときに、同じ場所へ重ならないようにする
+		objectClipboard.position = paste.position;
+
+		return;
+	}
+
+	// ----------------------------------------- エリアを貼る
+	if (!hasAreaClipboard)
+	{
+		return;
+	}
+
+	StageAreas::Area paste = areaClipboard;
+
+	// 大きさは変えないので、先に覚えておく
+	const float width = areaClipboard.Width();
+	const float height = areaClipboard.Height();
+
+	if (!io.WantCaptureMouse)
+	{
+		// マウスの位置が区画の真ん中に来るように置く
+		const DirectX::XMFLOAT2 world = ScreenToWorld(
+			{ io.MousePos.x, io.MousePos.y }, camera.GetPosition(), false);
+
+		paste.minX = snap(world.x - width * 0.5f);
+		paste.minY = snap(world.y - height * 0.5f);
+	}
+	else
+	{
+		// パネルの上で押したときは、元の区画の右どなりに置く
+		paste.minX = areaClipboard.minX + (width > 0.f ? width : gridSize);
+		paste.minY = areaClipboard.minY;
+	}
+
+	paste.maxX = paste.minX + width;
+	paste.maxY = paste.minY + height;
+	paste.name = areaClipboard.name + " のコピー";
+
+	StageAreas::areas.push_back(std::move(paste));
+
+	// 貼ったものを選んでおくと、そのまま線をつかんで直せる
+	selectedArea = StageAreas::Count() - 1;
+	selectedObject = nullptr;
+}
+
 void EditorUI::ClearHistory()
 {
 	undoHistory.clear();
 	redoHistory.clear();
+	historyGroup = 0;
 }

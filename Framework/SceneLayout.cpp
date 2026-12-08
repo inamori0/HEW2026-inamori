@@ -4,6 +4,7 @@
 #include <cmath>
 #include <algorithm>
 #include <filesystem>
+#include <vector>
 
 #include "SceneLayout.h"
 #include "PrefabRegistry.h"
@@ -296,6 +297,38 @@ SceneLayout::Result SceneLayout::Save(const Scene& scene, const std::string& sce
 		objects.push_back(std::move(entry));
 	}
 
+	// 背景（StageBackground）は配置オブジェクトではないので
+	// objects には入らない。位置と大きさだけ別に覚えておく。
+	//
+	// これが無いと、編集モードで動かしても
+	// シーンに入り直した時点で GameScene::OnEnter() が
+	// 作り直した位置へ戻ってしまう
+	// 背景は何枚でも置けるので、まとめて配列にする
+	nlohmann::ordered_json backgroundsJson = nlohmann::ordered_json::array();
+
+	for (const auto& objPtr : scene.GetObjects())
+	{
+		if (objPtr == nullptr ||
+			objPtr->GetPrefabName() != "background" ||
+			scene.IsPendingDestroy(objPtr.get()))
+		{
+			continue;
+		}
+
+		const TransformComponent* transform = objPtr->GetTransform();
+
+		if (transform == nullptr)
+		{
+			continue;
+		}
+
+		nlohmann::ordered_json one;
+		one["position"] = Float3ToJson(transform->GetPosition());
+		one["scale"] = Float3ToJson(transform->GetScale());
+
+		backgroundsJson.push_back(std::move(one));
+	}
+
 	std::string text = "{\n";
 	text += " \"version\": " + std::to_string(LAYOUT_VERSION) + ",\n";
 	text += " \"scene\": " + nlohmann::ordered_json(sceneName).dump() + ",\n";
@@ -313,6 +346,11 @@ SceneLayout::Result SceneLayout::Save(const Scene& scene, const std::string& sce
 		}
 	}
 	text += "  ],\n";
+
+	if (!backgroundsJson.empty())
+	{
+		text += " \"backgrounds\": " + backgroundsJson.dump() + ",\n";
+	}
 
 	// カメラのエリアを保存する
 	text += " \"areas\": [\n";
@@ -468,6 +506,91 @@ SceneLayout::Result SceneLayout::Load(Scene& scene, const std::string& sceneName
 			}
 
 			StageAreas::areas.push_back(std::move(area));
+		}
+	}
+
+	// 背景の位置と大きさを戻す。
+	//
+	// OnEnter が 1 枚だけ作った直後にここへ来るので、
+	// 1 枚目はそれを動かし、2 枚目からは作り足す。
+	// 古い保存形式（\"background\" に 1 枚だけ）も読めるようにしておく
+	{
+		std::vector<const nlohmann::ordered_json*> saved;
+
+		if (const auto it = root.find("backgrounds");
+			it != root.end() && it->is_array())
+		{
+			for (const nlohmann::ordered_json& one : *it)
+			{
+				if (one.is_object())
+				{
+					saved.push_back(&one);
+				}
+			}
+		}
+		else if (const auto old = root.find("background");
+			old != root.end() && old->is_object())
+		{
+			saved.push_back(&(*old));
+		}
+
+		// OnEnter が作った背景を拾う
+		GameObject* existing = nullptr;
+
+		for (const auto& objPtr : scene.GetObjects())
+		{
+			if (objPtr != nullptr &&
+				objPtr->GetPrefabName() == "background")
+			{
+				existing = objPtr.get();
+				break;
+			}
+		}
+
+		const auto apply =
+			[](GameObject& target, const nlohmann::ordered_json& one)
+			{
+				TransformComponent* transform = target.GetTransform();
+
+				if (transform == nullptr)
+				{
+					return;
+				}
+
+				DirectX::XMFLOAT3 value = {};
+
+				if (const auto it = one.find("position");
+					it != one.end() && JsonToFloat3(*it, value))
+				{
+					transform->SetPosition(value);
+				}
+
+				if (const auto it = one.find("scale");
+					it != one.end() && JsonToFloat3(*it, value))
+				{
+					transform->SetScale(value);
+				}
+			};
+
+		for (size_t i = 0; i < saved.size(); ++i)
+		{
+			if (i == 0 && existing != nullptr)
+			{
+				apply(*existing, *saved[i]);
+				continue;
+			}
+
+			// 2 枚目から。配置オブジェクトにはしない
+			GameObject* added =
+				scene.Instantiate("background", { 0.f, 0.f, 50.f });
+
+			if (added == nullptr)
+			{
+				continue;
+			}
+
+			added->SetName("StageBackground");
+			apply(*added, *saved[i]);
 		}
 	}
 

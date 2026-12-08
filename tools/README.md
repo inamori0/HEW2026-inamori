@@ -1,0 +1,121 @@
+# tools — ドット絵の生成スクリプト
+
+`assets/` のドット絵は、手で描いたものではなく、ここのスクリプトが生成しています。
+絵を直したいときは PNG を直接いじらず、**スクリプトを直して走らせ直してください。**
+
+## 使い方
+
+Python と Pillow が要ります。一度だけ：
+
+```powershell
+pip install pillow
+```
+
+走らせるときは、プロジェクトの直下から：
+
+```powershell
+python tools/build_fox.py        # プレイヤー（キツネ）
+python tools/gen_grass.py        # 地形・壊せるブロック・隠しブロック
+python tools/gen_spike.py        # 針（上下左右）
+python tools/gen_objects.py      # 旗・ゴール・加速装置
+python tools/gen_platform2.py    # 落ちる床・すり抜け床・旗の暗い版・エフェクト
+python tools/gen_bg.py           # 背景（鳥居）
+```
+
+出力先は `assets/` です。スクリプトが自分で `assets/` に移動するので、
+どこから呼んでも同じ場所に出ます。
+
+**順番に意味があるのは `gen_objects.py` → `gen_platform2.py` だけです。**
+`gen_platform2.py` は `flag_wave.png` を読んで、触れる前用の暗い版
+（`flag_wave_dark.png`）を作ります。
+
+何度走らせても同じ絵になるようにしてあります（確認済み）。
+
+## それぞれが作るもの
+
+| スクリプト | 出力 |
+|---|---|
+| `build_fox.py` | `assets/player/` のスプライトシート17枚と JSON（待機・歩き・ダッシュ・ジャンプ・スライディング・残像） |
+| `gen_grass.py` | `tile_ground_auto.png`（オートタイル47枚）、`tile_breakable.png`、`tile_hidden.png` |
+| `gen_spike.py` | `tile_spike.png` と上下左右の4方向 |
+| `gen_objects.py` | `flag.png`、`flag_wave.png`、`tile_goal.png`、`tile_boost.png` |
+| `gen_platform2.py` | `tile_falling.png`、`tile_oneway.png`、`flag_wave_dark.png`、`fx_ring.png`、`fx_spark.png` |
+| `gen_bg.py` | `haikei.png`（9600×2160） |
+
+`preview_*.png` も一緒に出ますが、これは目で確かめるためのもので、
+ゲームでは使いません。
+
+## 新しい絵を作るとき
+
+`gen_template.py` をコピーして名前を変えるところから始めます。
+
+```powershell
+copy tools\gen_template.py tools\gen_mything.py
+python tools/gen_mything.py
+```
+
+共通の部品は `pixel.py` にまとめてあります。import して使ってください。
+
+```python
+import pixel
+from pixel import S, rd
+
+im = pixel.new()                              # 32×32 の透明なコマ
+# ... 絵を描く ...
+im = pixel.add_outline(im)                    # 白いふちを足す
+pixel.save(im, 'tile_mything.png')            # assets/ へ 2倍で書き出す
+pixel.preview([im], 'preview_mything.png')    # 主人公と並べて確認
+```
+
+`pixel.preview()` が大事です。**作った絵を主人公と同じ縮尺で、下をそろえて
+並べた画像**を作ります。浮いていないか、情報量が多すぎないかは、
+単体で見ても分からないので、必ずこれで確かめてください。
+
+`pixel.py` に入っているもの：
+
+| | |
+|---|---|
+| `S` / `SCALE` / `CELL` | 32ドットで描いて2倍で書き出し、ゲームでは64px |
+| `WHITE` / `BLACK` | 共通のアウトライン色 |
+| `GROUND` / `BREAKABLE` / `SPIKE` / `FALLING` / `ONEWAY` / `FLAG` | 既存オブジェクトの色一式 |
+| `new()` | 透明なコマを作る |
+| `rd(*args)` | 同じ引数なら同じ値を返す乱数。ばらつきを付けるとき用 |
+| `add_outline(im)` | シルエットの外に白い1ドットのふち |
+| `clip_below(im, row)` | その行から下を消す |
+| `save(im, name)` | `assets/` へ NEAREST で2倍にして保存 |
+| `preview(tiles, name)` | 主人公と並べた確認用画像 |
+| `player_frame()` | プレイヤーの1コマをゲームと同じ大きさで |
+| `canon()` / `autotile_order()` | オートタイル47種の並び |
+
+`random` ではなく `rd()` を使ってください。走らせるたびに絵が変わると、
+差分で何が変わったのか分からなくなります。
+
+## cut/ について
+
+`build_fox.py` は `tools/cut/a00.png` 〜 `a23.png` を読みます。
+キャラクター設定画から12ポーズを切り出したもので、**これが元データです。**
+消さないでください。
+
+ポーズの対応：
+
+| ファイル | ポーズ |
+|---|---|
+| `a00`〜`a03` | 歩き4コマ（`a00` は待機の土台も兼ねる） |
+| `a10`〜`a13` | 走り |
+| `a20`〜`a22` | ジャンプ |
+| `a23` | スライディング／しゃがみ |
+
+## 絵を直すときに気をつけること
+
+**足元の行は 57 です。** 64px のコマのうち、57行目に足の裏が来るようにそろえています。
+当たり判定の下端がここだからで、ずれると浮いて見えます。
+`build_fox.py` の `FOOT = 57` がこれです。
+
+**白いふちのために 1px 空けています。** `MARGIN = 1` で本体を62pxに縮め、
+外側の1pxをふちに使っています。本体を大きくするとふちが枠から出ます。
+
+**アウトラインの色は `#ffffff` でそろえています。** プレイヤーも地形も
+オブジェクトも同じ純白です。片方だけ変えると浮きます。
+
+**Pillow の `getbbox()` の下端は排他的です。** `bbox[3]` は「最終行の次」なので、
+最終行は `bbox[3] - 1` です。ここを一度間違えて、尻尾が1px はみ出しました。

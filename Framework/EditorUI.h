@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "RenderSystem.h"
+#include "StageAreas.h"
 class PhysicsSystem;
 class GameObject;
 class Scene;
@@ -83,6 +84,11 @@ private:
 		};
 
 		Type type = Type::MODIFY;
+
+		// 同じ操作でまとめて消した／置いたものには同じ番号が入る。
+		// 0 なら単独の操作。Ctrl+Z はこの番号の塊をまとめて戻す
+		std::uint64_t groupId = 0;
+
 		std::uint64_t instanceId = 0;
 		ObjectSnapshot before; // MODIFY：変更前 / DESTROY：削除前
 		ObjectSnapshot after; // MODIFY：変更後 / CREATE：生成時
@@ -115,12 +121,19 @@ private:
 	// グリッド・矩形ツール
 	bool IsRectToolActive() const
 	{
-		return IsEditMode() && !isAreaToolActive && !rectPrefab.empty();
+		return IsEditMode() && !isAreaToolActive &&
+			(isRectEraser || !rectPrefab.empty());
 	}
 
 	bool IsRectPrefab(const std::string& prefabName) const;
 	void HandleRectTool(Scene& scene, const Camera2D& camera);
 	void CancelRectTool();
+
+	// 四角の中にあるものをまとめて消す
+	void EraseInRect(
+		Scene& scene,
+		DirectX::XMFLOAT2 rectMin,
+		DirectX::XMFLOAT2 rectMax);
 
 	// ブラシ：パレットで選んだものを、マウス位置に置き続ける
 	bool IsBrushActive() const
@@ -149,8 +162,26 @@ private:
 
 	// エリアの範囲をドラッグで変える
 	void DrawAreaHandles(const Camera2D& camera);
+
+	// 長さ（px）をマス数に直す
+	int CellCount(float length) const;
 	int PickAreaHandle(const Camera2D& camera, DirectX::XMFLOAT2 mouse) const;
 	void ResizeArea(const Camera2D& camera, DirectX::XMFLOAT2 mouse);
+
+	// 指定したエリアの枠の線の上にマウスがあるか（取っ手ではなく、辺そのもの）
+	bool IsOnAreaEdge(
+		const Camera2D& camera,
+		DirectX::XMFLOAT2 mouse,
+		int areaIndex) const;
+
+	// 枠の線をクリックされたエリアを探す。無ければ -1
+	int PickAreaEdge(const Camera2D& camera, DirectX::XMFLOAT2 mouse) const;
+
+	// Ctrl+C / Ctrl+V でエリアやオブジェクトを複製する
+	void HandleClipboard(Scene& scene, const Camera2D& camera);
+
+	// 大きさを変えずに、区画ごと動かす
+	void MoveArea(const Camera2D& camera, DirectX::XMFLOAT2 mouse);
 
 	// コライダーの大きさをドラッグで変える
 	void DrawColliderHandles(Camera2D& camera);
@@ -182,6 +213,14 @@ private:
 
 	void Undo(Scene& scene);
 	void Redo(Scene& scene);
+
+	// 履歴 1 つぶんだけ戻す／やり直す
+	void UndoOne(Scene& scene);
+	void RedoOne(Scene& scene);
+
+	// ここからここまでを「ひとつの操作」としてまとめる
+	void BeginHistoryGroup();
+	void EndHistoryGroup();
 	void HandleHistoryShortcuts(Scene& scene);
 	void ClearHistory();
 
@@ -220,12 +259,29 @@ private:
 	std::vector<std::string> rectPrefabNames = { "platform", "one_way_platform", "breakable_wall" };
 	std::string rectPrefab;
 	bool isRectDragging = false;
+
+	// 範囲消しゴム。ドラッグした中のものをまとめて消す
+	bool isRectEraser = false;
+
 	DirectX::XMFLOAT2 rectDragStart = {};
 
 	// エリア：ドラッグでカメラの範囲を作る
 	bool isAreaToolActive = false;
 	bool isAreaDragging = false;
 	DirectX::XMFLOAT2 areaDragStart = {};
+
+	// 枠の線をつかんで区画ごと動かしている最中か
+	bool isAreaMoving = false;
+
+	// つかんだ場所が、区画の左下からどれだけ離れているか
+	DirectX::XMFLOAT2 areaMoveGrab = {};
+
+	// Ctrl+C で覚えたもの。エリアとオブジェクトのどちらか一方だけ持つ
+	bool hasAreaClipboard = false;
+	StageAreas::Area areaClipboard;
+
+	bool hasObjectClipboard = false;
+	ObjectSnapshot objectClipboard;
 	int selectedArea = -1;
 	bool showAreas = true;
 	bool showCameraView = true;
@@ -255,6 +311,12 @@ private:
 	// Undo/Redo
 	std::vector<HistoryEntry> undoHistory;
 	std::vector<HistoryEntry> redoHistory;
-	size_t historyLimit = 100;
+	// 範囲消しゴムで一度に数百個消えることがあるので、
+	// その塊がまるごと入るだけの数を持っておく
+	size_t historyLimit = 1000;
+
+	// まとめている最中の番号（0 ならまとめていない）
+	std::uint64_t historyGroup = 0;
+	std::uint64_t nextHistoryGroup = 1;
 	ObjectSnapshot inspectorEditStart;
 };
