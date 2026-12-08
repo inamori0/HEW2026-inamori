@@ -20,6 +20,14 @@ Visual Studio 2026、PlatformToolset v145、x64、C++20、ソースは UTF-8（B
 msbuild "Framework\DXPractice.vcxproj" /p:Configuration=Debug /p:Platform=x64 /m
 ```
 
+普通の PowerShell では `msbuild` が PATH に無い。また開発機には VS 2022 も
+入っていて、そちらの開発者シェルでは v145 が無い。VS 2026 の MSBuild を
+フルパスで呼ぶのが確実：
+
+```powershell
+& "C:\Program Files\Microsoft Visual Studio\18\Community\MSBuild\Current\Bin\amd64\MSBuild.exe" "Framework\DXPractice.vcxproj" /p:Configuration=Debug /p:Platform=x64 /m
+```
+
 **ソースを直したら、必ず自分でビルドしてエラーを確認すること。**
 人にビルドさせて結果を聞くのは、往復が増えるだけで誰も得をしない。
 
