@@ -44,6 +44,11 @@ public:
 
 	Renderer& GetRenderer();
 
+	// 論理座標（1920×1080）のうち region の部分だけを映すように、
+	// ウィンドウの大きさを変える。1 論理ピクセルの大きさは起動時のまま変えず、
+	// ウィンドウの中心も動かさない。前と同じ範囲なら何もしない
+	void SetLogicalRegion(const LogicalRect& region);
+
 	HWND GetHwnd() const;
 
 public:
@@ -71,5 +76,13 @@ private:
 	int height;
 	int clientW;
 	int clientH;
+
+	// 起動時の、1 論理ピクセルあたりの実ピクセル数。
+	// 縦横比を変えてもキャラの見た目の大きさが変わらないように、これを保つ
+	float pixelPerLogicX = 1.f;
+	float pixelPerLogicY = 1.f;
+
+	// いま映している論理座標の範囲
+	LogicalRect logicalRegion = {};
 	std::optional<Renderer> renderer;
 };

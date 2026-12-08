@@ -127,6 +127,21 @@ void App::HandleInput(float deltaTime)
 
 void App::Draw(float deltaTime)
 {
+	// エディタを閉じているときは、ウィンドウそのものをゲーム画面の縦横比にする
+	// （黒い帯を出さない）。エディタを開いているときは、窓を並べる場所と
+	// マウスの座標変換のために、16:9 のウィンドウ全体に戻す
+	{
+		LogicalRect region = { 0.f, 0.f, static_cast<float>(WIN_WIDTH), static_cast<float>(WIN_HEIGHT) };
+
+		if (!editor.IsVisible())
+		{
+			const CameraController::ScreenRect rect = CameraController::GetGameplayScreenRect();
+			region = { rect.x, rect.y, rect.width, rect.height };
+		}
+
+		wnd.SetLogicalRegion(region);
+	}
+
 	renderer.BeginFrame(0, 0, 0);
 	imGui.BeginFrame();
 	textRenderer.Begin();

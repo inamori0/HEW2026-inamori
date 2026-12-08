@@ -3143,7 +3143,13 @@ bool EditorUI::HandleHudDrag()
 	const DirectX::XMFLOAT2 ratio = LogicPerClientPixel();
 	const DirectX::XMFLOAT2 mouse = { io.MousePos.x * ratio.x, io.MousePos.y * ratio.y };
 
-	const DirectX::XMFLOAT2 pos = HudLayout::staminaGauge;
+	// ゲージの位置はゲーム画面の左上から測っている（GameScene と同じ）
+	const CameraController::ScreenRect gameRect = CameraController::GetGameplayScreenRect();
+	const DirectX::XMFLOAT2 pos =
+	{
+		gameRect.x + HudLayout::staminaGauge.x,
+		gameRect.y + HudLayout::staminaGauge.y
+	};
 	const DirectX::XMFLOAT2 size = HudLayout::staminaGaugeSize;
 
 	if (isHudResizing)
@@ -3175,12 +3181,12 @@ bool EditorUI::HandleHudDrag()
 			return true;
 		}
 
-		// 画面の外へ出すと、つかみ直せなくなる。
+		// ゲーム画面の外へ出すと、プレイ中は切り取られて見えなくなる。
 		// 1px 単位にそろえるのは、文字が半端な位置でにじまないようにするため
 		HudLayout::staminaGauge =
 		{
-			std::round(std::clamp(mouse.x - hudDragGrab.x, 0.f, (std::max)(WIN_WIDTH - size.x, 0.f))),
-			std::round(std::clamp(mouse.y - hudDragGrab.y, 0.f, (std::max)(WIN_HEIGHT - size.y, 0.f)))
+			std::round(std::clamp(mouse.x - hudDragGrab.x - gameRect.x, 0.f, (std::max)(gameRect.width - size.x, 0.f))),
+			std::round(std::clamp(mouse.y - hudDragGrab.y - gameRect.y, 0.f, (std::max)(gameRect.height - size.y, 0.f)))
 		};
 		return true;
 	}
@@ -3234,7 +3240,7 @@ void EditorUI::DrawHudOverlay()
 	ImDrawList* drawList = ImGui::GetBackgroundDrawList();
 
 	// 縦横比を 16:9 以外にしているときは、プレイ中にゲーム画面になる範囲を示す。
-	// UI はウィンドウ全体が基準なので、この枠の外に置くとプレイ中は黒い帯の上に出る
+	// プレイ中（エディタを閉じたとき）は、ウィンドウがこの枠の形に切り取られる
 	{
 		const CameraController::ScreenRect rect = CameraController::GetGameplayScreenRect();
 		const bool isLetterboxed =
@@ -3260,7 +3266,12 @@ void EditorUI::DrawHudOverlay()
 	}
 
 	// どこをつかめば動くのか分かるように、ゲージを枠で囲む
-	const DirectX::XMFLOAT2 pos = HudLayout::staminaGauge;
+	const CameraController::ScreenRect gameRect = CameraController::GetGameplayScreenRect();
+	const DirectX::XMFLOAT2 pos =
+	{
+		gameRect.x + HudLayout::staminaGauge.x,
+		gameRect.y + HudLayout::staminaGauge.y
+	};
 	const DirectX::XMFLOAT2 size = HudLayout::staminaGaugeSize;
 
 	const ImVec2 topLeft = { pos.x / ratio.x, pos.y / ratio.y };
@@ -3292,7 +3303,8 @@ void EditorUI::DrawHudOverlay()
 	if (ImGui::Begin("画面の UI"))
 	{
 		ImGui::TextDisabled("枠の中をドラッグで移動、右下の取っ手で大きさ");
-		ImGui::DragFloat2("位置", &HudLayout::staminaGauge.x, 1.f, 0.f, static_cast<float>(WIN_WIDTH), "%.0f");
+		ImGui::TextDisabled("位置はプレイ中の画面の左上から");
+		ImGui::DragFloat2("位置", &HudLayout::staminaGauge.x, 1.f, 0.f, gameRect.width, "%.0f");
 		ImGui::DragFloat(
 			"大きさ",
 			&HudLayout::staminaGaugeScale,

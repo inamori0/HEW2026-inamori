@@ -1483,9 +1483,13 @@ void PlayerController::UpdateTransitionCenter() const
 		rect.y + rect.height * 0.5f -
 		(position.y - cameraPosition.y) / range;
 
+	// 暗転の円はウィンドウに対する割合で置く。プレイ中のウィンドウは
+	// 論理座標の一部（ゲーム画面）だけを映しているので、その範囲で割合を出す
+	const LogicalRect region = owner->GetRenderer().GetWindowRegion();
+
 	retryTransition->SetCenterRatio(
-		screenX / static_cast<float>(WIN_WIDTH),
-		screenY / static_cast<float>(WIN_HEIGHT));
+		(screenX - region.x) / region.width,
+		(screenY - region.y) / region.height);
 }
 
 // 記憶している壁が、まだ本当に横にあるか調べる。

@@ -176,7 +176,14 @@ void GameScene::OnDrawUI(TextRenderer& text)
 
 	// 位置は編集モードで動かせるように HudLayout から取る。
 	// 大きさはエディタがドラッグの当たりに使うので、描くたびに知らせておく
-	const DirectX::XMFLOAT2 gaugePos = HudLayout::staminaGauge;
+	// HudLayout の位置はゲーム画面の左上から測る。プレイ中はウィンドウが
+	// ゲーム画面の形に切り取られるので、画面全体の左上から測ると外に出てしまう
+	const CameraController::ScreenRect gameRect = CameraController::GetGameplayScreenRect();
+	const DirectX::XMFLOAT2 gaugePos =
+	{
+		gameRect.x + HudLayout::staminaGauge.x,
+		gameRect.y + HudLayout::staminaGauge.y
+	};
 	HudLayout::staminaGaugeSize =
 	{
 		segmentCount * (segmentWidth + spacing) - spacing,
