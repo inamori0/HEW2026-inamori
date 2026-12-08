@@ -1,6 +1,5 @@
 ﻿#include "PlayerController.h"
 
-#include "DebugLog.h"
 #include "Gamepad.h"
 
 #include <algorithm>
@@ -60,9 +59,6 @@ void PlayerController::Awake()
 	lastCheckpointPosition = initialPosition;
 
 	// プレイヤーの当たり判定を取得
-	// ここで消すと、シーンを読み直す操作（F1 のモード切替など）の
-	// 直前に書いたログが全部消える。追記にする
-	DebugLog::Line("=== start ===");
 
 	playerCollider = owner->GetComponent<BoxCollider2D>();
 
@@ -125,115 +121,7 @@ void PlayerController::UpdateJumpSettings()
 	// 最高地点までの時間は結果として決まる（表示用）
 	jumpToApexTime = jumpPower / normalGravity;
 
-	SetGravityFrom(normalGravity, "L118");
-}
-
-// 重力を変えた場所を記録しながら設定する（調査用）
-void PlayerController::SetGravityFrom(float value, const char* source)
-{
-	if (rb == nullptr)
-	{
-		return;
-	}
-
-	gravitySource = source;
-	rb->SetGravity(value);
-}
-
-// 状態が変わったらログに書き出す（調査用）
-void PlayerController::LogState(float deltaTime)
-{
-	if (rb == nullptr)
-	{
-		return;
-	}
-
-	logTimer += deltaTime;
-
-	const float verticalSpeed = rb->GetVelocity().y;
-
-	// 空中なのに落ちても上がってもいない時間を数える
-	if (!isGrounded && std::abs(verticalSpeed) < 5.f)
-	{
-		floatTimer += deltaTime;
-	}
-	else
-	{
-		floatTimer = 0.f;
-		hasLoggedFloat = false;
-	}
-
-	const bool stateChanged =
-		isDashing != prevDashing ||
-		isGrounded != prevGrounded ||
-		isSliding != prevSliding ||
-
-		isWallTopTransitioning != prevWallTop ||
-		isCeilingKnockback != prevKnockback ||
-		debugWallClimbing != prevClimbing ||
-		(ceilingHangTimer > 0.f) != prevCeilingHang;
-
-	const bool shouldLogFloat = floatTimer > 0.3f && !hasLoggedFloat;
-
-	if (!stateChanged && !shouldLogFloat)
-	{
-		return;
-	}
-
-	if (shouldLogFloat)
-	{
-		hasLoggedFloat = true;
-	}
-
-	const DirectX::XMFLOAT3 position = owner->GetTransform()->GetPosition();
-
-	DebugLog::Line(
-		"%7.2f %s pos(%.0f,%.0f) vel(%.0f,%.0f) grav %.0f from %s "
-		"| dash %d dir %.0f ground %d wall %d n %.0f climb %d ceil %d "
-		"hang %.2f | slide %d walltop %d knock %d loop %d "
-		"contacts %d stamina %.0f float %.2f",
-		logTimer,
-		shouldLogFloat ? "FLOAT" : "state",
-		position.x, position.y,
-		rb->GetVelocity().x, verticalSpeed,
-		rb->GetGravity(),
-		gravitySource != nullptr ? gravitySource : "-",
-		isDashing ? 1 : 0,
-		dashDirection,
-		isGrounded ? 1 : 0,
-		debugTouchingWall ? 1 : 0,
-		debugWallNormalX,
-		debugWallClimbing ? 1 : 0,
-		debugTouchingCeiling ? 1 : 0,
-		ceilingHangTimer,
-		isSliding ? 1 : 0,
-
-		isWallTopTransitioning ? 1 : 0,
-		isCeilingKnockback ? 1 : 0,
-		movementMode == MovementMode::Loop ? 1 : 0,
-		static_cast<int>(groundContacts.size()),
-		GetStaminaRatio() * 100.f,
-		floatTimer);
-
-	prevDashing = isDashing;
-	prevGrounded = isGrounded;
-	prevSliding = isSliding;
-
-	prevWallTop = isWallTopTransitioning;
-	prevKnockback = isCeilingKnockback;
-	prevClimbing = debugWallClimbing;
-	prevCeilingHang = ceilingHangTimer > 0.f;
-}
-
-// 画面に出す調査用
-float PlayerController::GetVelocityYDebug() const
-{
-	return rb != nullptr ? rb->GetVelocity().y : 0.f;
-}
-
-float PlayerController::GetGravityDebug() const
-{
-	return rb != nullptr ? rb->GetGravity() : 0.f;
+	rb->SetGravity(normalGravity);
 }
 
 // ============================================================
@@ -462,12 +350,6 @@ void PlayerController::TryDashStepUp(const float deltaTime)
 
 	stepUpRemaining = cachedStepUpLift;
 	stepUpDirection = cachedStepUpDirection;
-
-	DebugLog::Line(
-		"StepUp lift=%.1f dir=%.0f velX=%.0f",
-		stepUpRemaining,
-		stepUpDirection,
-		rb->GetVelocity().x);
 }
 
 // 進む先に乗り越えられる段差があるか。
@@ -659,15 +541,6 @@ void PlayerController::TryLedgeAssist(const float deltaTime)
 		rb->SetVelocity({ restoredVelocityX, 0.f });
 		rb->Wake();
 
-		DebugLog::Line(
-			"LedgeCorrect lift=%.1f dir=%.0f velX=%.0f->%.0f velY=%.0f ground=%d",
-			lift + assistFootSkin,
-			direction,
-			velocity.x,
-			restoredVelocityX,
-			velocity.y,
-			isGrounded ? 1 : 0);
-
 		return;
 	}
 }
@@ -770,12 +643,6 @@ void PlayerController::TryCornerCorrection(const float deltaTime)
 			owner->GetTransform()->SetPosition(position);
 
 			rb->Wake();
-
-			DebugLog::Line(
-				"CornerCorrect shift=%.1f velX=%.0f velY=%.0f",
-				offset,
-				velocity.x,
-				velocity.y);
 
 			return;
 		}
@@ -905,7 +772,7 @@ void PlayerController::ApplyFallGravity()
 	// 重力を切ったままだと空中で止まり続けてしまう
 	if (isSliding && slideTimer > 0.f)
 	{
-		SetGravityFrom(0.f, "Slide");
+		rb->SetGravity(0.f);
 		return;
 	}
 
@@ -922,7 +789,7 @@ void PlayerController::ApplyFallGravity()
 
 	if (isGrounded)
 	{
-		SetGravityFrom(normalGravity, "L152");
+		rb->SetGravity(normalGravity);
 		return;
 	}
 
@@ -950,7 +817,7 @@ void PlayerController::ApplyFallGravity()
 		multiplier *= dashJumpGravityMultiplier;
 	}
 
-	SetGravityFrom(normalGravity * multiplier, "ApplyFallGravity");
+	rb->SetGravity(normalGravity * multiplier);
 }
 
 void PlayerController::Update(float deltaTime)
@@ -1044,7 +911,7 @@ void PlayerController::Update(float deltaTime)
 		// 滞空時間が終わったら重力を戻して落下させる
 		if (ceilingHangTimer <= 0.f && rb != nullptr)
 		{
-			SetGravityFrom(normalGravity, "L253");
+			rb->SetGravity(normalGravity);
 
 			// 仕様書 第7章：壁のぼり中に天井へぶつけたら、落ちるときにダッシュも解除
 			if (endDashAfterCeilingHang)
@@ -1136,8 +1003,6 @@ void PlayerController::Update(float deltaTime)
 
 	ClampFallSpeed();
 
-	LogState(deltaTime);
-
 	HandleAnimation();
 
 
@@ -1209,7 +1074,7 @@ void PlayerController::HandleDash()//ダッシュの入力
 	//
 	// 空中では解除しない。離していても、地面に着いてから解除する。
 	// ただし壁のぼり中は別で、離した瞬間に解除して壁から離れる
-	const bool canEndDashNow = isGrounded || debugWallClimbing;
+	const bool canEndDashNow = isGrounded || wasWallClimbing;
 
 	if (isDashing && !isDashHeld && !isSliding && canEndDashNow)
 	{
@@ -1339,7 +1204,7 @@ void PlayerController::DoWallKick(const DirectX::XMFLOAT2& wallNormal)
 	// 壁の法線は壁からプレイヤーへ向く。その向きへ飛ぶ
 	const float direction = wallNormal.x > 0.f ? 1.f : -1.f;
 
-	SetGravityFrom(normalGravity, "L467");
+	rb->SetGravity(normalGravity);
 	rb->SetVelocity({ direction * wallKickSpeedX, wallKickSpeedY });
 
 	// Celeste の WallJump も同じく Sprite.Scale = (.6f, 1.4f) を入れる
@@ -1881,18 +1746,6 @@ void PlayerController::HandleSlideMovement(float deltaTime)
 	{
 		const bool hasHeadroom = HasHeadroomToStand();
 
-		if (playTimer - lastBreakLogTime >= 0.25f)
-		{
-			lastBreakLogTime = playTimer;
-
-			DebugLog::Line(
-				"SlideEnd check headroom=%d dir=%.0f velX=%.0f ground=%d",
-				hasHeadroom ? 1 : 0,
-				slideDirection,
-				rb != nullptr ? rb->GetVelocity().x : 0.f,
-				isGrounded ? 1 : 0);
-		}
-
 		if (hasHeadroom)
 		{
 			EndSlide();
@@ -2255,13 +2108,6 @@ void PlayerController::HandleMovement(float deltaTime)
 			// 速度を上書きし、押し戻しが消えてしまう
 			wallHitLockTimer = wallHitLockDuration;
 			wallMemoryTimer = 0.f;
-
-			DebugLog::Line(
-				"WallHit knockback normalX=%.0f speed=%.0f ground=%d coyote=%.2f",
-				wallNormal.x,
-				wallHitKnockbackSpeed,
-				isGrounded ? 1 : 0,
-				coyoteTimer);
 		}
 	}
 
@@ -2295,11 +2141,9 @@ void PlayerController::HandleMovement(float deltaTime)
 	// 実際に壁を登っている最中か
 	const bool isWallRunning = isWallClimbInput;
 
-	// 画面に出す調査用の状態
-	debugTouchingWall = isTouchingWall;
-	debugTouchingCeiling = isTouchingCeiling;
-	debugWallNormalX = wallNormal.x;
-	debugWallClimbing = isWallClimbInput;
+	// HandleDash は次のフレームでこれを見て、壁のぼり中ならキーを離した瞬間に
+	// ダッシュを解除する（HandleDash の方が先に走るので、1フレーム前の値になる）
+	wasWallClimbing = isWallClimbInput;
 
 	// 壁に触れたことを少しの間おぼえておく。
 	// 壁を押している間、接触は 1 フレームおきに切れるため、
@@ -2337,7 +2181,7 @@ void PlayerController::HandleMovement(float deltaTime)
 			ceilingHangTimer = ceilingHangDuration;
 			endDashAfterCeilingHang = true;
 
-			SetGravityFrom(0.f, "L996");
+			rb->SetGravity(0.f);
 
 			auto velocity = rb->GetVelocity();
 			velocity.y = 0.f;
@@ -2361,7 +2205,7 @@ void PlayerController::HandleMovement(float deltaTime)
 				ceilingHangTimer = ceilingHangDuration * ratio;
 
 				// 重力を一時停止
-				SetGravityFrom(0.f, "L1020");
+				rb->SetGravity(0.f);
 
 				// 上昇速度を止める
 				auto velocity = rb->GetVelocity();
@@ -2804,14 +2648,6 @@ void PlayerController::HandleNormalMovement(float deltaTime)
 
 		if (bodyFits && !hasClearanceAhead && hasClearanceHere)
 		{
-			if (tightGapBlockTimer <= 0.f)
-			{
-				DebugLog::Line(
-					"TightGap blocked dir=%.0f probe=%.1f",
-					gapDirection,
-					gapProbe);
-			}
-
 			tightGapBlockTimer = tightGapBlockHold;
 			tightGapBlockDirection = gapDirection;
 
@@ -3085,30 +2921,8 @@ bool PlayerController::TryBreakWall(const GameObject& other)
 		return false;
 	}
 
-	// 調査用。壊せるはずの壁に触れているのに壊せない理由を残す。
-	// 毎フレーム来るので 0.25 秒に 1 行に間引く
-	const auto logReason = [this](const char* reason, const float value)
-		{
-			if (playTimer - lastBreakLogTime < 0.25f)
-			{
-				return;
-			}
-
-			lastBreakLogTime = playTimer;
-
-			DebugLog::Line(
-				"BreakWall %s value=%.1f dash=%d dir=%.0f slide=%d ground=%d",
-				reason,
-				value,
-				isDashing ? 1 : 0,
-				dashDirection,
-				isSliding ? 1 : 0,
-				isGrounded ? 1 : 0);
-		};
-
 	if (!isDashing)
 	{
-		logReason("skip:notDashing", 0.f);
 		return false;
 	}
 
@@ -3144,7 +2958,6 @@ bool PlayerController::TryBreakWall(const GameObject& other)
 
 	if (overlapY < breakOverlapMargin)
 	{
-		logReason("skip:overlapY", overlapY);
 		return false;
 	}
 
@@ -3159,7 +2972,6 @@ bool PlayerController::TryBreakWall(const GameObject& other)
 
 	if (dashDirection * towardWall <= 0.f)
 	{
-		logReason("skip:direction", towardWall);
 		return false;
 	}
 
@@ -3170,12 +2982,6 @@ bool PlayerController::TryBreakWall(const GameObject& other)
 	// 破棄済みのポインタをたどってしまう
 	groundContacts.erase(&other);
 	isTouchingGround = !groundContacts.empty();
-
-	DebugLog::Line(
-		"BreakWall OK overlapY=%.1f dir=%.0f slide=%d",
-		overlapY,
-		dashDirection,
-		isSliding ? 1 : 0);
 
 	return true;
 }
@@ -3247,11 +3053,6 @@ void PlayerController::OnCollisionEnter2D(
 			velocity.x = 0.f;
 			rb->SetVelocity(velocity);
 		}
-
-		DebugLog::Line(
-			"SlideHitWall -> crouch dir=%.0f ground=%d",
-			slideDirection,
-			isGrounded ? 1 : 0);
 	}
 
 	// 壁を壊す能力を持っているか記録する
@@ -3368,7 +3169,7 @@ void PlayerController::RespawnAtCheckPoint()
 
 	if (rb != nullptr)
 	{
-		SetGravityFrom(normalGravity, "L1810");
+		rb->SetGravity(normalGravity);
 		rb->SetVelocity({ 0.0f, 0.0f });
 		rb->SetAngularVel(0.f);
 		rb->Wake();
@@ -3412,7 +3213,7 @@ void PlayerController::RespawnAtInitialPosition()
 	// 落下中の速度や猶予移動の重力設定をリセットする。
 	if (rb != nullptr)
 	{
-		SetGravityFrom(normalGravity, "L1855");
+		rb->SetGravity(normalGravity);
 		rb->SetVelocity({ 0.0f, 0.0f });
 		rb->SetAngularVel(0.0f);
 		rb->Wake();
@@ -3719,7 +3520,7 @@ void PlayerController::WarpToPosition(const DirectX::XMFLOAT3& position)
 
 	if (rb != nullptr)
 	{
-		SetGravityFrom(normalGravity, "L2165");
+		rb->SetGravity(normalGravity);
 		rb->SetVelocity({ 0.0f,0.0f });
 		rb->SetAngularVel(0.0f);
 		rb->Wake();

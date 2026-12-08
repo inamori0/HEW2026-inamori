@@ -198,48 +198,6 @@ void App::DebugTextRender(Scene& scene, float deltaTime)
 	{
 		textRenderer.DebugLine(TextColor::Yellow, "EDIT MODE - game stopped (F1 > Play)");
 	}
-
-	// 壁のぼりの調査用。プレイヤーの状態を出す
-	for (auto& go : scene.GetObjects())
-	{
-		const auto* player = go->GetComponent<PlayerController>();
-
-		if (player == nullptr)
-		{
-			continue;
-		}
-
-		textRenderer.DebugLine(
-			TextColor::Cyan,
-			"dash %d  ground %d  wall %d (n %.0f)  climb %d  ceil %d",
-			player->IsDashing() ? 1 : 0,
-			player->IsGrounded() ? 1 : 0,
-			player->IsTouchingWallDebug() ? 1 : 0,
-			player->GetWallNormalXDebug(),
-			player->IsWallClimbingDebug() ? 1 : 0,
-			player->IsTouchingCeilingDebug() ? 1 : 0);
-
-		textRenderer.DebugLine(
-			TextColor::Cyan,
-			"dir %.0f  kicklock %.2f  contacts %d  stamina %.0f%%  hang %.2f",
-			player->GetDashDirection(),
-			player->GetWallKickLockTimer(),
-			player->GetContactCountDebug(),
-			player->GetStaminaRatio() * 100.f,
-			player->GetCeilingHangTimerDebug());
-
-		textRenderer.DebugLine(
-			TextColor::Cyan,
-			"vy %.0f  grav %.0f  loop %d  walltop %d  knock %d  slide %d",
-			player->GetVelocityYDebug(),
-			player->GetGravityDebug(),
-			player->IsLoopMovementDebug() ? 1 : 0,
-			player->IsWallTopTransitioningDebug() ? 1 : 0,
-			player->IsCeilingKnockbackDebug() ? 1 : 0,
-			player->IsSlidingDebug() ? 1 : 0);
-
-		break;
-	}
 }
 
 void App::DrawTextLabels(Scene& scene)

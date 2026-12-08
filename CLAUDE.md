@@ -127,6 +127,4 @@ msbuild "Framework\DXPractice.vcxproj" /p:Configuration=Debug /p:Platform=x64 /m
 
 - 落ちる床とスライディングの組み合わせの挙動（保留中）
 - 角の引っかかり：押し上げるか、一定時間だけ判定を切るか未決
-- デバッグ用のログ・画面表示・`SetGravityFrom` ラッパーの撤去
 - 残像スプライトに白いふちを付けるかどうか未決
-- `CheckpointEffectComponent.h` が未使用のまま残っている

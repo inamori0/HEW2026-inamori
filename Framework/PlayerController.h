@@ -45,28 +45,9 @@ public:
 	bool IsDashing() const { return isDashing; }
 	bool IsFacingRight() const { return isFacingRight; }
 
-	// 画面に出す調査用。壁のぼりに入れないときの原因を見るため
 	bool IsGrounded() const { return isGrounded; }
-	bool IsTouchingWallDebug() const { return debugTouchingWall; }
-	bool IsTouchingCeilingDebug() const { return debugTouchingCeiling; }
-	bool IsWallClimbingDebug() const { return debugWallClimbing; }
-	float GetWallNormalXDebug() const { return debugWallNormalX; }
 	float GetDashDirection() const { return dashDirection; }
 	float GetWallKickLockTimer() const { return wallKickLockTimer; }
-	float GetCeilingHangTimerDebug() const { return ceilingHangTimer; }
-	bool IsWallTopTransitioningDebug() const { return isWallTopTransitioning; }
-	bool IsCeilingKnockbackDebug() const { return isCeilingKnockback; }
-	bool IsSlidingDebug() const { return isSliding; }
-	bool IsLoopMovementDebug() const
-	{
-		return movementMode == MovementMode::Loop;
-	}
-	float GetVelocityYDebug() const;
-	float GetGravityDebug() const;
-	int GetContactCountDebug() const
-	{
-		return static_cast<int>(groundContacts.size());
-	}
 
 	float GetHP() const { return hp; }
 	float GetMaxHP() const { return maxHP; }
@@ -295,24 +276,6 @@ private:
 	// 落ちている間だけ重力を強くする
 	void ApplyFallGravity();
 
-	// 調査用：重力を変えた場所を記録しながら設定する
-	void SetGravityFrom(float value, const char* source);
-
-	// 調査用：状態が変わったらログへ書き出す
-	void LogState(float deltaTime);
-
-	const char* gravitySource = "-";
-	float logTimer = 0.f;
-	float floatTimer = 0.f;
-	bool hasLoggedFloat = false;
-	bool prevDashing = false;
-	bool prevGrounded = false;
-	bool prevSliding = false;
-	bool prevWallTop = false;
-	bool prevKnockback = false;
-	bool prevClimbing = false;
-	bool prevCeilingHang = false;
-
 	// 立ち上がれる高さが頭上にあるか（スライディングの延長に使う）
 	bool HasHeadroomToStand() const;
 
@@ -356,9 +319,6 @@ private:
 	// タイルの角では、横の壁なのに上下向きの法線が出ることがあるため
 	// ダッシュで壊せる壁なら壊す。壊したら true
 	bool TryBreakWall(const GameObject& other);
-
-	// 調査用のログを間引くための時刻
-	mutable float lastBreakLogTime = -1.f;
 
 	bool IsFloorContact(const GameObject& other) const;
 	bool IsCeilingContact(const GameObject& other) const;
@@ -477,11 +437,9 @@ private:
 	// 壁のぼり中に壁へ押しつける速さ（接触を切らさないため）
 	float wallStickSpeed = 60.f;
 
-	// 画面に出す調査用の状態
-	bool debugTouchingWall = false;
-	bool debugTouchingCeiling = false;
-	bool debugWallClimbing = false;
-	float debugWallNormalX = 0.f;
+	// 直前のフレームで壁のぼりをしていたか。
+	// 空中でもダッシュキーを離した瞬間に解除してよいかの判断に使う
+	bool wasWallClimbing = false;
 
 	// 壁のぼり中に天井へぶつかった：滞空が終わったらダッシュを解除する
 	bool endDashAfterCeilingHang = false;

@@ -21,7 +21,6 @@
 #include "SpeedBoostComponent.h"
 #include "WarpComponent.h"
 #include "StaminaComponent.h"
-#include "DebugLog.h"
 #include "FallingFloorComponent.h"
 #include "AutoTileComponent.h"
 #include "CameraController.h"
@@ -386,24 +385,12 @@ void EditorUI::ToggleVisible()
 
 void EditorUI::ToggleVisible(SceneManager& sceneManager)
 {
-	DebugLog::Line(
-		"F1 enter visible=%d mode=%s transition=%d",
-		isVisible ? 1 : 0,
-		mode == Mode::EDIT ? "EDIT" : "PLAY",
-		sceneManager.IsTransitioning() ? 1 : 0);
-
 	if (isVisible)
 	{
 		// 編集モードならプレイモードへ戻す
 		if (mode == Mode::EDIT)
 		{
 			EnterPlayMode(sceneManager);
-
-			DebugLog::Line(
-				"F1 afterPlay mode=%s saveValid=%d msg=%s",
-				mode == Mode::EDIT ? "EDIT" : "PLAY",
-				saveValid ? 1 : 0,
-				saveMessage.c_str());
 		}
 
 		// EnterPlayMode は途中で抜けることがあるので、
