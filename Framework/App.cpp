@@ -116,6 +116,12 @@ void App::Update(float deltaTime)
 
 void App::HandleInput(float deltaTime)
 {
+	// 全画面の切替はエディタと関係なく、遊ぶ人も使うのでリリースでも効かせる
+	if (wnd.keyboard.KeyIsTriggered(VK_F11))
+	{
+		wnd.ToggleFullscreen();
+	}
+
 #ifndef NDEBUG
 	if (wnd.keyboard.KeyIsTriggered(VK_F1))
 	{

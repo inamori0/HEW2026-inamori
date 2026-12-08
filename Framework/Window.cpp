@@ -112,6 +112,53 @@ Renderer& Window::GetRenderer()
 	return *renderer;
 }
 
+void Window::ToggleFullscreen()
+{
+	if (!isFullscreen)
+	{
+		GetWindowRect(hWnd, &windowedRect);
+
+		// 今ウィンドウがある画面いっぱいに広げる（画面が 2 枚あっても、いる方の画面）
+		MONITORINFO monitor = {};
+		monitor.cbSize = sizeof(monitor);
+		GetMonitorInfoW(MonitorFromWindow(hWnd, MONITOR_DEFAULTTONEAREST), &monitor);
+
+		// タイトルバーと枠を消す
+		SetWindowLongPtrW(hWnd, GWL_STYLE, WS_POPUP | WS_VISIBLE);
+		SetWindowPos(
+			hWnd,
+			HWND_TOP,
+			monitor.rcMonitor.left,
+			monitor.rcMonitor.top,
+			monitor.rcMonitor.right - monitor.rcMonitor.left,
+			monitor.rcMonitor.bottom - monitor.rcMonitor.top,
+			SWP_FRAMECHANGED | SWP_NOOWNERZORDER);
+	}
+	else
+	{
+		SetWindowLongPtrW(hWnd, GWL_STYLE, WINDOW_STYLE | WS_VISIBLE);
+		SetWindowPos(
+			hWnd,
+			nullptr,
+			windowedRect.left,
+			windowedRect.top,
+			windowedRect.right - windowedRect.left,
+			windowedRect.bottom - windowedRect.top,
+			SWP_FRAMECHANGED | SWP_NOZORDER | SWP_NOOWNERZORDER);
+	}
+
+	isFullscreen = !isFullscreen;
+
+	// マウスの座標変換（ClientToLogic）と描き込む先の大きさを、新しい大きさに合わせる。
+	// 論理座標（1920×1080）の作りはそのままなので、ゲームやエディタの側は何も変えなくていい
+	RECT client;
+	GetClientRect(hWnd, &client);
+	clientW = std::max(1L, client.right - client.left);
+	clientH = std::max(1L, client.bottom - client.top);
+
+	renderer->ResizeBackBuffer(clientW, clientH);
+}
+
 HWND Window::GetHwnd() const
 {
 	return hWnd;
@@ -226,7 +273,8 @@ LRESULT Window::HandleMsg(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam)
 		// ここで捨てると、エディターを開いたあとは
 		// ウィンドウにフォーカスが移った時点で F1 が届かなくなり、
 		// 編集モードから抜けられなくなる
-		if (editorKeys && wParam != VK_F1)
+		// F11（全画面の切替）も同じ理由で通す
+		if (editorKeys && wParam != VK_F1 && wParam != VK_F11)
 		{
 			break;
 		}

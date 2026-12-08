@@ -79,6 +79,10 @@ public:
 	// 描く範囲をウィンドウ全体に戻す
 	void SetViewportFull();
 
+	// ウィンドウの大きさが変わったとき（全画面の切替）に、描き込む先の大きさを合わせる。
+	// 合わせないと、小さいバッファが引き伸ばされてぼやける
+	void ResizeBackBuffer(int width, int height);
+
 	// 現在のビュー行列と 2D 用の正射影から、画面に映っている範囲を求める
 	ViewRect2D GetViewRect2D() const;
 

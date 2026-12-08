@@ -44,6 +44,11 @@ public:
 
 	Renderer& GetRenderer();
 
+	// 枠なしの全画面とウィンドウを切り替える（F11）。
+	// 画面の解像度は変えず、ウィンドウを画面いっぱいに広げるだけにする。
+	// こうすると別のウィンドウへ切り替えても最小化されない
+	void ToggleFullscreen();
+
 	HWND GetHwnd() const;
 
 public:
@@ -71,5 +76,10 @@ private:
 	int height;
 	int clientW;
 	int clientH;
+
+	bool isFullscreen = false;
+
+	// 全画面にする前のウィンドウの位置と大きさ。戻すときに使う
+	RECT windowedRect = {};
 	std::optional<Renderer> renderer;
 };

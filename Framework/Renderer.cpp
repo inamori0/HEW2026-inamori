@@ -47,6 +47,17 @@ Renderer::Renderer(HWND hWnd, int width, int height, int bufferWidth, int buffer
 		&pContext
 	);
 
+	// DirectX が最初から持っている Alt+Enter の全画面切替を止める。
+	// あちらは画面の解像度ごと切り替える方式で、F11 の枠なし全画面と
+	// 取り合いになるうえ、別のウィンドウへ移ると最小化されてしまう
+	{
+		Microsoft::WRL::ComPtr<IDXGIFactory> pFactory;
+		if (SUCCEEDED(pSwapChain->GetParent(__uuidof(IDXGIFactory), &pFactory)))
+		{
+			pFactory->MakeWindowAssociation(hWnd, DXGI_MWA_NO_ALT_ENTER);
+		}
+	}
+
 	// render target view
 	Microsoft::WRL::ComPtr<ID3D11Resource> pBackBuffer;
 	pSwapChain->GetBuffer(0, __uuidof(ID3D11Resource), &pBackBuffer);
@@ -282,6 +293,53 @@ void Renderer::SetViewportFull()
 		0.f,
 		static_cast<float>(screenWidth),
 		static_cast<float>(screenHeight));
+}
+
+void Renderer::ResizeBackBuffer(const int width, const int height)
+{
+	if (width <= 0 || height <= 0 ||
+		(width == backBufferWidth && height == backBufferHeight))
+	{
+		return;
+	}
+
+	// ResizeBuffers は、バッファを指しているものが残っていると失敗する。
+	// 描き込み先の指定を外し、ビューも一度捨ててから大きさを変える
+	pContext->OMSetRenderTargets(0, nullptr, nullptr);
+	pRTV.Reset();
+	pDSV.Reset();
+	pContext->Flush();
+
+	pSwapChain->ResizeBuffers(0, static_cast<UINT>(width), static_cast<UINT>(height), DXGI_FORMAT_UNKNOWN, 0);
+
+	Microsoft::WRL::ComPtr<ID3D11Resource> pBackBuffer;
+	pSwapChain->GetBuffer(0, __uuidof(ID3D11Resource), &pBackBuffer);
+	pDevice->CreateRenderTargetView(pBackBuffer.Get(), nullptr, &pRTV);
+
+	// 深度バッファも同じ大きさでないと、描き込み先として一緒に使えない
+	Microsoft::WRL::ComPtr<ID3D11Texture2D> pDepthStencil;
+	D3D11_TEXTURE2D_DESC dtDesc = {};
+	dtDesc.Width = static_cast<UINT>(width);
+	dtDesc.Height = static_cast<UINT>(height);
+	dtDesc.MipLevels = 1;
+	dtDesc.ArraySize = 1;
+	dtDesc.Format = DXGI_FORMAT_D32_FLOAT;
+	dtDesc.SampleDesc.Count = 1;
+	dtDesc.SampleDesc.Quality = 0;
+	dtDesc.Usage = D3D11_USAGE_DEFAULT;
+	dtDesc.BindFlags = D3D11_BIND_DEPTH_STENCIL;
+	pDevice->CreateTexture2D(&dtDesc, nullptr, &pDepthStencil);
+
+	D3D11_DEPTH_STENCIL_VIEW_DESC dsvDesc = {};
+	dsvDesc.Format = DXGI_FORMAT_D32_FLOAT;
+	dsvDesc.ViewDimension = D3D11_DSV_DIMENSION_TEXTURE2D;
+	dsvDesc.Texture2D.MipSlice = 0;
+	pDevice->CreateDepthStencilView(pDepthStencil.Get(), &dsvDesc, &pDSV);
+
+	pContext->OMSetRenderTargets(1, pRTV.GetAddressOf(), pDSV.Get());
+
+	backBufferWidth = width;
+	backBufferHeight = height;
 }
 
 ViewRect2D Renderer::GetViewRect2D() const
