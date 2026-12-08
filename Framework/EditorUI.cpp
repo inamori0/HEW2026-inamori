@@ -25,6 +25,7 @@
 #include "AutoTileComponent.h"
 #include "CameraController.h"
 #include "StageAreas.h"
+#include "HudLayout.h"
 
 namespace
 {
@@ -342,7 +343,12 @@ void EditorUI::Draw(SceneManager& sceneManager, Camera2D& camera)
 		HandleCamPan(camera);
 		HandleCamZoom();
 		HandleAreaTool(camera);
-		HandleViewportMouse(*scene, camera);
+
+		// ゲージはワールドの物より手前に見えているので、先につかめるようにする
+		if (!HandleHudDrag())
+		{
+			HandleViewportMouse(*scene, camera);
+		}
 
 		// 編集中はゲームが止まっていてコンポーネントの Update が来ないので、
 		// タイルの繋がりはここで更新する
@@ -359,6 +365,7 @@ void EditorUI::Draw(SceneManager& sceneManager, Camera2D& camera)
 		DrawColliderOutlines(*scene, camera);
 		DrawRectPreview(camera);
 		DrawBrushPreview(camera);
+		DrawHudOverlay();
 	}
 
 	if (selectedObject)
@@ -2888,6 +2895,104 @@ void EditorUI::DrawRectPreview(const Camera2D& camera)
 }
 
 // エリア（ステージの区画）とカメラの設定ウィンドウ
+bool EditorUI::HandleHudDrag()
+{
+	// ゲージを描いていないシーン（タイトルなど）では大きさが 0 のまま。
+	// 編集モード以外で動かすと、プレイ中のクリックと取り合いになる
+	if (!IsEditMode() || HudLayout::staminaGaugeSize.x <= 0.f)
+	{
+		isHudDragging = false;
+		return false;
+	}
+
+	// ゲージの位置は画面の論理ピクセル（1920×1080）なので、
+	// マウスの位置もウィンドウの実ピクセルからそちらへ直す
+	const ImGuiIO& io = ImGui::GetIO();
+	const DirectX::XMFLOAT2 ratio = LogicPerClientPixel();
+	const DirectX::XMFLOAT2 mouse = { io.MousePos.x * ratio.x, io.MousePos.y * ratio.y };
+
+	if (isHudDragging)
+	{
+		if (!ImGui::IsMouseDown(ImGuiMouseButton_Left))
+		{
+			isHudDragging = false;
+			return true;
+		}
+
+		const DirectX::XMFLOAT2 size = HudLayout::staminaGaugeSize;
+
+		// 画面の外へ出すと、つかみ直せなくなる。
+		// 1px 単位にそろえるのは、文字が半端な位置でにじまないようにするため
+		HudLayout::staminaGauge =
+		{
+			std::round(std::clamp(mouse.x - hudDragGrab.x, 0.f, WIN_WIDTH - size.x)),
+			std::round(std::clamp(mouse.y - hudDragGrab.y, 0.f, WIN_HEIGHT - size.y))
+		};
+		return true;
+	}
+
+	if (io.WantCaptureMouse || !ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+	{
+		return false;
+	}
+
+	const DirectX::XMFLOAT2 pos = HudLayout::staminaGauge;
+	const DirectX::XMFLOAT2 size = HudLayout::staminaGaugeSize;
+
+	const bool isInside =
+		mouse.x >= pos.x && mouse.x <= pos.x + size.x &&
+		mouse.y >= pos.y && mouse.y <= pos.y + size.y;
+
+	if (!isInside)
+	{
+		return false;
+	}
+
+	isHudDragging = true;
+	hudDragGrab = { mouse.x - pos.x, mouse.y - pos.y };
+	return true;
+}
+
+void EditorUI::DrawHudOverlay()
+{
+	if (!IsEditMode() || HudLayout::staminaGaugeSize.x <= 0.f)
+	{
+		return;
+	}
+
+	// どこをつかめば動くのか分かるように、ゲージを枠で囲む
+	const DirectX::XMFLOAT2 ratio = LogicPerClientPixel();
+	const DirectX::XMFLOAT2 pos = HudLayout::staminaGauge;
+	const DirectX::XMFLOAT2 size = HudLayout::staminaGaugeSize;
+
+	const ImVec2 topLeft = { pos.x / ratio.x, pos.y / ratio.y };
+	const ImVec2 bottomRight = { (pos.x + size.x) / ratio.x, (pos.y + size.y) / ratio.y };
+
+	ImDrawList* drawList = ImGui::GetForegroundDrawList();
+	const ImU32 color = isHudDragging
+		? IM_COL32(255, 255, 255, 255)
+		: IM_COL32(80, 200, 255, 220);
+
+	drawList->AddRect(topLeft, bottomRight, color, 0.f, 0, 2.f);
+	drawList->AddText({ topLeft.x, topLeft.y - ImGui::GetFontSize() - 2.f }, color, "スタミナゲージ");
+
+	// 数値でも合わせられるようにする。ドラッグだけだと 1px の調整がしづらい
+	ImGui::SetNextWindowSize({ 300.f, 0.f }, ImGuiCond_FirstUseEver);
+
+	if (ImGui::Begin("画面の UI"))
+	{
+		ImGui::TextDisabled("画面上の枠をドラッグで移動");
+		ImGui::DragFloat2("スタミナゲージ", &HudLayout::staminaGauge.x, 1.f, 0.f, static_cast<float>(WIN_WIDTH), "%.0f");
+
+		if (ImGui::Button("元の位置に戻す"))
+		{
+			HudLayout::staminaGauge = HudLayout::defaultStaminaGauge;
+		}
+	}
+
+	ImGui::End();
+}
+
 void EditorUI::DrawAreaWindow(Scene& scene)
 {
 	if (!showAreaWindow)

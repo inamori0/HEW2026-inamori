@@ -13,6 +13,7 @@
 #include "StaminaComponent.h"
 #include "CameraController.h"
 #include "StageAreas.h"
+#include "HudLayout.h"
 #include "SpeedBoostComponent.h"
 #include "Rigidbody2DComponent.h"
 #include "WarpComponent.h"
@@ -352,6 +353,13 @@ SceneLayout::Result SceneLayout::Save(const Scene& scene, const std::string& sce
 		text += " \"backgrounds\": " + backgroundsJson.dump() + ",\n";
 	}
 
+	// 画面に重ねる UI の位置。編集モードで動かしたものを残す
+	{
+		nlohmann::ordered_json hudJson;
+		hudJson["staminaGauge"] = Float2ToJson(HudLayout::staminaGauge);
+		text += " \"hud\": " + hudJson.dump() + ",\n";
+	}
+
 	// カメラのエリアを保存する
 	text += " \"areas\": [\n";
 	for (size_t i = 0; i < StageAreas::areas.size(); i++)
@@ -439,6 +447,19 @@ SceneLayout::Result SceneLayout::Load(Scene& scene, const std::string& sceneName
 		result.valid = false;
 		result.message = "読み込み失敗：JSON の形式が不正です（" + path.string() + "）";
 		return result;
+	}
+
+	// 画面に重ねる UI の位置を読み込む。
+	// 無ければ既定の位置に戻す（前に読んだシーンの位置を引き継がないため）
+	HudLayout::staminaGauge = HudLayout::defaultStaminaGauge;
+
+	if (const auto hudIt = root.find("hud");
+		hudIt != root.end() && hudIt->is_object())
+	{
+		if (const auto it = hudIt->find("staminaGauge"); it != hudIt->end())
+		{
+			JsonToFloat2(*it, HudLayout::staminaGauge);
+		}
 	}
 
 	// カメラのエリアを読み込む（無ければエリア無しとして扱う）

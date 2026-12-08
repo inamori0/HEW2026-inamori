@@ -21,6 +21,7 @@
 #include "SpeedBoostComponent.h"
 #include "PlayerController.h"
 #include "StageLayout.h"
+#include "HudLayout.h"
 
 void GameScene::OnEnter()
 {
@@ -161,10 +162,23 @@ void GameScene::OnDrawUI(TextRenderer& text)
 
 	//UTF-8の「■」
 	constexpr char segment[] = "\xE2\x96\xA0";
-	constexpr float scale = 2.0f;
+	// 以前は 2.0 倍で描いていたが、画面の文字にもプレイ中のズーム（0.65）が
+	// かかっていたので、実際には 2.0 / 0.65 ≒ 3.08 倍に見えていた。
+	// ズームを外したので、見た目の大きさをそろえて 3 倍にする
+	constexpr float scale = 3.0f;
 
-	const float segmentWidth = text.Measure(segment, scale).x;
-	const float spacing = 2.0f;
+	const DirectX::XMFLOAT2 segmentSize = text.Measure(segment, scale);
+	const float segmentWidth = segmentSize.x;
+	const float spacing = 3.0f;
+
+	// 位置は編集モードで動かせるように HudLayout から取る。
+	// 大きさはエディタがドラッグの当たりに使うので、描くたびに知らせておく
+	const DirectX::XMFLOAT2 gaugePos = HudLayout::staminaGauge;
+	HudLayout::staminaGaugeSize =
+	{
+		segmentCount * (segmentWidth + spacing) - spacing,
+		segmentSize.y
+	};
 
 	const DirectX::XMFLOAT4 emptyColor = { 0.2f,0.2f,0.2f,1.0f };
 
@@ -180,7 +194,7 @@ void GameScene::OnDrawUI(TextRenderer& text)
 
 		text.DrawScreen(
 			segment,
-			{ 350.0f+i*(segmentWidth+spacing),190.0f},
+			{ gaugePos.x+i*(segmentWidth+spacing),gaugePos.y},
 			filled?staminaColor:emptyColor,
 			scale,
 			TextAlign::Left

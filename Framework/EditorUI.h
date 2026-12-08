@@ -157,6 +157,11 @@ private:
 	// プレイ中のカメラ描画範囲を枠で示す
 	void DrawCameraView(Scene& scene, const Camera2D& camera);
 
+	// 画面に重ねる UI（スタミナゲージ）を編集モードで動かす。
+	// つかんでいる間は true を返し、その間はオブジェクトの選択やドラッグをさせない
+	bool HandleHudDrag();
+	void DrawHudOverlay();
+
 	// 隠しブロックの場所を編集モードだけで示す
 	void DrawHiddenBlocks(Scene& scene, const Camera2D& camera);
 
@@ -298,6 +303,12 @@ private:
 
 	// 物理のデバッグ表示（普段は出さない）
 	bool showDebugWindow = false;
+
+	// スタミナゲージをつかんで動かしている最中か
+	bool isHudDragging = false;
+
+	// つかんだ場所が、ゲージの左上からどれだけ離れているか（論理ピクセル）
+	DirectX::XMFLOAT2 hudDragGrab = {};
 
 	// 編集モードに入った直後にプレイヤーを選ぶ
 	bool selectPlayerOnNextDraw = true;

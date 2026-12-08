@@ -161,7 +161,13 @@ void App::Draw(float deltaTime)
 		{
 			DebugRender(*scene);
 		}
-		DebugTextRender(*scene, deltaTime);
+
+		// fps などの文字はプレイ中は邪魔になるので、F1 でエディタを
+		// 開いているときだけ出す。動きがおかしいときに fps を見たければ F1
+		if (editor.IsVisible())
+		{
+			DebugTextRender(*scene, deltaTime);
+		}
 		scene->OnDrawUI(textRenderer);
 	}
 
