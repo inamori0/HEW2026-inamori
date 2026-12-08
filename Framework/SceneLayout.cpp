@@ -18,6 +18,7 @@
 #include "Rigidbody2DComponent.h"
 #include "WarpComponent.h"
 #include "FallingFloorComponent.h"
+#include "LookSettings.h"
 
 namespace
 {
@@ -73,7 +74,8 @@ namespace
 
 std::string SceneLayout::GetPath(const std::string& sceneName)
 {
-	return std::string(SCENE_DIR) + sceneName + ".json";
+	// 見た目ごとに別のファイルを読み書きする（LookSettings.h）
+	return std::string(SCENE_DIR) + sceneName + Look::SceneSuffix() + ".json";
 }
 
 SceneLayout::Result SceneLayout::Save(const Scene& scene, const std::string& sceneName)
@@ -433,9 +435,17 @@ SceneLayout::Result SceneLayout::Save(const Scene& scene, const std::string& sce
 SceneLayout::Result SceneLayout::Load(Scene& scene, const std::string& sceneName)
 {
 	Result result;
-	const std::filesystem::path path = GetPath(sceneName);
+	std::filesystem::path path = GetPath(sceneName);
 
 	std::error_code errCode;
+
+	// 見た目２以降のファイルがまだ無ければ、見た目１のファイルを読む。
+	// 最初は見た目１のステージのコピーから始めて、保存したときに別のファイルにするため
+	if (!std::filesystem::exists(path, errCode) && Look::current != 1)
+	{
+		path = std::string(SCENE_DIR) + sceneName + ".json";
+	}
+
 	if (!std::filesystem::exists(path, errCode))
 	{
 		result.message = "シーンJSONなし(" + path.string() + ")";

@@ -87,6 +87,20 @@ msbuild "Framework\DXPractice.vcxproj" /p:Configuration=Debug /p:Platform=x64 /m
 
 ---
 
+## 見た目の切り替え（見た目１／見た目２）
+
+2 つの案を見比べて 1 つに決めるための仕組み（`Framework/LookSettings.h`）。
+エディタのツールバーの「見た目」で切り替える。見た目ごとに
+**ステージとカメラの設定も別**（シーンの JSON を見た目ごとに分けている）。
+
+- 見た目１：`assets/scenes/Game.json`、見た目２：`Game_look2.json`
+- 見た目２の JSON が無いうちは見た目１の JSON を読む（最初はコピーから始まる）
+- 選んでいる見た目は `assets/look.json` に残り、次の起動もそこから始まる
+- 見た目２の絵は `assets/look2/` に置く。絵を見た目で分けるときは
+  `Look::current` を見る（例：`PrefabRegistry.cpp` のプレイヤー、`AfterImageComponent.h`）
+
+---
+
 ## 罠（実際に踏んだもの）
 
 **Pillow の `getbbox()` の下端は排他的。** `bbox[3]` は最終行の次。

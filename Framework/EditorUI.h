@@ -113,6 +113,9 @@ private:
 	void EnterPlayMode(SceneManager& sceneManager);
 	void EnterEditMode(SceneManager& sceneManager);
 
+	// 見た目を切り替える。今の見た目のステージを保存してから、シーンを読み直す
+	void SwitchLook(SceneManager& sceneManager, int look);
+
 	bool CanEditViewport() const
 	{
 		return mode == Mode::EDIT || isPaused;

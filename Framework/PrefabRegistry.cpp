@@ -26,6 +26,7 @@
 #include "AccelerationDeviceComponent.h"
 #include "AfterImageComponent.h"
 #include "SpikeComponent.h"
+#include "LookSettings.h"
 
 void RegisterPrefabs()
 {
@@ -48,48 +49,70 @@ void RegisterPrefabs()
 		auto& anim = object.AddComponent<AnimatorComponent>(object.GetRenderer());
 		anim.SetRenderLayer(RenderLayer::Player);
 		anim.SetSortOrder(0);
-		//待機中に表示する
-		// 待機（4 コマ）
-		anim.AddAnimation("StaticRight", L"../../assets/player/player_idle_r.png", L"../../assets/player/player_idle_r.json");
-		anim.AddAnimation("StaticLeft",  L"../../assets/player/player_idle_l.png", L"../../assets/player/player_idle_l.json");
 
-		// 歩き（8 コマ）
-		anim.AddAnimation("WalkRight", L"../../assets/player/player_walk_r.png", L"../../assets/player/player_walk_r.json");
-		anim.AddAnimation("WalkLeft",  L"../../assets/player/player_walk_l.png", L"../../assets/player/player_walk_l.json");
+		if (Look::current == 2)
+		{
+			// 見た目２：ダンゴムシ（tools/build_dango.py が作る 1 コマの絵）。
+			// PlayerController は待機・歩き・ジャンプ・ダッシュ・スライディングの
+			// 名前でアニメを切り替えるので、どの名前にも同じ絵を入れておく
+			static constexpr const char* names[] = { "Static", "Walk", "Jump", "Dash", "Slide" };
 
-		// ジャンプ（かがむ → 上昇 → 落下の 3 コマ）
-		anim.AddAnimation("JumpRight", L"../../assets/player/player_jump_r.png", L"../../assets/player/player_jump_r.json");
-		anim.AddAnimation("JumpLeft",  L"../../assets/player/player_jump_l.png", L"../../assets/player/player_jump_l.json");
+			for (const char* name : names)
+			{
+				const std::string right = std::string(name) + "Right";
+				const std::string left = std::string(name) + "Left";
 
-		// ダッシュ（前傾の 6 コマ）
-		anim.AddAnimation("DashRight", L"../../assets/player/player_dash_r.png", L"../../assets/player/player_dash_r.json");
-		anim.AddAnimation("DashLeft",  L"../../assets/player/player_dash_l.png", L"../../assets/player/player_dash_l.json");
+				anim.AddAnimation(right, L"../../assets/look2/player/dango_r.png", L"../../assets/look2/player/dango_r.json");
+				anim.AddAnimation(left, L"../../assets/look2/player/dango_l.png", L"../../assets/look2/player/dango_l.json");
+				anim.SetAnimationRange(right, 0, 0, 1.0f, true);
+				anim.SetAnimationRange(left, 0, 0, 1.0f, true);
+			}
+		}
+		else
+		{
+			//待機中に表示する
+			// 待機（4 コマ）
+			anim.AddAnimation("StaticRight", L"../../assets/player/player_idle_r.png", L"../../assets/player/player_idle_r.json");
+			anim.AddAnimation("StaticLeft",  L"../../assets/player/player_idle_l.png", L"../../assets/player/player_idle_l.json");
 
-		// スライディング
-		anim.AddAnimation("SlideRight", L"../../assets/player/player_slide_r.png", L"../../assets/player/player_slide_r.json");
-		anim.AddAnimation("SlideLeft",  L"../../assets/player/player_slide_l.png", L"../../assets/player/player_slide_l.json");
+			// 歩き（8 コマ）
+			anim.AddAnimation("WalkRight", L"../../assets/player/player_walk_r.png", L"../../assets/player/player_walk_r.json");
+			anim.AddAnimation("WalkLeft",  L"../../assets/player/player_walk_l.png", L"../../assets/player/player_walk_l.json");
 
-		// 待機はゆっくりループ
-		// 待機は 8 コマ。呼吸と尻尾の振りを入れたぶん増やしてある
-		anim.SetAnimationRange("StaticRight", 0, 7, 9.0f, true);
-		anim.SetAnimationRange("StaticLeft",  0, 7, 9.0f, true);
+			// ジャンプ（かがむ → 上昇 → 落下の 3 コマ）
+			anim.AddAnimation("JumpRight", L"../../assets/player/player_jump_r.png", L"../../assets/player/player_jump_r.json");
+			anim.AddAnimation("JumpLeft",  L"../../assets/player/player_jump_l.png", L"../../assets/player/player_jump_l.json");
 
-		// 歩き
-		anim.SetAnimationRange("WalkRight", 0, 7, 14.0f, true);
-		anim.SetAnimationRange("WalkLeft",  0, 7, 14.0f, true);
+			// ダッシュ（前傾の 6 コマ）
+			anim.AddAnimation("DashRight", L"../../assets/player/player_dash_r.png", L"../../assets/player/player_dash_r.json");
+			anim.AddAnimation("DashLeft",  L"../../assets/player/player_dash_l.png", L"../../assets/player/player_dash_l.json");
 
-		// ジャンプは一度だけ再生し、落下の絵で止める
-		anim.SetAnimationRange("JumpRight", 0, 2, 12.0f, false);
-		anim.SetAnimationRange("JumpLeft",  0, 2, 12.0f, false);
+			// スライディング
+			anim.AddAnimation("SlideRight", L"../../assets/player/player_slide_r.png", L"../../assets/player/player_slide_r.json");
+			anim.AddAnimation("SlideLeft",  L"../../assets/player/player_slide_l.png", L"../../assets/player/player_slide_l.json");
 
-		// ダッシュは速くループ
-		anim.SetAnimationRange("DashRight", 0, 5, 20.0f, true);
-		anim.SetAnimationRange("DashLeft",  0, 5, 20.0f, true);
+			// 待機はゆっくりループ
+			// 待機は 8 コマ。呼吸と尻尾の振りを入れたぶん増やしてある
+			anim.SetAnimationRange("StaticRight", 0, 7, 9.0f, true);
+			anim.SetAnimationRange("StaticLeft",  0, 7, 9.0f, true);
 
-		// スライディングは 8 コマ。しゃがみでも同じ絵を使うので、
-		// 止まっている間も尻尾が振れるようにコマを増やしてある
-		anim.SetAnimationRange("SlideRight", 0, 7, 10.0f, true);
-		anim.SetAnimationRange("SlideLeft",  0, 7, 10.0f, true);
+			// 歩き
+			anim.SetAnimationRange("WalkRight", 0, 7, 14.0f, true);
+			anim.SetAnimationRange("WalkLeft",  0, 7, 14.0f, true);
+
+			// ジャンプは一度だけ再生し、落下の絵で止める
+			anim.SetAnimationRange("JumpRight", 0, 2, 12.0f, false);
+			anim.SetAnimationRange("JumpLeft",  0, 2, 12.0f, false);
+
+			// ダッシュは速くループ
+			anim.SetAnimationRange("DashRight", 0, 5, 20.0f, true);
+			anim.SetAnimationRange("DashLeft",  0, 5, 20.0f, true);
+
+			// スライディングは 8 コマ。しゃがみでも同じ絵を使うので、
+			// 止まっている間も尻尾が振れるようにコマを増やしてある
+			anim.SetAnimationRange("SlideRight", 0, 7, 10.0f, true);
+			anim.SetAnimationRange("SlideLeft",  0, 7, 10.0f, true);
+		}
 
 		// 最初に表示するアニメーションを決める。
 		anim.SetCurrAnimation("StaticRight");

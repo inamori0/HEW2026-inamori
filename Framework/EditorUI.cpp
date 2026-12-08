@@ -26,6 +26,7 @@
 #include "CameraController.h"
 #include "StageAreas.h"
 #include "HudLayout.h"
+#include "LookSettings.h"
 
 namespace
 {
@@ -1274,6 +1275,29 @@ void EditorUI::DrawToolbar(SceneManager& sceneManager)
 		}
 
 		ImGui::EndDisabled();
+
+		// 見た目（LookSettings.h）。ステージとカメラも一緒に切り替わる。
+		// 編集モードだけにする。プレイ中に切り替えると、遊んでいる途中の状態を保存してしまうため
+		ImGui::BeginDisabled(isTransitioning || mode != Mode::EDIT);
+		ImGui::TextUnformatted("見た目");
+
+		for (int look = 1; look <= Look::count; ++look)
+		{
+			ImGui::SameLine();
+
+			if (ImGui::RadioButton(Look::Label(look).c_str(), Look::current == look) &&
+				Look::current != look)
+			{
+				SwitchLook(sceneManager, look);
+			}
+		}
+
+		ImGui::EndDisabled();
+
+		if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+		{
+			ImGui::SetTooltip("見た目ごとに、ステージとカメラの設定も別に保存されます。\n切り替える前に今の見た目を保存します");
+		}
 
 		ImGui::BeginDisabled(isTransitioning);
 		const std::string currScene = sceneManager.GetCurrSceneName();
@@ -2597,6 +2621,59 @@ void EditorUI::EnterPlayMode(SceneManager& sceneManager)
 	isPanning = false;
 	selectedObject = nullptr;
 
+	sceneManager.RequestChange(sceneName);
+}
+
+void EditorUI::SwitchLook(SceneManager& sceneManager, const int look)
+{
+	Scene* scene = sceneManager.GetCurrScene();
+	if (!scene || sceneManager.IsTransitioning() || look == Look::current)
+	{
+		return;
+	}
+
+	// 今の見た目のステージを先に保存する。保存せずに切り替えると、
+	// 読み直したときに編集した分が消える。
+	// 保存の条件は EnterPlayMode と同じ（読み込みに失敗したファイルは上書きしない）
+	const std::string sceneName = sceneManager.GetCurrSceneName();
+	const SceneLayout::Result& load = sceneManager.GetLastLayoutLoad();
+
+	const bool hasLayoutObj = std::ranges::any_of(scene->GetObjects(), [scene](const auto& obj)
+		{
+			return obj->IsLayoutObject() && !scene->IsPendingDestroy(obj.get());
+		});
+
+	if (!load.valid || load.skippedCount > 0)
+	{
+		saveValid = false;
+		saveMessage = "見た目を切り替えられません（" + sceneName + "）：読み込みエラー／スキップがあるため、ファイルを上書きできません";
+		return;
+	}
+
+	if (load.fileFound || hasLayoutObj)
+	{
+		const SceneLayout::Result result = SceneLayout::Save(*scene, sceneName);
+		saveValid = result.valid;
+		saveMessage = result.message;
+
+		if (!result.valid)
+		{
+			return;
+		}
+	}
+
+	Look::current = look;
+	Look::Save();
+
+	// 別のステージになるので、選択や履歴は持ち越さない
+	ClearHistory();
+	CancelRectTool();
+	CancelBrush();
+	selectedObject = nullptr;
+	selectedArea = -1;
+	isDragging = false;
+
+	// 作り直すと、新しい見た目のファイル（無ければ見た目１のファイル）を読む
 	sceneManager.RequestChange(sceneName);
 }
 

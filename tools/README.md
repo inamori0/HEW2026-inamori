@@ -20,6 +20,7 @@ python tools/gen_spike.py        # 針（上下左右）
 python tools/gen_objects.py      # 旗・ゴール・加速装置
 python tools/gen_platform2.py    # 落ちる床・すり抜け床・旗の暗い版・エフェクト
 python tools/gen_bg.py           # 背景（鳥居）
+python tools/build_dango.py      # 見た目２のプレイヤー（ダンゴムシ）
 ```
 
 出力先は `assets/` です。スクリプトが自分で `assets/` に移動するので、
@@ -41,6 +42,7 @@ python tools/gen_bg.py           # 背景（鳥居）
 | `gen_objects.py` | `flag.png`、`flag_wave.png`、`tile_goal.png`、`tile_boost.png` |
 | `gen_platform2.py` | `tile_falling.png`、`tile_oneway.png`、`flag_wave_dark.png`、`fx_ring.png`、`fx_spark.png` |
 | `gen_bg.py` | `haikei.png`（9600×2160） |
+| `build_dango.py` | `assets/look2/player/` のダンゴムシ（左右・JSON・残像7色）。元データは `tools/src/dango.png` |
 
 `preview_*.png` も一緒に出ますが、これは目で確かめるためのもので、
 ゲームでは使いません。
@@ -104,6 +106,15 @@ pixel.preview([im], 'preview_mything.png')    # 主人公と並べて確認
 | `a10`〜`a13` | 走り |
 | `a20`〜`a22` | ジャンプ |
 | `a23` | スライディング／しゃがみ |
+
+## src/ について
+
+手で描いてもらった絵の元データを置く場所です。スクリプトはここを読むだけで、
+描き直しはしません。直すときはここの絵を差し替えて、スクリプトを走らせ直してください。
+
+| ファイル | 使うスクリプト |
+|---|---|
+| `dango.png` | `build_dango.py`（38×17 ドット、右向き。キツネと同じく 1 ドット = 1px で置く） |
 
 ## 絵を直すときに気をつけること
 
