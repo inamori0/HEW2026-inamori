@@ -10,7 +10,6 @@ Renderer::Renderer(HWND hWnd, int width, int height, int bufferWidth, int buffer
 	screenHeight = height;
 	backBufferWidth = bufferWidth;
 	backBufferHeight = bufferHeight;
-	windowRegion = { 0.f, 0.f, static_cast<float>(width), static_cast<float>(height) };
 
 	// device & swap chain
 	DXGI_SWAP_CHAIN_DESC sd = {};
@@ -262,15 +261,13 @@ void Renderer::Set2DViewSize(const float width, const float height)
 
 void Renderer::SetViewportLogical(const float x, const float y, const float width, const float height)
 {
-	// 論理座標から、実際のバッファのピクセルへ直す。
-	// バッファに映っているのは論理座標のうち windowRegion の部分だけなので、
-	// その左上を原点にして、その幅と高さでバッファの大きさに合わせる
-	const float toBufferX = static_cast<float>(backBufferWidth) / windowRegion.width;
-	const float toBufferY = static_cast<float>(backBufferHeight) / windowRegion.height;
+	// 論理座標（screenWidth×screenHeight）から、実際のバッファのピクセルへ直す
+	const float toBufferX = static_cast<float>(backBufferWidth) / static_cast<float>(screenWidth);
+	const float toBufferY = static_cast<float>(backBufferHeight) / static_cast<float>(screenHeight);
 
 	D3D11_VIEWPORT vp = {};
-	vp.TopLeftX = (x - windowRegion.x) * toBufferX;
-	vp.TopLeftY = (y - windowRegion.y) * toBufferY;
+	vp.TopLeftX = x * toBufferX;
+	vp.TopLeftY = y * toBufferY;
 	vp.Width = width * toBufferX;
 	vp.Height = height * toBufferY;
 	vp.MinDepth = 0;
@@ -285,65 +282,6 @@ void Renderer::SetViewportFull()
 		0.f,
 		static_cast<float>(screenWidth),
 		static_cast<float>(screenHeight));
-}
-
-void Renderer::SetWindowRegion(const LogicalRect& region)
-{
-	// 0 で割らないように、幅と高さは 1 以上にしておく
-	windowRegion =
-	{
-		region.x,
-		region.y,
-		(std::max)(region.width, 1.f),
-		(std::max)(region.height, 1.f)
-	};
-}
-
-void Renderer::ResizeBackBuffer(const int width, const int height)
-{
-	if (width <= 0 || height <= 0 ||
-		(width == backBufferWidth && height == backBufferHeight))
-	{
-		return;
-	}
-
-	// ResizeBuffers は、バッファを指しているものが残っていると失敗する。
-	// 描き込み先の指定を外し、ビューも一度捨ててから大きさを変える
-	pContext->OMSetRenderTargets(0, nullptr, nullptr);
-	pRTV.Reset();
-	pDSV.Reset();
-	pContext->Flush();
-
-	pSwapChain->ResizeBuffers(0, static_cast<UINT>(width), static_cast<UINT>(height), DXGI_FORMAT_UNKNOWN, 0);
-
-	Microsoft::WRL::ComPtr<ID3D11Resource> pBackBuffer;
-	pSwapChain->GetBuffer(0, __uuidof(ID3D11Resource), &pBackBuffer);
-	pDevice->CreateRenderTargetView(pBackBuffer.Get(), nullptr, &pRTV);
-
-	// 深度バッファも同じ大きさでないと、描き込み先として一緒に使えない
-	Microsoft::WRL::ComPtr<ID3D11Texture2D> pDepthStencil;
-	D3D11_TEXTURE2D_DESC dtDesc = {};
-	dtDesc.Width = static_cast<UINT>(width);
-	dtDesc.Height = static_cast<UINT>(height);
-	dtDesc.MipLevels = 1;
-	dtDesc.ArraySize = 1;
-	dtDesc.Format = DXGI_FORMAT_D32_FLOAT;
-	dtDesc.SampleDesc.Count = 1;
-	dtDesc.SampleDesc.Quality = 0;
-	dtDesc.Usage = D3D11_USAGE_DEFAULT;
-	dtDesc.BindFlags = D3D11_BIND_DEPTH_STENCIL;
-	pDevice->CreateTexture2D(&dtDesc, nullptr, &pDepthStencil);
-
-	D3D11_DEPTH_STENCIL_VIEW_DESC dsvDesc = {};
-	dsvDesc.Format = DXGI_FORMAT_D32_FLOAT;
-	dsvDesc.ViewDimension = D3D11_DSV_DIMENSION_TEXTURE2D;
-	dsvDesc.Texture2D.MipSlice = 0;
-	pDevice->CreateDepthStencilView(pDepthStencil.Get(), &dsvDesc, &pDSV);
-
-	pContext->OMSetRenderTargets(1, pRTV.GetAddressOf(), pDSV.Get());
-
-	backBufferWidth = width;
-	backBufferHeight = height;
 }
 
 ViewRect2D Renderer::GetViewRect2D() const

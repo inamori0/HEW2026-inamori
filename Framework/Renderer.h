@@ -14,15 +14,6 @@ struct ViewRect2D
 	DirectX::XMFLOAT2 max;
 };
 
-// 論理座標（1920×1080、左上原点）の四角形
-struct LogicalRect
-{
-	float x;
-	float y;
-	float width;
-	float height;
-};
-
 struct SpriteData
 {
 	int flipX;
@@ -88,18 +79,6 @@ public:
 	// 描く範囲をウィンドウ全体に戻す
 	void SetViewportFull();
 
-	// ウィンドウに映すのは、論理座標（1920×1080）のうちのこの四角形。
-	// プレイ中はウィンドウそのものをゲーム画面の縦横比にするので、
-	// 論理座標の作りはそのままにして、映す部分だけを切り出す
-	void SetWindowRegion(const LogicalRect& region);
-	LogicalRect GetWindowRegion() const
-	{
-		return windowRegion;
-	}
-
-	// ウィンドウの大きさが変わったときに、描き込む先の大きさを合わせ直す
-	void ResizeBackBuffer(int width, int height);
-
 	// 現在のビュー行列と 2D 用の正射影から、画面に映っている範囲を求める
 	ViewRect2D GetViewRect2D() const;
 
@@ -150,7 +129,4 @@ private:
 	// スワップチェーンの実ピクセル数。論理座標から実ピクセルへ直すのに使う
 	int backBufferWidth = 0;
 	int backBufferHeight = 0;
-
-	// ウィンドウに映している論理座標の範囲（コンストラクタで画面全体にする）
-	LogicalRect windowRegion = {};
 };

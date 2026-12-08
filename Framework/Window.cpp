@@ -1,6 +1,5 @@
 #include "Window.h"
 
-#include <cmath>
 #include <imgui.h>
 #include "Window.h"
 
@@ -100,10 +99,6 @@ Window::Window(int width, int height, const wchar_t* name) :
 
 	renderer.emplace(hWnd, width, height, clientW, clientH);
 
-	pixelPerLogicX = static_cast<float>(clientW) / static_cast<float>(width);
-	pixelPerLogicY = static_cast<float>(clientH) / static_cast<float>(height);
-	logicalRegion = { 0.f, 0.f, static_cast<float>(width), static_cast<float>(height) };
-
 	RAWINPUTDEVICE rid;
 	rid.usUsagePage = 0x01;
 	rid.usUsage = 0x02;
@@ -115,52 +110,6 @@ Window::Window(int width, int height, const wchar_t* name) :
 Renderer& Window::GetRenderer()
 {
 	return *renderer;
-}
-
-void Window::SetLogicalRegion(const LogicalRect& region)
-{
-	// 毎フレーム呼ばれるので、変わっていなければ何もしない。
-	// 0.5 論理ピクセル未満の差は、丸めると同じ大きさになるので無視する
-	const bool isSame =
-		std::abs(region.x - logicalRegion.x) < 0.5f &&
-		std::abs(region.y - logicalRegion.y) < 0.5f &&
-		std::abs(region.width - logicalRegion.width) < 0.5f &&
-		std::abs(region.height - logicalRegion.height) < 0.5f;
-
-	if (isSame)
-	{
-		return;
-	}
-
-	const int newClientW = std::max(1, static_cast<int>(std::lround(region.width * pixelPerLogicX)));
-	const int newClientH = std::max(1, static_cast<int>(std::lround(region.height * pixelPerLogicY)));
-
-	// 今のウィンドウの中心を保ったまま、外枠込みの大きさに直して置き直す
-	RECT current = {};
-	GetWindowRect(hWnd, &current);
-	const int centerX = (current.left + current.right) / 2;
-	const int centerY = (current.top + current.bottom) / 2;
-
-	RECT wr = { 0, 0, newClientW, newClientH };
-	AdjustWindowRect(&wr, WINDOW_STYLE, FALSE);
-	const int winW = wr.right - wr.left;
-	const int winH = wr.bottom - wr.top;
-
-	// タイトルバーが画面の上へはみ出すと、ウィンドウをつかめなくなる
-	RECT work;
-	SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
-	const int winX = centerX - winW / 2;
-	const int winY = std::max(static_cast<int>(work.top), centerY - winH / 2);
-
-	SetWindowPos(hWnd, nullptr, winX, winY, winW, winH, SWP_NOZORDER | SWP_NOACTIVATE);
-
-	// 最小化中は GetClientRect が 0 を返すので、計算した大きさをそのまま使う
-	clientW = newClientW;
-	clientH = newClientH;
-	logicalRegion = region;
-
-	renderer->ResizeBackBuffer(clientW, clientH);
-	renderer->SetWindowRegion(region);
 }
 
 HWND Window::GetHwnd() const
@@ -507,9 +456,7 @@ POINTS Window::ClientToLogic(POINTS pt) const
 {
 	return
 	{
-		// ウィンドウに映っているのは論理座標の logicalRegion の部分だけなので、
-		// その左上を足して、画面全体の論理座標に直す
-		static_cast<SHORT>(logicalRegion.x + pt.x * logicalRegion.width / clientW),
-		static_cast<SHORT>(logicalRegion.y + pt.y * logicalRegion.height / clientH)
+		static_cast<SHORT>(pt.x * width / clientW),
+		static_cast<SHORT>(pt.y * height / clientH)
 	};
 }
