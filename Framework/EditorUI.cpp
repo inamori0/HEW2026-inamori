@@ -3228,7 +3228,10 @@ void EditorUI::DrawHudOverlay()
 	}
 
 	const DirectX::XMFLOAT2 ratio = LogicPerClientPixel();
-	ImDrawList* drawList = ImGui::GetForegroundDrawList();
+
+	// 一番手前に描くとエディタの窓の上にまで線が出て邪魔なので、
+	// 窓より奥（ゲーム画面のすぐ上）に描く
+	ImDrawList* drawList = ImGui::GetBackgroundDrawList();
 
 	// 縦横比を 16:9 以外にしているときは、プレイ中にゲーム画面になる範囲を示す。
 	// UI はウィンドウ全体が基準なので、この枠の外に置くとプレイ中は黒い帯の上に出る
@@ -3306,6 +3309,70 @@ void EditorUI::DrawHudOverlay()
 	}
 
 	ImGui::End();
+}
+
+namespace
+{
+	// まだ使われていない「AreaN」の名前を返す。
+	// 「○○ のコピー」を足していくと、コピーを重ねるたびに名前が伸びていくため。
+	// 数は「今の個数 + 1」から探す。途中を消していると同じ番号が残っていることがあるので、
+	// かぶらなくなるまで進める
+	std::string NextAreaName()
+	{
+		for (int number = StageAreas::Count() + 1; ; ++number)
+		{
+			const std::string name = "Area" + std::to_string(number);
+
+			const bool isUsed = std::any_of(
+				StageAreas::areas.begin(),
+				StageAreas::areas.end(),
+				[&name](const StageAreas::Area& area)
+				{
+					return area.name == name;
+				});
+
+			if (!isUsed)
+			{
+				return name;
+			}
+		}
+	}
+
+	// 区画の幅を上の辺の真ん中、高さを左の辺の真ん中に、どちらも枠の内側へ出す。
+	// topLeft / bottomRight は画面上の左上と右下
+	void DrawAreaSizeLabels(
+		ImDrawList* drawList,
+		const ImVec2& topLeft,
+		const ImVec2& bottomRight,
+		const ImU32 color,
+		const int widthCells,
+		const int heightCells)
+	{
+		// 枠の線と重ならないだけの余白
+		constexpr float margin = 4.f;
+
+		char widthLabel[32];
+		std::snprintf(widthLabel, sizeof(widthLabel), "%d マス", widthCells);
+
+		char heightLabel[32];
+		std::snprintf(heightLabel, sizeof(heightLabel), "%d マス", heightCells);
+
+		const ImVec2 widthSize = ImGui::CalcTextSize(widthLabel);
+		const ImVec2 heightSize = ImGui::CalcTextSize(heightLabel);
+
+		const float centerX = (topLeft.x + bottomRight.x) * 0.5f;
+		const float centerY = (topLeft.y + bottomRight.y) * 0.5f;
+
+		drawList->AddText(
+			ImVec2(centerX - widthSize.x * 0.5f, topLeft.y + margin),
+			color,
+			widthLabel);
+
+		drawList->AddText(
+			ImVec2(topLeft.x + margin, centerY - heightSize.y * 0.5f),
+			color,
+			heightLabel);
+	}
 }
 
 void EditorUI::DrawAreaWindow(Scene& scene)
@@ -3469,7 +3536,7 @@ void EditorUI::DrawAreaWindow(Scene& scene)
 
 		copy.minX += shift;
 		copy.maxX += shift;
-		copy.name += " のコピー";
+		copy.name = NextAreaName();
 
 		StageAreas::areas.push_back(copy);
 		selectedArea = StageAreas::Count() - 1;
@@ -3513,6 +3580,7 @@ void EditorUI::DrawAreaWindow(Scene& scene)
 			{ "16:9", 16.0f / 9.0f },
 			{ "4:3", 4.0f / 3.0f },
 			{ "21:9", 21.0f / 9.0f },
+			{ "9:7", 9.0f / 7.0f },
 			{ "1:1", 1.0f },
 		};
 
@@ -3629,7 +3697,7 @@ void EditorUI::HandleAreaTool(const Camera2D& camera)
 	}
 
 	StageAreas::Area area;
-	area.name = "Area" + std::to_string(StageAreas::Count() + 1);
+	area.name = NextAreaName();
 	area.minX = minX;
 	area.maxX = maxX;
 	area.minY = minY;
@@ -3841,14 +3909,18 @@ void EditorUI::DrawAreas(const Camera2D& camera)
 		char label[160];
 		std::snprintf(
 			label, sizeof(label),
-			"%d：%s  %d × %d マス",
+			"%d：%s",
 			i + 1,
-			area.name.c_str(),
-			CellCount(area.Width()),
-			CellCount(area.Height()));
+			area.name.c_str());
 
 		drawList->AddText(
 			ImVec2(screenMin.x + 6.f, screenMin.y + 4.f), lineColor, label);
+
+		// 幅は上の辺の真ん中、高さは左の辺の真ん中に、それぞれ内側へ出す。
+		// どの辺の長さなのかが、置いた場所で分かるようにするため
+		DrawAreaSizeLabels(
+			drawList, screenMin, screenMax, lineColor,
+			CellCount(area.Width()), CellCount(area.Height()));
 
 		// カメラが動ける範囲（区画と違うときだけ描く）
 		if (area.HasCameraExtension())
@@ -3885,18 +3957,11 @@ void EditorUI::DrawAreas(const Camera2D& camera)
 		drawList->AddRectFilled(topLeft, bottomRight, IM_COL32(255, 210, 90, 50));
 		drawList->AddRect(topLeft, bottomRight, IM_COL32(255, 230, 140, 255), 0.f, 0, 2.f);
 
-		// 作っている最中も大きさが分かるようにする
-		char dragLabel[64];
-		std::snprintf(
-			dragLabel, sizeof(dragLabel),
-			"%d × %d マス",
+		// 作っている最中も大きさが分かるようにする（置き場所は区画と同じ）
+		DrawAreaSizeLabels(
+			drawList, topLeft, bottomRight, IM_COL32(255, 230, 140, 255),
 			CellCount(std::abs(mouseWorld.x - areaDragStart.x)),
 			CellCount(std::abs(mouseWorld.y - areaDragStart.y)));
-
-		drawList->AddText(
-			ImVec2(topLeft.x + 6.f, topLeft.y + 4.f),
-			IM_COL32(255, 230, 140, 255),
-			dragLabel);
 	}
 }
 
@@ -4434,7 +4499,7 @@ void EditorUI::HandleClipboard(Scene& scene, const Camera2D& camera)
 
 	paste.maxX = paste.minX + width;
 	paste.maxY = paste.minY + height;
-	paste.name = areaClipboard.name + " のコピー";
+	paste.name = NextAreaName();
 
 	StageAreas::areas.push_back(std::move(paste));
 
