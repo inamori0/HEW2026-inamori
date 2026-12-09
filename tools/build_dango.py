@@ -35,33 +35,98 @@ bw, bh = body.size
 if bw > FRAME or bh > FOOT:
     raise SystemExit('絵がコマに入りません：%dx%d' % (bw, bh))
 
-frame = Image.new('RGBA', (FRAME, FRAME), (0, 0, 0, 0))
+def place(im):
+    """64px のコマに置く。横は真ん中、縦は下を足元の線にそろえる"""
+    out = Image.new('RGBA', (FRAME, FRAME), (0, 0, 0, 0))
+    w, h = im.size
+    out.alpha_composite(im, ((FRAME - w) // 2, FOOT - h))
+    return out
 
-# 横は真ん中、縦は下を足元の線にそろえる
-frame.alpha_composite(body, ((FRAME - bw) // 2, FOOT - bh))
+# --- 動かすための部品 ---
+#
+# 元の絵の下 3 行（14〜16 行目）が脚。15・16 行目に、5 ドットおきに
+# 「白いふち＋黒い脚」の 2 ドットが並んでいる（元の絵を見て数えた）。
+# 14 行目は胴の下のふちと脚の付け根が混ざっているので動かさない
+LEG_TOP = bh - 2      # 15 行目。ここから下を脚として動かす
+LEG_PITCH = 5         # 脚の間隔（ドット）
+LEG_ORIGIN = 2        # 16 行目のいちばん左の脚の x。脚の番号を数える基準
 
-right = frame
-left = frame.transpose(Image.FLIP_LEFT_RIGHT)
-right.save(os.path.join(OUTDIR, 'dango_r.png'))
-left.save(os.path.join(OUTDIR, 'dango_l.png'))
+def legs_moved(src, step):
+    """脚を 1 本おきに前後へ 1 ドットずらす。step は 0〜3 の歩きのコマ。
+    偶数番の脚と奇数番の脚を逆に動かすと、交互に足を出しているように見える"""
+    swing = [0, 1, 0, -1][step]
+    out = src.copy()
+    sp, op = src.load(), out.load()
+    w, h = src.size
 
-def write_json(side):
-    doc = {
-        "frames": {
-            "f00": {
-                "frame": {"x": 0, "y": 0, "w": FRAME, "h": FRAME},
-                "rotated": False, "trimmed": False,
-                "spriteSourceSize": {"x": 0, "y": 0, "w": FRAME, "h": FRAME},
-                "sourceSize": {"w": FRAME, "h": FRAME}}},
-        "meta": {"app": "g", "version": "1.0",
-                 "image": "dango_%s.png" % side,
-                 "format": "RGBA8888",
-                 "size": {"w": FRAME, "h": FRAME}, "scale": "1"}}
-    with open(os.path.join(OUTDIR, 'dango_%s.json' % side), 'w', encoding='utf-8') as f:
+    for y in range(LEG_TOP, h):
+        for x in range(w):
+            op[x, y] = (0, 0, 0, 0)
+
+    for y in range(LEG_TOP, h):
+        for x in range(w):
+            if sp[x, y][3] == 0:
+                continue
+            leg = (x - LEG_ORIGIN + 1) // LEG_PITCH
+            dx = swing if leg % 2 == 0 else -swing
+            nx = x + dx
+            if 0 <= nx < w:
+                op[nx, y] = sp[x, y]
+    return out
+
+SQUASH_ROW = 9        # 甲羅の真ん中あたり。ここを 1 行抜いて、少しつぶれた形にする
+
+def squashed(src):
+    """甲羅を 1 行だけつぶす。抜いた分は上を 1 行下げて埋める（下と脚は動かさない）。
+    呼吸や歩くときの上下の揺れに見える。触角も一緒に 1 ドット下がる"""
+    w, h = src.size
+    out = Image.new('RGBA', (w, h), (0, 0, 0, 0))
+    out.paste(src.crop((0, SQUASH_ROW + 1, w, h)), (0, SQUASH_ROW + 1))
+    out.paste(src.crop((0, 0, w, SQUASH_ROW)), (0, 1))
+    return out
+
+# 待機：ほとんど止まっていて、ときどき息をする（4 コマ、ゲーム側で 4fps）
+IDLE = [body, body, squashed(body), body]
+
+# 歩き：脚を交互に出し、足を出し切ったところで少し沈む（4 コマ、ゲーム側で 10fps）
+WALK = [legs_moved(body, 0), squashed(legs_moved(body, 1)),
+        legs_moved(body, 2), squashed(legs_moved(body, 3))]
+
+def write_json(name, count):
+    frames = {}
+    for i in range(count):
+        frames['f%02d' % i] = {
+            "frame": {"x": i * FRAME, "y": 0, "w": FRAME, "h": FRAME},
+            "rotated": False, "trimmed": False,
+            "spriteSourceSize": {"x": 0, "y": 0, "w": FRAME, "h": FRAME},
+            "sourceSize": {"w": FRAME, "h": FRAME}}
+    doc = {"frames": frames,
+           "meta": {"app": "g", "version": "1.0",
+                    "image": name + ".png",
+                    "format": "RGBA8888",
+                    "size": {"w": FRAME * count, "h": FRAME}, "scale": "1"}}
+    with open(os.path.join(OUTDIR, name + '.json'), 'w', encoding='utf-8') as f:
         json.dump(doc, f, ensure_ascii=False, indent=1)
 
-write_json('r')
-write_json('l')
+def write_sheet(name, frames):
+    """右向きと左向きのシートと JSON を書き出す"""
+    right = Image.new('RGBA', (FRAME * len(frames), FRAME), (0, 0, 0, 0))
+    left = Image.new('RGBA', (FRAME * len(frames), FRAME), (0, 0, 0, 0))
+    for i, f in enumerate(frames):
+        cell = place(f)
+        right.paste(cell, (i * FRAME, 0))
+        left.paste(cell.transpose(Image.FLIP_LEFT_RIGHT), (i * FRAME, 0))
+    right.save(os.path.join(OUTDIR, name + '_r.png'))
+    left.save(os.path.join(OUTDIR, name + '_l.png'))
+    write_json(name + '_r', len(frames))
+    write_json(name + '_l', len(frames))
+
+# 1 コマの絵（ジャンプ・ダッシュ・スライディング用）
+write_sheet('dango', [body])
+write_sheet('dango_idle', IDLE)
+write_sheet('dango_walk', WALK)
+
+right = place(body)
 
 # --- 残像。build_fox.py と同じ色の段階で塗り替える ---
 RAMPS = {
@@ -90,13 +155,20 @@ for key, ramp in RAMPS.items():
 fox = Image.open(os.path.join(ROOT, 'assets', 'player', 'player_idle_r.png')).convert('RGBA')
 fox = fox.crop((0, 0, FRAME, FRAME))
 pad = 8
-sheet = Image.new('RGBA', (FRAME * 2 + pad * 3, FRAME + pad * 2), (110, 170, 120, 255))
-sheet.alpha_composite(fox, (pad, pad))
-sheet.alpha_composite(right, (FRAME + pad * 2, pad))
 
-# 足元の線（当たり判定の下端）
-for x in range(sheet.size[0]):
-    sheet.putpixel((x, pad + FOOT), (255, 80, 80, 255))
+# 1 段目：キツネと並べる。2 段目：待機 4 コマ。3 段目：歩き 4 コマ
+rows = [[fox, right], [place(f) for f in IDLE], [place(f) for f in WALK]]
+cols = max(len(r) for r in rows)
+sheet = Image.new('RGBA', (FRAME * cols + pad * (cols + 1), (FRAME + pad) * len(rows) + pad), (110, 170, 120, 255))
+
+for r, row in enumerate(rows):
+    top = pad + r * (FRAME + pad)
+    for c, cell in enumerate(row):
+        sheet.alpha_composite(cell, (pad + c * (FRAME + pad), top))
+
+    # 足元の線（当たり判定の下端）
+    for x in range(sheet.size[0]):
+        sheet.putpixel((x, top + FOOT), (255, 80, 80, 255))
 
 view = 4   # ゲームでは 1.3 倍。細部が見えるように大きめに
 sheet = sheet.resize((sheet.size[0] * view, sheet.size[1] * view), Image.NEAREST)

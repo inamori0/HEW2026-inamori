@@ -52,20 +52,41 @@ void RegisterPrefabs()
 
 		if (Look::current == 2)
 		{
-			// 見た目２：ダンゴムシ（tools/build_dango.py が作る 1 コマの絵）。
+			// 見た目２：ダンゴムシ（tools/build_dango.py が作る）。
 			// PlayerController は待機・歩き・ジャンプ・ダッシュ・スライディングの
-			// 名前でアニメを切り替えるので、どの名前にも同じ絵を入れておく
-			static constexpr const char* names[] = { "Static", "Walk", "Jump", "Dash", "Slide" };
-
-			for (const char* name : names)
+			// 名前でアニメを切り替えるので、絵の無いものにも 1 コマの絵を入れておく
+			struct DangoAnim
 			{
-				const std::string right = std::string(name) + "Right";
-				const std::string left = std::string(name) + "Left";
+				const char* name;   // PlayerController が使う名前（Right / Left を付ける前）
+				const char* sheet;  // assets/look2/player/ のシート名（_r / _l を付ける前）
+				int lastFrame;
+				float fps;
+			};
 
-				anim.AddAnimation(right, L"../../assets/look2/player/dango_r.png", L"../../assets/look2/player/dango_r.json");
-				anim.AddAnimation(left, L"../../assets/look2/player/dango_l.png", L"../../assets/look2/player/dango_l.json");
-				anim.SetAnimationRange(right, 0, 0, 1.0f, true);
-				anim.SetAnimationRange(left, 0, 0, 1.0f, true);
+			static constexpr DangoAnim dangoAnims[] =
+			{
+				// 待機は 4 コマのうち 1 コマだけ息をする。4fps でほぼ 1 秒に 1 回
+				{ "Static", "dango_idle", 3, 4.0f },
+
+				// 歩きは脚を交互に出す 4 コマ。キツネの歩き（14fps）より少し遅くして、小さい虫らしくちょこちょこ動かす
+				{ "Walk", "dango_walk", 3, 10.0f },
+
+				{ "Jump", "dango", 0, 1.0f },
+				{ "Dash", "dango", 0, 1.0f },
+				{ "Slide", "dango", 0, 1.0f },
+			};
+
+			for (const DangoAnim& entry : dangoAnims)
+			{
+				for (const bool isRight : { true, false })
+				{
+					const std::string animName = std::string(entry.name) + (isRight ? "Right" : "Left");
+					const std::string base = std::string("../../assets/look2/player/") + entry.sheet + (isRight ? "_r" : "_l");
+					const std::wstring wideBase(base.begin(), base.end());
+
+					anim.AddAnimation(animName, wideBase + L".png", wideBase + L".json");
+					anim.SetAnimationRange(animName, 0, entry.lastFrame, entry.fps, true);
+				}
 			}
 		}
 		else

@@ -96,8 +96,12 @@ msbuild "Framework\DXPractice.vcxproj" /p:Configuration=Debug /p:Platform=x64 /m
 - 見た目１：`assets/scenes/Game.json`、見た目２：`Game_look2.json`
 - 見た目２の JSON が無いうちは見た目１の JSON を読む（最初はコピーから始まる）
 - 選んでいる見た目は `assets/look.json` に残り、次の起動もそこから始まる
-- 見た目２の絵は `assets/look2/` に置く。絵を見た目で分けるときは
-  `Look::current` を見る（例：`PrefabRegistry.cpp` のプレイヤー、`AfterImageComponent.h`）
+- 見た目２の絵は `assets/look2/` に**見た目１と同じ名前・大きさ・コマの並び**で置けば、
+  `TextureCache::Load` が自動で差し替える（`Look::ResolveAsset`）。コードは変えなくていい
+- コマ数が違うなど、差し替えでは済まないものはコードで `Look::current` を見る
+  （例：`PrefabRegistry.cpp` のプレイヤー、`AfterImageComponent.h`）
+- 仕様を見た目ごとに変えるときも同じく `Look::current` で分ける。
+  プレイヤーの調整値（移動速度など）はもともとシーンの JSON に保存されるので、見た目ごとに別になっている
 
 ---
 

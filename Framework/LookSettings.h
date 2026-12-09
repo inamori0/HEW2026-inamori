@@ -3,6 +3,7 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <unordered_map>
 
 #include <nlohmann/json.hpp>
 
@@ -45,6 +46,52 @@ namespace Look
 	inline std::string Label(const int look)
 	{
 		return look == 1 ? "見た目１" : look == 2 ? "見た目２" : "見た目" + std::to_string(look);
+	}
+
+	// 絵のパスを、今の見た目用のものに置き換える。
+	//
+	// 見た目２なら "assets/xxx.png" を "assets/look2/xxx.png" に読み替え、
+	// そのファイルがあればそちらを返す。無ければ元のパスのまま。
+	// こうしておくと、見た目２の絵を同じ名前で assets/look2/ に置くだけで
+	// オブジェクトのコードを一つも変えずに差し替わる（無いものは見た目１の絵のまま）。
+	// そのかわり、見た目２の絵は元の絵と同じ大きさ・同じコマの並びで作ること
+	inline std::wstring ResolveAsset(const std::wstring& path)
+	{
+		if (current <= 1)
+		{
+			return path;
+		}
+
+		static const std::wstring marker = L"assets/";
+		const size_t pos = path.find(marker);
+
+		if (pos == std::wstring::npos)
+		{
+			return path;
+		}
+
+		const std::wstring lookDir = L"look" + std::to_wstring(current) + L"/";
+
+		// 最初から見た目専用のフォルダを指しているもの（プレイヤーなど）はそのまま
+		if (path.compare(pos + marker.size(), lookDir.size(), lookDir) == 0)
+		{
+			return path;
+		}
+
+		std::wstring candidate = path;
+		candidate.insert(pos + marker.size(), lookDir);
+
+		// 同じ絵を何度も読むので、ファイルがあるかどうかは一度だけ調べて覚えておく
+		static std::unordered_map<std::wstring, bool> found;
+		auto it = found.find(candidate);
+
+		if (it == found.end())
+		{
+			std::error_code error;
+			it = found.emplace(candidate, std::filesystem::exists(candidate, error)).first;
+		}
+
+		return it->second ? candidate : path;
 	}
 
 	inline void Load()

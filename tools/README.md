@@ -21,6 +21,7 @@ python tools/gen_objects.py      # 旗・ゴール・加速装置
 python tools/gen_platform2.py    # 落ちる床・すり抜け床・旗の暗い版・エフェクト
 python tools/gen_bg.py           # 背景（鳥居）
 python tools/build_dango.py      # 見た目２のプレイヤー（ダンゴムシ）
+python tools/build_look2.py      # 見た目２の地形・オブジェクト・背景（見た目１の絵を先に作っておく）
 ```
 
 出力先は `assets/` です。スクリプトが自分で `assets/` に移動するので、
@@ -42,7 +43,12 @@ python tools/build_dango.py      # 見た目２のプレイヤー（ダンゴム
 | `gen_objects.py` | `flag.png`、`flag_wave.png`、`tile_goal.png`、`tile_boost.png` |
 | `gen_platform2.py` | `tile_falling.png`、`tile_oneway.png`、`flag_wave_dark.png`、`fx_ring.png`、`fx_spark.png` |
 | `gen_bg.py` | `haikei.png`（9600×2160） |
-| `build_dango.py` | `assets/look2/player/` のダンゴムシ（左右・JSON・残像7色）。元データは `tools/src/dango.png` |
+| `build_dango.py` | `assets/look2/player/` のダンゴムシ（待機4コマ・歩き4コマ・1コマ、左右・JSON・残像7色）。元データは `tools/src/dango.png` |
+| `build_look2.py` | `assets/look2/` の地形（描き直し）、背景（描き直し）、針・足場・旗・ゴールなど（見た目１の形のまま色だけ置き換え） |
+
+`assets/look2/` の絵は、見た目１と**同じ名前・同じ大きさ・同じコマの並び**にしてください。
+見た目２のときはゲームが自動でこちらを読みます（無いものは見た目１の絵のまま）。
+`build_look2.py` は大きさが違うと止まるようにしてあります。
 
 `preview_*.png` も一緒に出ますが、これは目で確かめるためのもので、
 ゲームでは使いません。
