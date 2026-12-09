@@ -85,8 +85,7 @@ CameraController::ScreenRect CameraController::GetGameplayScreenRect()
 	constexpr float windowWidth = static_cast<float>(WIN_WIDTH);
 	constexpr float windowHeight = static_cast<float>(WIN_HEIGHT);
 
-	// 0 や負の値が入ると割り算が壊れるので、ありえる範囲に収める
-	const float aspect = std::clamp(gameplayAspect, 0.25f, 4.0f);
+	const float aspect = GetGameplayAspect();
 
 	// ウィンドウより横長なら横いっぱい（上下に帯）、縦長なら縦いっぱい（左右に帯）
 	float width = windowWidth;
@@ -107,18 +106,28 @@ CameraController::ScreenRect CameraController::GetGameplayScreenRect()
 	};
 }
 
+float CameraController::GetGameplayAspect()
+{
+	// 0 マスで割らないように、ありえる範囲に収めてから割る
+	const int cellsX = std::clamp(gameplayCellsX, minCells, maxCells);
+	const int cellsY = std::clamp(gameplayCellsY, minCells, maxCells);
+	return static_cast<float>(cellsX) / static_cast<float>(cellsY);
+}
+
 DirectX::XMFLOAT2 CameraController::GetGameplayViewSize()
 {
-	// 1 ピクセルあたりのワールドの長さは縦横比によらず同じにする。
-	// こうすると、比率を変えても足場やキャラの見た目の大きさは変わらず、
-	// 映る範囲だけが広がったり狭まったりする
-	const ScreenRect rect = GetGameplayScreenRect();
-
+	// 映る広さはマス数そのもの。画面の四角形は同じ縦横比なので、絵は縦横同じ倍率で拡大される
 	return
 	{
-		rect.width * gameplayViewRange,
-		rect.height * gameplayViewRange
+		static_cast<float>(std::clamp(gameplayCellsX, minCells, maxCells)) * cellSize,
+		static_cast<float>(std::clamp(gameplayCellsY, minCells, maxCells)) * cellSize
 	};
+}
+
+float CameraController::GetGameplayViewRange()
+{
+	const ScreenRect rect = GetGameplayScreenRect();
+	return GetGameplayViewSize().y / rect.height;
 }
 
 void CameraController::Awake()

@@ -1462,7 +1462,7 @@ void PlayerController::UpdateTransitionCenter() const
 	const DirectX::XMFLOAT2 cameraPosition =
 		owner->GetContext().camera.GetPosition();
 
-	const float range = CameraController::gameplayViewRange;
+	const float range = CameraController::GetGameplayViewRange();
 
 	if (range <= 0.f)
 	{

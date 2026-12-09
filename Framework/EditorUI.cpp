@@ -3639,26 +3639,33 @@ void EditorUI::DrawAreaWindow(Scene& scene)
 		}
 	}
 
-	ImGui::DragFloat(
-		"描画範囲（小さいほど拡大）",
-		&CameraController::gameplayViewRange,
-		0.01f, 0.1f, 3.f);
+	// 映す広さはマス数で決める。半端な広さにすると、画面の端がマス目とそろわないため
+	ImGui::DragInt(
+		"横（マス）",
+		&CameraController::gameplayCellsX,
+		0.1f, CameraController::minCells, CameraController::maxCells);
 
-	// 縦横比。よく使う比率はボタンで、それ以外は数値で入れる
+	ImGui::DragInt(
+		"縦（マス）",
+		&CameraController::gameplayCellsY,
+		0.1f, CameraController::minCells, CameraController::maxCells);
+
+	// よく使う縦横比はボタンで。比率がちょうど合うマス数のうち、今の縦の広さに一番近いものにする
 	{
 		struct AspectPreset
 		{
 			const char* label;
-			float value;
+			int ratioX;
+			int ratioY;
 		};
 
 		static constexpr AspectPreset presets[] =
 		{
-			{ "16:9", 16.0f / 9.0f },
-			{ "4:3", 4.0f / 3.0f },
-			{ "21:9", 21.0f / 9.0f },
-			{ "9:7", 9.0f / 7.0f },
-			{ "1:1", 1.0f },
+			{ "16:9", 16, 9 },
+			{ "4:3", 4, 3 },
+			{ "21:9", 21, 9 },
+			{ "9:7", 9, 7 },
+			{ "1:1", 1, 1 },
 		};
 
 		ImGui::Text("縦横比");
@@ -3669,24 +3676,24 @@ void EditorUI::DrawAreaWindow(Scene& scene)
 
 			if (ImGui::SmallButton(preset.label))
 			{
-				CameraController::gameplayAspect = preset.value;
+				// 縦が ratioY の何倍かを、今の縦マス数から決める（最低 1 倍）
+				const int times = (std::max)(
+					1,
+					static_cast<int>(std::lround(static_cast<float>(CameraController::gameplayCellsY) / preset.ratioY)));
+
+				CameraController::gameplayCellsX = std::clamp(
+					preset.ratioX * times, CameraController::minCells, CameraController::maxCells);
+				CameraController::gameplayCellsY = std::clamp(
+					preset.ratioY * times, CameraController::minCells, CameraController::maxCells);
 			}
 		}
-
-		ImGui::DragFloat(
-			"縦横比（横 ÷ 縦）",
-			&CameraController::gameplayAspect,
-			0.01f, 0.25f, 4.f, "%.3f");
 	}
 
-	{
-		const DirectX::XMFLOAT2 viewSize = CameraController::GetGameplayViewSize();
-
-		ImGui::TextDisabled(
-			"画面に映る広さ：%.0f × %.0f",
-			viewSize.x,
-			viewSize.y);
-	}
+	ImGui::TextDisabled(
+		"画面に映る広さ：%d × %d マス（縦横比 %.3f）",
+		CameraController::gameplayCellsX,
+		CameraController::gameplayCellsY,
+		CameraController::GetGameplayAspect());
 
 	if (cameraController != nullptr)
 	{
@@ -3889,7 +3896,7 @@ void EditorUI::DrawCameraView(Scene& scene, const Camera2D& camera)
 
 	std::snprintf(
 		label, sizeof(label),
-		"カメラ描画範囲 %.0f x %.0f px（%.1f x %.1f マス）%s",
+		"カメラ描画範囲 %.0f x %.0f px（%.0f x %.0f マス）%s",
 		viewWidth, viewHeight,
 		viewWidth / 64.f, viewHeight / 64.f,
 		isClamped ? " ／ 区画で制限中" : "");

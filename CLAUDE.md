@@ -48,6 +48,7 @@ msbuild "Framework\DXPractice.vcxproj" /p:Configuration=Debug /p:Platform=x64 /m
 | プレイヤーの足元 | テクスチャの **57行目**（`32 + 32/1.3 = 56.6`） |
 | 足場の当たり判定 | halfExtents `(0.5, 12/64)`、offset `(0, 20/64)`。**上基準** |
 | 針の当たり判定 | 21/64。絵と1ドットもずらさない |
+| カメラに映る広さ | **横 × 縦のマス数（整数）**。JSON の `cameraCellsX` / `cameraCellsY`。縦横比はここから決まる |
 
 当たり判定が 56px 幅なのは、1マス（64px）の通路に左右4pxずつ余裕を作るため。
 

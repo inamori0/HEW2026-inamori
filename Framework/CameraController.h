@@ -7,13 +7,27 @@ class Camera2D;
 class CameraController : public MonoBehavior
 {
 public:
-	// 画面に映す範囲
-	// 通常範囲に対しての比率。編集モードから調整する
-	static inline float gameplayViewRange = 0.65f;
+	// プレイ中に画面へ映す広さを、マスの数で決める。編集モードから調整する。
+	//
+	// 以前は「倍率」と「縦横比」で決めていたが、それだと 1080px ÷ 64 = 16.875 マスのような
+	// 半端な広さになり、画面の端がマス目とそろわなかった。
+	// 横と縦のマス数を直接持てば、広さはいつもマスぴったりになり、縦横比もそこから決まる。
+	// ウィンドウ（16:9）と違う比率になる分は、入りきらない側に黒い帯が入る
+	static inline int gameplayCellsX = 30;
+	static inline int gameplayCellsY = 17;
 
-	// プレイ中の画面の縦横比（横 ÷ 縦）。編集モードから調整する。
-	// ウィンドウ（16:9）と違う比率にすると、入りきらない側に黒い帯が入る
-	static inline float gameplayAspect = 16.0f / 9.0f;
+	// 1 マスの大きさ（px）。CLAUDE.md の寸法の約束と同じ
+	static constexpr float cellSize = 64.0f;
+
+	// マス数の下限と上限。0 マスでは割り算が壊れ、大きすぎると何も見えなくなる
+	static constexpr int minCells = 4;
+	static constexpr int maxCells = 80;
+
+	// 縦横比（横 ÷ 縦）。マス数から決まる
+	static float GetGameplayAspect();
+
+	// 画面の 1 論理ピクセルに映るワールドの長さ（以前の「倍率」にあたる）
+	static float GetGameplayViewRange();
 
 	// ウィンドウ（論理 1920×1080、左上原点）の中で、
 	// プレイ中のゲーム画面が占める四角形。縦横比を保ったまま入る一番大きいもの

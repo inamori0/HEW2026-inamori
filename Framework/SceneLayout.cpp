@@ -212,10 +212,9 @@ SceneLayout::Result SceneLayout::Save(const Scene& scene, const std::string& sce
 			if (const CameraController* cameraController =
 				obj.GetComponent<CameraController>())
 			{
-				playerSettings["cameraViewRange"] =
-					Round3(CameraController::gameplayViewRange);
-				playerSettings["cameraAspect"] =
-					Round3(CameraController::gameplayAspect);
+				// 映す広さはマス数で持つ（縦横比もここから決まる）
+				playerSettings["cameraCellsX"] = CameraController::gameplayCellsX;
+				playerSettings["cameraCellsY"] = CameraController::gameplayCellsY;
 				playerSettings["cameraFollowSharpness"] =
 					Round3(cameraController->followSharpness);
 				playerSettings["cameraTransitionDuration"] =
@@ -913,15 +912,34 @@ SceneLayout::Result SceneLayout::Load(Scene& scene, const std::string& sceneName
 				if (CameraController* cameraController =
 					obj->GetComponent<CameraController>())
 				{
-					readFloat(
-						"cameraViewRange",
-						CameraController::gameplayViewRange);
+					// 映す広さ（マス数）。
+					// マス数で保存する前の JSON には「倍率」と「縦横比」しか無いので、
+					// そこから一番近いマス数に直す（直したものは次の保存でマス数として残る）
+					float cellsX = -1.0f;
+					float cellsY = -1.0f;
+					readFloat("cameraCellsX", cellsX);
+					readFloat("cameraCellsY", cellsY);
 
-					// 縦横比を保存する前の JSON には無い。そのときはウィンドウと同じ 16:9
-					CameraController::gameplayAspect = 16.0f / 9.0f;
-					readFloat(
-						"cameraAspect",
-						CameraController::gameplayAspect);
+					if (cellsX <= 0.0f || cellsY <= 0.0f)
+					{
+						// 倍率が無ければ 1、縦横比が無ければウィンドウと同じ 16:9 だった
+						float viewRange = 1.0f;
+						float aspect = 16.0f / 9.0f;
+						readFloat("cameraViewRange", viewRange);
+						readFloat("cameraAspect", aspect);
+
+						// 以前の決め方：ウィンドウ（1920×1080）に入る一番大きい縦横比 aspect の四角形 × 倍率
+						aspect = std::clamp(aspect, 0.25f, 4.0f);
+						const float rectHeight = (std::min)(1080.0f, 1920.0f / aspect);
+
+						cellsY = rectHeight * viewRange / CameraController::cellSize;
+						cellsX = cellsY * aspect;
+					}
+
+					CameraController::gameplayCellsX = std::clamp(
+						static_cast<int>(std::lround(cellsX)), CameraController::minCells, CameraController::maxCells);
+					CameraController::gameplayCellsY = std::clamp(
+						static_cast<int>(std::lround(cellsY)), CameraController::minCells, CameraController::maxCells);
 					readFloat(
 						"cameraFollowSharpness",
 						cameraController->followSharpness);
