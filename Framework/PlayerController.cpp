@@ -26,6 +26,7 @@
 #include "CheckpointComponent.h"
 #include "WarpComponent.h"
 #include "StaminaComponent.h"
+#include "LookSettings.h"
 
 namespace
 {
@@ -256,6 +257,14 @@ void PlayerController::UpdateStepUpQuery(const float deltaTime)
 	cachedStepUpDirection = 0.f;
 
 	if (dashStepUpHeight <= 0.f || !isDashing)
+	{
+		return;
+	}
+
+	// 見た目２（ダンゴムシ）はダッシュで段差を乗り越えない仕様。
+	// ここで探索をやめれば cachedStepUpLift が 0 のままなので、
+	// TryDashStepUp も壁あたりの判定（CanStepUpNow）も「乗り越えられない」として動く
+	if (Look::current == 2)
 	{
 		return;
 	}
@@ -2127,8 +2136,10 @@ void PlayerController::HandleMovement(float deltaTime)
 		!isMovingAwayFromWall;
 
 	// 仕様書 第8章：壁のぼり中（天井で止まっている間も含む）に Space で壁キック
+	// 見た目２（ダンゴムシ）はジャンプできないので、ジャンプボタンの壁キックも出さない
 	if (isDashing && !isGrounded && isTouchingWall &&
-		!isMovingAwayFromWall && keyboard != nullptr)
+		!isMovingAwayFromWall && keyboard != nullptr &&
+		Look::current != 2)
 	{
 		const bool isKickTriggered =
 			keyboard->KeyIsTriggered(KEY_SPACE) ||
@@ -3297,17 +3308,21 @@ void PlayerController::HandleJump(float deltaTime)
 	// 仕様書 第2章：Space / W / ↑
 	const Gamepad& pad = Gamepad::Get();
 
-	const bool isJumpTriggered =
+	// 見た目２（ダンゴムシ）はジャンプできない仕様。
+	// 入力だけを無かったことにして、猶予時間や落下の処理はそのまま通す
+	const bool canJump = Look::current != 2;
+
+	const bool isJumpTriggered = canJump && (
 		keyboard->KeyIsTriggered(KEY_SPACE) ||
 		keyboard->KeyIsTriggered('W') ||
 		keyboard->KeyIsTriggered(KEY_UP_ARROW) ||
-		pad.IsJumpTriggered();
+		pad.IsJumpTriggered());
 
-	const bool isJumpPressed =
+	const bool isJumpPressed = canJump && (
 		keyboard->KeyIsPressed(KEY_SPACE) ||
 		keyboard->KeyIsPressed('W') ||
 		keyboard->KeyIsPressed(KEY_UP_ARROW) ||
-		pad.IsJumpPressed();
+		pad.IsJumpPressed());
 
 	// Celeste の Input.Jump.Check。頂点で重力を軽くする判定に使う
 	isJumpButtonHeld = isJumpPressed;
