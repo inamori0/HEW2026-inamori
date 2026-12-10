@@ -858,13 +858,11 @@ void PlayerController::Update(float deltaTime)
 	// 閉じるときは死んだ場所、開くときは復帰地点が中心になる
 	UpdateTransitionCenter();
 
-	// StageBackground8の下端を越えたら、開始位置へ戻す。
-// StageBackground8の中心Yが-1080、高さが1080なので下端は-1620。
-	constexpr float stageBackground8BottomY = -1620.0f;
-
+	// 落下の限界（fallLimitY）より下へ落ちきったら、開始位置へ戻す。
+	// 高さは編集モードの赤い線で調整する
 	if (!IsDead() &&
 		playerCollider != nullptr &&
-		playerCollider->GetWorldAABB().max.y < stageBackground8BottomY)
+		playerCollider->GetWorldAABB().max.y < fallLimitY)
 	{
 		RespawnAtInitialPosition();
 		return;

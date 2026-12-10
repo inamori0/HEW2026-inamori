@@ -194,6 +194,12 @@ private:
 	// コライダーの大きさをドラッグで変える
 	void DrawColliderHandles(Camera2D& camera);
 	void DrawRollCollider(Camera2D& camera);
+
+	// 落ちたら戻る高さの赤い線。つかんで上下に動かせる
+	void DrawFallLimit(const Camera2D& camera);
+	bool IsNearFallLimit(const Camera2D& camera) const;
+	bool HandleFallLimitDrag(const Camera2D& camera);
+	bool isFallLimitDragging = false;
 	int PickColliderHandle(
 		GameObject& obj, Camera2D& camera, DirectX::XMFLOAT2 mouse);
 	void ResizeCollider(

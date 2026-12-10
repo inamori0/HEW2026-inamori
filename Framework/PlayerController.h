@@ -92,6 +92,12 @@ public:
 	DirectX::XMFLOAT2 rollColliderHalfExtents = { 0.15f, 0.15f };
 	DirectX::XMFLOAT2 rollColliderOffset = { 0.f, -0.234f };
 
+	// この高さ（ワールド座標の y）より体が全部下へ落ちたら、開始位置へ戻す。
+	// 編集モードで赤い線として見え、つかんで上下に動かせる。シーンの JSON（見た目ごと）に保存。
+	// 初期値 -1620 は、StageBackground8（中心 y -1080、高さ 1080）の下端
+	static constexpr float defaultFallLimitY = -1620.f;
+	static inline float fallLimitY = defaultFallLimitY;
+
 	bool IsRolled() const
 	{
 		return isRolled;

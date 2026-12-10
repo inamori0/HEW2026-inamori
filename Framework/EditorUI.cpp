@@ -374,7 +374,7 @@ void EditorUI::Draw(SceneManager& sceneManager, Camera2D& camera)
 		HandleAreaTool(camera);
 
 		// ゲージはワールドの物より手前に見えているので、先につかめるようにする
-		if (!HandleHudDrag())
+		if (!HandleHudDrag() && !HandleFallLimitDrag(camera))
 		{
 			HandleViewportMouse(*scene, camera);
 		}
@@ -390,6 +390,7 @@ void EditorUI::Draw(SceneManager& sceneManager, Camera2D& camera)
 		DrawAreas(camera);
 		DrawAreaHandles(camera);
 		DrawCameraView(*scene, camera);
+		DrawFallLimit(camera);
 		DrawHiddenBlocks(*scene, camera);
 		DrawColliderOutlines(*scene, camera);
 		DrawRectPreview(camera);
@@ -404,6 +405,89 @@ void EditorUI::Draw(SceneManager& sceneManager, Camera2D& camera)
 		DrawColliderHandles(camera);
 		DrawRollCollider(camera);
 	}
+}
+
+// 落ちたら戻る高さ（PlayerController::fallLimitY）を、画面の端から端まで赤い線で引く。
+//
+// 前はコードに数字で書いてあるだけで、ステージのどこにあるのか見えなかった。
+// 線の上で左ドラッグすると上下に動かせる（HandleFallLimitDrag）
+void EditorUI::DrawFallLimit(const Camera2D& camera)
+{
+	if (!IsEditMode())
+	{
+		return;
+	}
+
+	const ImGuiIO& io = ImGui::GetIO();
+	const DirectX::XMFLOAT2 cam = camera.GetPosition();
+	const float screenY = WorldToScreen({ cam.x, PlayerController::fallLimitY }, cam, false).y;
+
+	// つかんでいる間・つかめる位置にあるときは太くして、動かせることを見せる
+	const bool isHot = isFallLimitDragging || IsNearFallLimit(camera);
+	const ImU32 color = IM_COL32(255, 70, 70, 255);
+
+	ImDrawList* drawList = ImGui::GetForegroundDrawList();
+	drawList->AddLine({ 0.f, screenY }, { io.DisplaySize.x, screenY }, color, isHot ? 4.f : 2.f);
+
+	char label[96];
+	std::snprintf(
+		label, sizeof(label), "ここより下に落ちたら戻る（y = %.0f）",
+		PlayerController::fallLimitY);
+
+	drawList->AddText({ 8.f, screenY - 18.f }, color, label);
+}
+
+bool EditorUI::IsNearFallLimit(const Camera2D& camera) const
+{
+	const ImGuiIO& io = ImGui::GetIO();
+	const DirectX::XMFLOAT2 cam = camera.GetPosition();
+	const float screenY = WorldToScreen({ cam.x, PlayerController::fallLimitY }, cam, false).y;
+
+	// 6px は、2px の線を狙わずにつかめる幅
+	return std::abs(io.MousePos.y - screenY) <= 6.f;
+}
+
+bool EditorUI::HandleFallLimitDrag(const Camera2D& camera)
+{
+	if (!IsEditMode())
+	{
+		isFallLimitDragging = false;
+		return false;
+	}
+
+	const ImGuiIO& io = ImGui::GetIO();
+
+	if (isFallLimitDragging)
+	{
+		if (!ImGui::IsMouseDown(ImGuiMouseButton_Left))
+		{
+			isFallLimitDragging = false;
+			return true;
+		}
+
+		ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeNS);
+
+		// 1px 単位にそろえて、保存した値を読みやすくする
+		const DirectX::XMFLOAT2 world = ScreenToWorld(
+			{ io.MousePos.x, io.MousePos.y }, camera.GetPosition(), false);
+		PlayerController::fallLimitY = std::round(world.y);
+		return true;
+	}
+
+	if (io.WantCaptureMouse || !IsNearFallLimit(camera))
+	{
+		return false;
+	}
+
+	ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeNS);
+
+	if (!ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+	{
+		return false;
+	}
+
+	isFallLimitDragging = true;
+	return true;
 }
 
 // 見た目２：選んでいるプレイヤーに、丸まったときの当たり判定を桃色の枠で重ねる。
@@ -3734,6 +3818,12 @@ void EditorUI::DrawAreaWindow(Scene& scene)
 		StageAreas::areas.erase(StageAreas::areas.begin() + removeIndex);
 		selectedArea = -1;
 	}
+
+	ImGui::SeparatorText("落下");
+
+	// 画面の赤い線と同じ値。線をドラッグしても、ここに数字で打っても変えられる
+	ImGui::DragFloat("戻る高さ（y）", &PlayerController::fallLimitY, 1.f);
+	ImGui::TextDisabled("体が全部この線より下に落ちたら、開始位置へ戻る");
 
 	ImGui::SeparatorText("カメラ");
 
