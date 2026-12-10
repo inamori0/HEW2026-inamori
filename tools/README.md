@@ -19,7 +19,7 @@ python tools/gen_grass.py        # 地形・壊せるブロック・隠しブロ
 python tools/gen_spike.py        # 針（上下左右）
 python tools/gen_spring.py       # ばね（3 コマとパレット用アイコン）
 python tools/gen_dash_orb.py     # ダッシュのオーブ（4 コマ）と台座
-python tools/gen_ghost_cyan.py   # 加速したときの水色の残像（キツネ・ダンゴムシ）
+python tools/gen_ghost_cyan.py   # ダッシュの水色の残像（キツネ・ダンゴムシ）。加速中は虹色
 python tools/gen_objects.py      # 旗・ゴール・加速装置
 python tools/gen_platform2.py    # 落ちる床・すり抜け床・旗の暗い版・エフェクト
 python tools/gen_bg.py           # 背景（鳥居）

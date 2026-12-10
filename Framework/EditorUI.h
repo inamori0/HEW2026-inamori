@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <string>
 #include <vector>
+#include <unordered_map>
 
 #include "RenderSystem.h"
 #include "StageAreas.h"
@@ -73,15 +74,20 @@ private:
 		DirectX::XMFLOAT3 position = {};
 		DirectX::XMFLOAT3 rotation = {};
 		DirectX::XMFLOAT3 scale = { 1.f, 1.f, 1.f };
+
+		// 保存と同じ中身（SceneLayout::SaveObjectText）。コンポーネントの設定もすべて入る。
+		// 名前と Transform だけでは、インスペクターで変えた数値やコライダーの形を戻せないため
+		std::string state;
 	};
 
 	struct HistoryEntry
 	{
 		enum class Type
 		{
-			MODIFY, // 名前・Transform の変更
+			MODIFY, // 名前・Transform・設定の変更
 			CREATE,
-			DESTROY
+			DESTROY,
+			STAGE   // ステージ全体の設定（エリア・画面の UI の位置・背景）
 		};
 
 		Type type = Type::MODIFY;
@@ -93,6 +99,10 @@ private:
 		std::uint64_t instanceId = 0;
 		ObjectSnapshot before; // MODIFY：変更前 / DESTROY：削除前
 		ObjectSnapshot after; // MODIFY：変更後 / CREATE：生成時
+
+		// STAGE のときだけ使う（SceneLayout::SaveStageText）
+		std::string stageBefore;
+		std::string stageAfter;
 	};
 
 	// UI widgets
@@ -247,6 +257,15 @@ private:
 	void HandleHistoryShortcuts(Scene& scene);
 	void ClearHistory();
 
+	// 操作の前後を比べて、変わったものを全部履歴に積む（あらゆる操作を「戻る」の対象にする）。
+	//
+	// 以前は操作ごとに RecordModify などを呼んで記録していたが、呼び忘れた操作
+	//（インスペクターの数値、エリア、落下の線、ゲージの位置など）は戻せなかった。
+	// いまは「マウスやキーを離して手が空いた瞬間」に、前回の状態と比べて差を記録する
+	void UpdateEditHistory(Scene& scene);
+	void CaptureBaseline(Scene& scene);
+	void CommitEdits(Scene& scene);
+
 private:
 	bool isVisible = false;
 	bool isPaused = false;
@@ -399,4 +418,15 @@ private:
 	std::uint64_t historyGroup = 0;
 	std::uint64_t nextHistoryGroup = 1;
 	ObjectSnapshot inspectorEditStart;
+
+	// 前回記録したときの状態（配置オブジェクトの ID → 状態、ステージ全体）
+	std::unordered_map<std::uint64_t, ObjectSnapshot> baselineObjects;
+	std::string baselineStage;
+	bool hasBaseline = false;
+
+	// 前のフレームで操作の途中だったか（ドラッグ中・入力中など）
+	bool wasEditBusy = false;
+
+	// RecordModify などが呼ばれた：次に手が空いたら必ず比べる
+	bool historyDirty = false;
 };

@@ -3,6 +3,7 @@
 
 
 class Scene;
+class GameObject;
 
 namespace SceneLayout
 {
@@ -19,4 +20,13 @@ namespace SceneLayout
 
 	Result Save(const Scene& scene, const std::string& sceneName);
 	Result Load(Scene& scene, const std::string& sceneName);
+
+	// 編集モードの「戻る」用。保存と同じ中身を、ファイルではなく文字列でやり取りする。
+	// 操作の前後でこの文字列を比べて、何が変わったかを見つける（EditorUI の履歴）
+	std::string SaveObjectText(const GameObject& obj);
+	void ApplyObjectText(GameObject& obj, const std::string& text);
+
+	// ステージ全体の設定（画面の UI の位置・エリア・背景）
+	std::string SaveStageText(const Scene& scene);
+	void ApplyStageText(Scene& scene, const std::string& text);
 }

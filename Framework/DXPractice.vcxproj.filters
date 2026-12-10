@@ -541,6 +541,9 @@
     <ClInclude Include="DashOrbComponent.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="TutorialSignComponent.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <FxCompile Include="PixelShader.hlsl">

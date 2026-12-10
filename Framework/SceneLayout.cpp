@@ -20,6 +20,7 @@
 #include "FallingFloorComponent.h"
 #include "SpringComponent.h"
 #include "LookSettings.h"
+#include "TutorialSignComponent.h"
 
 namespace
 {
@@ -73,26 +74,12 @@ namespace
 	}
 }
 
-std::string SceneLayout::GetPath(const std::string& sceneName)
+namespace
 {
-	// 見た目ごとに別のファイルを読み書きする（LookSettings.h）
-	return std::string(SCENE_DIR) + sceneName + Look::SceneSuffix() + ".json";
-}
-
-SceneLayout::Result SceneLayout::Save(const Scene& scene, const std::string& sceneName)
-{
-	Result result;
-
-	nlohmann::ordered_json objects = nlohmann::ordered_json::array();
-	for (const auto& objPtr : scene.GetObjects())
+	// 配置オブジェクト 1 つ分の JSON。ファイルへの保存と、編集モードの「戻る」の両方で使う。
+	// 「戻る」は操作の前後でこれを比べて、何が変わったかを見つける（EditorUI の履歴）
+	nlohmann::ordered_json BuildObjectEntry(const GameObject& obj)
 	{
-		const GameObject& obj = *objPtr;
-
-		if (!obj.IsLayoutObject() || scene.IsPendingDestroy(&obj))
-		{
-			continue;
-		}
-
 		const TransformComponent* transform = obj.GetTransform();
 		const DirectX::XMFLOAT3 rot = transform->GetRotation();
 
@@ -327,386 +314,44 @@ SceneLayout::Result SceneLayout::Save(const Scene& scene, const std::string& sce
 			entry["warpSettings"] = std::move(warpSettings);
 		}
 
-		objects.push_back(std::move(entry));
-	}
-
-	// 背景（StageBackground）は配置オブジェクトではないので
-	// objects には入らない。位置と大きさだけ別に覚えておく。
-	//
-	// これが無いと、編集モードで動かしても
-	// シーンに入り直した時点で GameScene::OnEnter() が
-	// 作り直した位置へ戻ってしまう
-	// 背景は何枚でも置けるので、まとめて配列にする
-	nlohmann::ordered_json backgroundsJson = nlohmann::ordered_json::array();
-
-	for (const auto& objPtr : scene.GetObjects())
-	{
-		if (objPtr == nullptr ||
-			objPtr->GetPrefabName() != "background" ||
-			scene.IsPendingDestroy(objPtr.get()))
+		// チュートリアルの看板の中身（行ごとに キー・押し続けるか・説明）
+		if (const TutorialSignComponent* sign = obj.GetComponent<TutorialSignComponent>())
 		{
-			continue;
-		}
+			nlohmann::ordered_json rows = nlohmann::ordered_json::array();
 
-		const TransformComponent* transform = objPtr->GetTransform();
-
-		if (transform == nullptr)
-		{
-			continue;
-		}
-
-		nlohmann::ordered_json one;
-		one["position"] = Float3ToJson(transform->GetPosition());
-		one["scale"] = Float3ToJson(transform->GetScale());
-
-		backgroundsJson.push_back(std::move(one));
-	}
-
-	std::string text = "{\n";
-	text += " \"version\": " + std::to_string(LAYOUT_VERSION) + ",\n";
-	text += " \"scene\": " + nlohmann::ordered_json(sceneName).dump() + ",\n";
-	text += " \"objects\": [\n";
-	for (size_t i = 0; i < objects.size(); i++)
-	{
-		text += "  " + objects[i].dump();
-		if (i + 1 < objects.size())
-		{
-			text += ",\n";
-		}
-		else
-		{
-			text += "\n";
-		}
-	}
-	text += "  ],\n";
-
-	if (!backgroundsJson.empty())
-	{
-		text += " \"backgrounds\": " + backgroundsJson.dump() + ",\n";
-	}
-
-	// 画面に重ねる UI の位置。編集モードで動かしたものを残す
-	{
-		nlohmann::ordered_json hudJson;
-		hudJson["staminaGauge"] = Float2ToJson(HudLayout::staminaGauge);
-		hudJson["staminaGaugeScale"] = Round3(HudLayout::staminaGaugeScale);
-		text += " \"hud\": " + hudJson.dump() + ",\n";
-	}
-
-	// カメラのエリアを保存する
-	text += " \"areas\": [\n";
-	for (size_t i = 0; i < StageAreas::areas.size(); i++)
-	{
-		const StageAreas::Area& area = StageAreas::areas[i];
-
-		nlohmann::ordered_json areaJson;
-		areaJson["name"] = area.name;
-		areaJson["min"] = nlohmann::ordered_json::array(
-			{ Round3(area.minX), Round3(area.minY) });
-		areaJson["max"] = nlohmann::ordered_json::array(
-			{ Round3(area.maxX), Round3(area.maxY) });
-
-		// カメラが動ける範囲を区画から広げる量（左・右・下・上）
-		if (area.HasCameraExtension())
-		{
-			areaJson["cameraPad"] = nlohmann::ordered_json::array(
-				{
-					Round3(area.cameraLeft),
-					Round3(area.cameraRight),
-					Round3(area.cameraBottom),
-					Round3(area.cameraTop)
-				});
-		}
-
-		text += "  " + areaJson.dump();
-		text += (i + 1 < StageAreas::areas.size()) ? ",\n" : "\n";
-	}
-	text += "  ]\n}\n";
-
-	const std::filesystem::path path = GetPath(sceneName);
-	std::error_code errCode;
-	std::filesystem::create_directories(path.parent_path(), errCode);
-
-	std::filesystem::path tempPath = path;
-	tempPath += ".tmp";
-	{
-		std::ofstream out(tempPath, std::ios::binary | std::ios::trunc);
-		if (!out)
-		{
-			result.valid = false;
-			result.message = "保存失敗：" + path.string() + "を開けません";
-			return result;
-		}
-		out << text;
-		if (!out)
-		{
-			result.valid = false;
-			result.message = "保存失敗：書き込みエラー";
-			return result;
-		}
-	}
-	std::filesystem::rename(tempPath, path, errCode);
-	if (errCode)
-	{
-		std::filesystem::remove(tempPath, errCode);
-		result.valid = false;
-		result.message = "保存失敗：" + path.string() + " を置き換えられません";
-		return result;
-	}
-
-	result.fileFound = true;
-	result.objectCount = static_cast<int>(objects.size());
-	result.message = "保存しました：" + std::to_string(result.objectCount) + " 個 → " + path.string();
-	return result;
-}
-
-SceneLayout::Result SceneLayout::Load(Scene& scene, const std::string& sceneName)
-{
-	Result result;
-	std::filesystem::path path = GetPath(sceneName);
-
-	std::error_code errCode;
-
-	// 見た目２以降のファイルがまだ無ければ、見た目１のファイルを読む。
-	// 最初は見た目１のステージのコピーから始めて、保存したときに別のファイルにするため
-	if (!std::filesystem::exists(path, errCode) && Look::current != 1)
-	{
-		path = std::string(SCENE_DIR) + sceneName + ".json";
-	}
-
-	if (!std::filesystem::exists(path, errCode))
-	{
-		result.message = "シーンJSONなし(" + path.string() + ")";
-		return result;
-	}
-
-	result.fileFound = true;
-	std::ifstream in(path, std::ios::binary);
-	const nlohmann::ordered_json root = nlohmann::ordered_json::parse(in, nullptr, false, true);
-	if (root.is_discarded() || !root.is_object())
-	{
-		result.valid = false;
-		result.message = "読み込み失敗：JSON の形式が不正です（" + path.string() + "）";
-		return result;
-	}
-
-	// 画面に重ねる UI の位置を読み込む。
-	// 無ければ既定の位置に戻す（前に読んだシーンの位置を引き継がないため）
-	HudLayout::staminaGauge = HudLayout::defaultStaminaGauge;
-	HudLayout::staminaGaugeScale = HudLayout::defaultStaminaGaugeScale;
-
-	if (const auto hudIt = root.find("hud");
-		hudIt != root.end() && hudIt->is_object())
-	{
-		if (const auto it = hudIt->find("staminaGauge"); it != hudIt->end())
-		{
-			JsonToFloat2(*it, HudLayout::staminaGauge);
-		}
-
-		if (const auto it = hudIt->find("staminaGaugeScale");
-			it != hudIt->end() && it->is_number())
-		{
-			HudLayout::staminaGaugeScale = std::clamp(
-				it->get<float>(), HudLayout::minScale, HudLayout::maxScale);
-		}
-	}
-
-	// カメラのエリアを読み込む（無ければエリア無しとして扱う）
-	StageAreas::areas.clear();
-
-	const auto areasIt = root.find("areas");
-
-	if (areasIt != root.end() && areasIt->is_array())
-	{
-		for (const nlohmann::ordered_json& areaJson : *areasIt)
-		{
-			if (!areaJson.is_object())
+			for (const TutorialSignComponent::Row& row : sign->rows)
 			{
-				continue;
+				nlohmann::ordered_json one;
+				one["key"] = row.key;
+				one["hold"] = row.hold;
+				one["label"] = row.label;
+				rows.push_back(std::move(one));
 			}
 
-			DirectX::XMFLOAT2 minimum = {};
-			DirectX::XMFLOAT2 maximum = {};
-
-			const auto minIt = areaJson.find("min");
-			const auto maxIt = areaJson.find("max");
-
-			if (minIt == areaJson.end() || maxIt == areaJson.end() ||
-				!JsonToFloat2(*minIt, minimum) ||
-				!JsonToFloat2(*maxIt, maximum))
-			{
-				continue;
-			}
-
-			StageAreas::Area area;
-			area.minX = (std::min)(minimum.x, maximum.x);
-			area.maxX = (std::max)(minimum.x, maximum.x);
-			area.minY = (std::min)(minimum.y, maximum.y);
-			area.maxY = (std::max)(minimum.y, maximum.y);
-
-			const auto nameIt = areaJson.find("name");
-
-			if (nameIt != areaJson.end() && nameIt->is_string())
-			{
-				area.name = nameIt->get<std::string>();
-			}
-
-			const auto padIt = areaJson.find("cameraPad");
-
-			if (padIt != areaJson.end() && padIt->is_array() &&
-				padIt->size() == 4)
-			{
-				bool isNumber = true;
-
-				for (const nlohmann::ordered_json& element : *padIt)
-				{
-					if (!element.is_number())
-					{
-						isNumber = false;
-					}
-				}
-
-				if (isNumber)
-				{
-					area.cameraLeft = (*padIt)[0].get<float>();
-					area.cameraRight = (*padIt)[1].get<float>();
-					area.cameraBottom = (*padIt)[2].get<float>();
-					area.cameraTop = (*padIt)[3].get<float>();
-				}
-			}
-
-			StageAreas::areas.push_back(std::move(area));
+			entry["tutorialSettings"] = { { "rows", std::move(rows) } };
 		}
+
+		return entry;
 	}
 
-	// 背景の位置と大きさを戻す。
-	//
-	// OnEnter が 1 枚だけ作った直後にここへ来るので、
-	// 1 枚目はそれを動かし、2 枚目からは作り足す。
-	// 古い保存形式（\"background\" に 1 枚だけ）も読めるようにしておく
+	// BuildObjectEntry で作った JSON を、すでにあるオブジェクトに当てはめる。
+	// 読み込みと、編集モードの「戻る」の両方で使う
+	void ApplyObjectEntry(GameObject* obj, const nlohmann::ordered_json& entry)
 	{
-		std::vector<const nlohmann::ordered_json*> saved;
-
-		if (const auto it = root.find("backgrounds");
-			it != root.end() && it->is_array())
+		// 読み込みでは作るときに置いた位置と同じだが、「戻る」では動かした分をここで戻す
+		if (DirectX::XMFLOAT3 position; JsonToFloat3(entry.value("position", nlohmann::ordered_json()), position))
 		{
-			for (const nlohmann::ordered_json& one : *it)
+			obj->GetTransform()->SetPosition(position);
+		}
+
+		// コライダーの形は、変えたときだけ保存している（無ければプレハブの形）。
+		// 「戻る」で変える前に戻したとき、保存の無い側へ戻るなら形も初期に戻す
+		if (!entry.contains("collider"))
+		{
+			if (BoxCollider2D* col = obj->GetComponent<BoxCollider2D>(); col && col->IsShapeModified())
 			{
-				if (one.is_object())
-				{
-					saved.push_back(&one);
-				}
+				col->ResetShape();
 			}
-		}
-		else if (const auto old = root.find("background");
-			old != root.end() && old->is_object())
-		{
-			saved.push_back(&(*old));
-		}
-
-		// OnEnter が作った背景を拾う
-		GameObject* existing = nullptr;
-
-		for (const auto& objPtr : scene.GetObjects())
-		{
-			if (objPtr != nullptr &&
-				objPtr->GetPrefabName() == "background")
-			{
-				existing = objPtr.get();
-				break;
-			}
-		}
-
-		const auto apply =
-			[](GameObject& target, const nlohmann::ordered_json& one)
-			{
-				TransformComponent* transform = target.GetTransform();
-
-				if (transform == nullptr)
-				{
-					return;
-				}
-
-				DirectX::XMFLOAT3 value = {};
-
-				if (const auto it = one.find("position");
-					it != one.end() && JsonToFloat3(*it, value))
-				{
-					transform->SetPosition(value);
-				}
-
-				if (const auto it = one.find("scale");
-					it != one.end() && JsonToFloat3(*it, value))
-				{
-					transform->SetScale(value);
-				}
-			};
-
-		for (size_t i = 0; i < saved.size(); ++i)
-		{
-			if (i == 0 && existing != nullptr)
-			{
-				apply(*existing, *saved[i]);
-				continue;
-			}
-
-			// 2 枚目から。配置オブジェクトにはしない
-			GameObject* added =
-				scene.Instantiate("background", { 0.f, 0.f, 50.f });
-
-			if (added == nullptr)
-			{
-				continue;
-			}
-
-			added->SetName("StageBackground");
-			apply(*added, *saved[i]);
-		}
-	}
-
-	const auto objectsIt = root.find("objects"); // iterator
-	if (objectsIt == root.end() || !objectsIt->is_array())
-	{
-		result.valid = false;
-		result.message = "読み込み失敗：\"objects\" 配列がありません";
-		return result;
-	}
-
-	const PrefabRegistry& registry = PrefabRegistry::Instance();
-	for (const nlohmann::ordered_json& entry : *objectsIt)
-	{
-		if (!entry.is_object())
-		{
-			result.skippedCount += 1;
-			continue;
-		}
-
-		const auto prefabIt = entry.find("prefab");
-		if (prefabIt == entry.end() || !prefabIt->is_string())
-		{
-			result.skippedCount += 1;
-			continue;
-		}
-
-		// 未登録のプレハブ（名前変更・削除された等）は assert させずに飛ばす
-		const std::string prefab = prefabIt->get<std::string>();
-		if (!registry.Find(prefab))
-		{
-			result.skippedCount += 1;
-			continue;
-		}
-
-		DirectX::XMFLOAT3 pos = { 0.f, 0.f, 1.f };
-		if (const auto it = entry.find("position"); it != entry.end())
-		{
-			JsonToFloat3(*it, pos);
-		}
-
-		GameObject* obj = scene.InstantiateAsLayout(prefab, pos);
-		if (!obj)
-		{
-			result.skippedCount += 1;
-			continue;
 		}
 
 		if (const auto it = entry.find("name"); it != entry.end() && it->is_string())
@@ -1132,6 +777,482 @@ SceneLayout::Result SceneLayout::Load(Scene& scene, const std::string& sceneName
 			}
 		}
 
+		// チュートリアルの看板の中身。書いていなければプレハブの初期の中身のまま
+		if (TutorialSignComponent* sign = obj->GetComponent<TutorialSignComponent>())
+		{
+			const auto tutorialIt = entry.find("tutorialSettings");
+
+			if (tutorialIt != entry.end() && tutorialIt->is_object())
+			{
+				const auto rowsIt = tutorialIt->find("rows");
+
+				if (rowsIt != tutorialIt->end() && rowsIt->is_array())
+				{
+					sign->rows.clear();
+
+					for (const nlohmann::ordered_json& one : *rowsIt)
+					{
+						if (!one.is_object() ||
+							static_cast<int>(sign->rows.size()) >= TutorialSignComponent::maxRows)
+						{
+							continue;
+						}
+
+						TutorialSignComponent::Row row;
+						row.key = one.value("key", std::string());
+						row.hold = one.value("hold", false);
+						row.label = one.value("label", std::string());
+						sign->rows.push_back(std::move(row));
+					}
+				}
+			}
+		}
+	}
+
+	// ステージ全体の設定（画面の UI の位置・エリア・背景）。
+	// 保存と、編集モードの「戻る」の両方で使う
+	nlohmann::ordered_json BuildStageJson(const Scene& scene)
+	{
+		nlohmann::ordered_json stage;
+
+		// 背景（StageBackground）は配置オブジェクトではないので
+		// objects には入らない。位置と大きさだけ別に覚えておく。
+		//
+		// これが無いと、編集モードで動かしても
+		// シーンに入り直した時点で GameScene::OnEnter() が
+		// 作り直した位置へ戻ってしまう
+		// 背景は何枚でも置けるので、まとめて配列にする
+		nlohmann::ordered_json backgroundsJson = nlohmann::ordered_json::array();
+
+		for (const auto& objPtr : scene.GetObjects())
+		{
+			if (objPtr == nullptr ||
+				objPtr->GetPrefabName() != "background" ||
+				scene.IsPendingDestroy(objPtr.get()))
+			{
+				continue;
+			}
+
+			const TransformComponent* transform = objPtr->GetTransform();
+
+			if (transform == nullptr)
+			{
+				continue;
+			}
+
+			nlohmann::ordered_json one;
+			one["position"] = Float3ToJson(transform->GetPosition());
+			one["scale"] = Float3ToJson(transform->GetScale());
+
+			backgroundsJson.push_back(std::move(one));
+		}
+
+		stage["backgrounds"] = std::move(backgroundsJson);
+
+		// 画面に重ねる UI の位置。編集モードで動かしたものを残す
+		nlohmann::ordered_json hudJson;
+		hudJson["staminaGauge"] = Float2ToJson(HudLayout::staminaGauge);
+		hudJson["staminaGaugeScale"] = Round3(HudLayout::staminaGaugeScale);
+		stage["hud"] = std::move(hudJson);
+
+		// カメラのエリア
+		nlohmann::ordered_json areasJson = nlohmann::ordered_json::array();
+
+		for (const StageAreas::Area& area : StageAreas::areas)
+		{
+			nlohmann::ordered_json areaJson;
+			areaJson["name"] = area.name;
+			areaJson["min"] = nlohmann::ordered_json::array(
+				{ Round3(area.minX), Round3(area.minY) });
+			areaJson["max"] = nlohmann::ordered_json::array(
+				{ Round3(area.maxX), Round3(area.maxY) });
+
+			// カメラが動ける範囲を区画から広げる量（左・右・下・上）
+			if (area.HasCameraExtension())
+			{
+				areaJson["cameraPad"] = nlohmann::ordered_json::array(
+					{
+						Round3(area.cameraLeft),
+						Round3(area.cameraRight),
+						Round3(area.cameraBottom),
+						Round3(area.cameraTop)
+					});
+			}
+
+			areasJson.push_back(std::move(areaJson));
+		}
+
+		stage["areas"] = std::move(areasJson);
+		return stage;
+	}
+
+	// BuildStageJson（またはシーンのファイル全体）をステージに当てはめる。
+	// removeExtraBackgrounds：「戻る」のとき true。保存より多い背景を消す
+	void ApplyStageJson(Scene& scene, const nlohmann::ordered_json& root, const bool removeExtraBackgrounds)
+	{
+		// 画面に重ねる UI の位置を読み込む。
+		// 無ければ既定の位置に戻す（前に読んだシーンの位置を引き継がないため）
+		HudLayout::staminaGauge = HudLayout::defaultStaminaGauge;
+		HudLayout::staminaGaugeScale = HudLayout::defaultStaminaGaugeScale;
+
+		if (const auto hudIt = root.find("hud");
+			hudIt != root.end() && hudIt->is_object())
+		{
+			if (const auto it = hudIt->find("staminaGauge"); it != hudIt->end())
+			{
+				JsonToFloat2(*it, HudLayout::staminaGauge);
+			}
+
+			if (const auto it = hudIt->find("staminaGaugeScale");
+				it != hudIt->end() && it->is_number())
+			{
+				HudLayout::staminaGaugeScale = std::clamp(
+					it->get<float>(), HudLayout::minScale, HudLayout::maxScale);
+			}
+		}
+
+		// カメラのエリアを読み込む（無ければエリア無しとして扱う）
+		StageAreas::areas.clear();
+
+		const auto areasIt = root.find("areas");
+
+		if (areasIt != root.end() && areasIt->is_array())
+		{
+			for (const nlohmann::ordered_json& areaJson : *areasIt)
+			{
+				if (!areaJson.is_object())
+				{
+					continue;
+				}
+
+				DirectX::XMFLOAT2 minimum = {};
+				DirectX::XMFLOAT2 maximum = {};
+
+				const auto minIt = areaJson.find("min");
+				const auto maxIt = areaJson.find("max");
+
+				if (minIt == areaJson.end() || maxIt == areaJson.end() ||
+					!JsonToFloat2(*minIt, minimum) ||
+					!JsonToFloat2(*maxIt, maximum))
+				{
+					continue;
+				}
+
+				StageAreas::Area area;
+				area.minX = (std::min)(minimum.x, maximum.x);
+				area.maxX = (std::max)(minimum.x, maximum.x);
+				area.minY = (std::min)(minimum.y, maximum.y);
+				area.maxY = (std::max)(minimum.y, maximum.y);
+
+				const auto nameIt = areaJson.find("name");
+
+				if (nameIt != areaJson.end() && nameIt->is_string())
+				{
+					area.name = nameIt->get<std::string>();
+				}
+
+				const auto padIt = areaJson.find("cameraPad");
+
+				if (padIt != areaJson.end() && padIt->is_array() &&
+					padIt->size() == 4)
+				{
+					bool isNumber = true;
+
+					for (const nlohmann::ordered_json& element : *padIt)
+					{
+						if (!element.is_number())
+						{
+							isNumber = false;
+						}
+					}
+
+					if (isNumber)
+					{
+						area.cameraLeft = (*padIt)[0].get<float>();
+						area.cameraRight = (*padIt)[1].get<float>();
+						area.cameraBottom = (*padIt)[2].get<float>();
+						area.cameraTop = (*padIt)[3].get<float>();
+					}
+				}
+
+				StageAreas::areas.push_back(std::move(area));
+			}
+		}
+
+		// 背景の位置と大きさを戻す。
+		//
+		// OnEnter が 1 枚だけ作った直後にここへ来るので、
+		// 1 枚目はそれを動かし、2 枚目からは作り足す。
+		// 古い保存形式（\"background\" に 1 枚だけ）も読めるようにしておく
+		{
+			std::vector<const nlohmann::ordered_json*> saved;
+
+			if (const auto it = root.find("backgrounds");
+				it != root.end() && it->is_array())
+			{
+				for (const nlohmann::ordered_json& one : *it)
+				{
+					if (one.is_object())
+					{
+						saved.push_back(&one);
+					}
+				}
+			}
+			else if (const auto old = root.find("background");
+				old != root.end() && old->is_object())
+			{
+				saved.push_back(&(*old));
+			}
+
+			// 今ある背景を拾う。読み込みのときは OnEnter が作った 1 枚だけ。
+			// 「戻る」のときは、編集で足した・消した分も含めて今ある全部
+			std::vector<GameObject*> existing;
+
+			for (const auto& objPtr : scene.GetObjects())
+			{
+				if (objPtr != nullptr &&
+					objPtr->GetPrefabName() == "background" &&
+					!scene.IsPendingDestroy(objPtr.get()))
+				{
+					existing.push_back(objPtr.get());
+				}
+			}
+
+			const auto apply =
+				[](GameObject& target, const nlohmann::ordered_json& one)
+				{
+					TransformComponent* transform = target.GetTransform();
+
+					if (transform == nullptr)
+					{
+						return;
+					}
+
+					DirectX::XMFLOAT3 value = {};
+
+					if (const auto it = one.find("position");
+						it != one.end() && JsonToFloat3(*it, value))
+					{
+						transform->SetPosition(value);
+					}
+
+					if (const auto it = one.find("scale");
+						it != one.end() && JsonToFloat3(*it, value))
+					{
+						transform->SetScale(value);
+					}
+				};
+
+			for (size_t i = 0; i < saved.size(); ++i)
+			{
+				if (i < existing.size())
+				{
+					apply(*existing[i], *saved[i]);
+					continue;
+				}
+
+				// 2 枚目から。配置オブジェクトにはしない
+				GameObject* added =
+					scene.Instantiate("background", { 0.f, 0.f, 50.f });
+
+				if (added == nullptr)
+				{
+					continue;
+				}
+
+				added->SetName("StageBackground");
+				apply(*added, *saved[i]);
+			}
+
+			// 「戻る」で背景を足す前に戻したときは、足した分を消す。
+			// 読み込みのときは消さない（背景を保存していない古い JSON で、OnEnter の 1 枚が消えてしまう）
+			if (removeExtraBackgrounds)
+			{
+				for (size_t i = saved.size(); i < existing.size(); ++i)
+				{
+					scene.Destroy(existing[i]);
+				}
+			}
+		}
+	}
+}
+
+std::string SceneLayout::GetPath(const std::string& sceneName)
+{
+	// 見た目ごとに別のファイルを読み書きする（LookSettings.h）
+	return std::string(SCENE_DIR) + sceneName + Look::SceneSuffix() + ".json";
+}
+
+SceneLayout::Result SceneLayout::Save(const Scene& scene, const std::string& sceneName)
+{
+	Result result;
+
+	nlohmann::ordered_json objects = nlohmann::ordered_json::array();
+	for (const auto& objPtr : scene.GetObjects())
+	{
+		const GameObject& obj = *objPtr;
+
+		if (!obj.IsLayoutObject() || scene.IsPendingDestroy(&obj))
+		{
+			continue;
+		}
+
+		objects.push_back(BuildObjectEntry(obj));
+	}
+
+	const nlohmann::ordered_json stage = BuildStageJson(scene);
+
+	std::string text = "{\n";
+	text += " \"version\": " + std::to_string(LAYOUT_VERSION) + ",\n";
+	text += " \"scene\": " + nlohmann::ordered_json(sceneName).dump() + ",\n";
+	text += " \"objects\": [\n";
+	for (size_t i = 0; i < objects.size(); i++)
+	{
+		text += "  " + objects[i].dump();
+		if (i + 1 < objects.size())
+		{
+			text += ",\n";
+		}
+		else
+		{
+			text += "\n";
+		}
+	}
+	text += "  ],\n";
+
+	if (!stage["backgrounds"].empty())
+	{
+		text += " \"backgrounds\": " + stage["backgrounds"].dump() + ",\n";
+	}
+
+	text += " \"hud\": " + stage["hud"].dump() + ",\n";
+
+	// カメラのエリアを保存する。1 行に 1 つ（差分が読みやすいように）
+	const nlohmann::ordered_json& areas = stage["areas"];
+	text += " \"areas\": [\n";
+	for (size_t i = 0; i < areas.size(); i++)
+	{
+		text += "  " + areas[i].dump();
+		text += (i + 1 < areas.size()) ? ",\n" : "\n";
+	}
+	text += "  ]\n}\n";
+
+	const std::filesystem::path path = GetPath(sceneName);
+	std::error_code errCode;
+	std::filesystem::create_directories(path.parent_path(), errCode);
+
+	std::filesystem::path tempPath = path;
+	tempPath += ".tmp";
+	{
+		std::ofstream out(tempPath, std::ios::binary | std::ios::trunc);
+		if (!out)
+		{
+			result.valid = false;
+			result.message = "保存失敗：" + path.string() + "を開けません";
+			return result;
+		}
+		out << text;
+		if (!out)
+		{
+			result.valid = false;
+			result.message = "保存失敗：書き込みエラー";
+			return result;
+		}
+	}
+	std::filesystem::rename(tempPath, path, errCode);
+	if (errCode)
+	{
+		std::filesystem::remove(tempPath, errCode);
+		result.valid = false;
+		result.message = "保存失敗：" + path.string() + " を置き換えられません";
+		return result;
+	}
+
+	result.fileFound = true;
+	result.objectCount = static_cast<int>(objects.size());
+	result.message = "保存しました：" + std::to_string(result.objectCount) + " 個 → " + path.string();
+	return result;
+}
+
+SceneLayout::Result SceneLayout::Load(Scene& scene, const std::string& sceneName)
+{
+	Result result;
+	std::filesystem::path path = GetPath(sceneName);
+
+	std::error_code errCode;
+
+	// 見た目２以降のファイルがまだ無ければ、見た目１のファイルを読む。
+	// 最初は見た目１のステージのコピーから始めて、保存したときに別のファイルにするため
+	if (!std::filesystem::exists(path, errCode) && Look::current != 1)
+	{
+		path = std::string(SCENE_DIR) + sceneName + ".json";
+	}
+
+	if (!std::filesystem::exists(path, errCode))
+	{
+		result.message = "シーンJSONなし(" + path.string() + ")";
+		return result;
+	}
+
+	result.fileFound = true;
+	std::ifstream in(path, std::ios::binary);
+	const nlohmann::ordered_json root = nlohmann::ordered_json::parse(in, nullptr, false, true);
+	if (root.is_discarded() || !root.is_object())
+	{
+		result.valid = false;
+		result.message = "読み込み失敗：JSON の形式が不正です（" + path.string() + "）";
+		return result;
+	}
+
+	ApplyStageJson(scene, root, false);
+
+	const auto objectsIt = root.find("objects"); // iterator
+	if (objectsIt == root.end() || !objectsIt->is_array())
+	{
+		result.valid = false;
+		result.message = "読み込み失敗：\"objects\" 配列がありません";
+		return result;
+	}
+
+	const PrefabRegistry& registry = PrefabRegistry::Instance();
+	for (const nlohmann::ordered_json& entry : *objectsIt)
+	{
+		if (!entry.is_object())
+		{
+			result.skippedCount += 1;
+			continue;
+		}
+
+		const auto prefabIt = entry.find("prefab");
+		if (prefabIt == entry.end() || !prefabIt->is_string())
+		{
+			result.skippedCount += 1;
+			continue;
+		}
+
+		// 未登録のプレハブ（名前変更・削除された等）は assert させずに飛ばす
+		const std::string prefab = prefabIt->get<std::string>();
+		if (!registry.Find(prefab))
+		{
+			result.skippedCount += 1;
+			continue;
+		}
+
+		DirectX::XMFLOAT3 pos = { 0.f, 0.f, 1.f };
+		if (const auto it = entry.find("position"); it != entry.end())
+		{
+			JsonToFloat3(*it, pos);
+		}
+
+		GameObject* obj = scene.InstantiateAsLayout(prefab, pos);
+		if (!obj)
+		{
+			result.skippedCount += 1;
+			continue;
+		}
+
+		ApplyObjectEntry(obj, entry);
+
 		result.objectCount += 1;
 	}
 
@@ -1141,4 +1262,34 @@ SceneLayout::Result SceneLayout::Load(Scene& scene, const std::string& sceneName
 		result.message += "（" + std::to_string(result.skippedCount) + "　個スキップ：未登録プレハブ）";
 	}
 	return result;
+}
+
+std::string SceneLayout::SaveObjectText(const GameObject& obj)
+{
+	return BuildObjectEntry(obj).dump();
+}
+
+void SceneLayout::ApplyObjectText(GameObject& obj, const std::string& text)
+{
+	const nlohmann::ordered_json entry = nlohmann::ordered_json::parse(text, nullptr, false);
+
+	if (entry.is_object())
+	{
+		ApplyObjectEntry(&obj, entry);
+	}
+}
+
+std::string SceneLayout::SaveStageText(const Scene& scene)
+{
+	return BuildStageJson(scene).dump();
+}
+
+void SceneLayout::ApplyStageText(Scene& scene, const std::string& text)
+{
+	const nlohmann::ordered_json root = nlohmann::ordered_json::parse(text, nullptr, false);
+
+	if (root.is_object())
+	{
+		ApplyStageJson(scene, root, true);
+	}
 }

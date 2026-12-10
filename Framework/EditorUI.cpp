@@ -31,6 +31,8 @@
 #include "AnimatorComponent.h"
 #include "SpriteRendererComponent.h"
 #include "DashOrbComponent.h"
+#include "SceneLayout.h"
+#include "TutorialSignComponent.h"
 
 namespace
 {
@@ -391,6 +393,9 @@ void EditorUI::Draw(SceneManager& sceneManager, Camera2D& camera)
 		{
 			AutoTileComponent::ApplyAll(*scene);
 		}
+
+		// このフレームの操作が全部終わってから、変わったものを履歴に積む
+		UpdateEditHistory(*scene);
 
 		DrawGrid(camera);
 		DrawPlayTrail(camera);
@@ -1405,6 +1410,62 @@ void EditorUI::DrawInspector(Scene& scene)
 			ImGui::TextDisabled(
 				"%.1f マス ／ 置いてあるばね全部に効く",
 				SpringComponent::bounceHeight / 64.f);
+		}
+	}
+
+	// チュートリアルの看板：触れたときに出す行（キー・押し続けるか・説明）
+	if (auto* sign = selectedObjRef.GetComponent<TutorialSignComponent>())
+	{
+		if (ImGui::CollapsingHeader("チュートリアルの看板", ImGuiTreeNodeFlags_DefaultOpen))
+		{
+			ImGui::TextDisabled("点 = 押す、棒 = 押し続ける");
+
+			int removeIndex = -1;
+
+			for (int i = 0; i < static_cast<int>(sign->rows.size()); ++i)
+			{
+				TutorialSignComponent::Row& row = sign->rows[i];
+				ImGui::PushID(i);
+				ImGui::SeparatorText((std::to_string(i + 1) + " 行目").c_str());
+
+				// std::string を直接は渡せないので、一度文字の配列に写して書き戻す
+				char keyBuffer[32] = {};
+				std::snprintf(keyBuffer, sizeof(keyBuffer), "%s", row.key.c_str());
+
+				if (ImGui::InputText("キー", keyBuffer, sizeof(keyBuffer)))
+				{
+					row.key = keyBuffer;
+				}
+
+				ImGui::Checkbox("押し続ける（棒）", &row.hold);
+
+				char labelBuffer[128] = {};
+				std::snprintf(labelBuffer, sizeof(labelBuffer), "%s", row.label.c_str());
+
+				if (ImGui::InputText("説明", labelBuffer, sizeof(labelBuffer)))
+				{
+					row.label = labelBuffer;
+				}
+
+				// 最後の 1 行は消せない（空の板が出てしまう）
+				if (sign->rows.size() > 1 && ImGui::SmallButton("この行を消す"))
+				{
+					removeIndex = i;
+				}
+
+				ImGui::PopID();
+			}
+
+			if (removeIndex >= 0)
+			{
+				sign->rows.erase(sign->rows.begin() + removeIndex);
+			}
+
+			if (static_cast<int>(sign->rows.size()) < TutorialSignComponent::maxRows &&
+				ImGui::Button("行を足す"))
+			{
+				sign->rows.push_back({ "X", false, "" });
+			}
 		}
 	}
 
@@ -2668,6 +2729,7 @@ void EditorUI::DrawPrefabPalette(Scene& scene, const Camera2D& camera)
 		// アイコンは 1 コマ目（tile_dash_orb.png は 4 コマ横並び）
 		{ "dash_orb",            "ダッシュのオーブ", L"../../assets/tile_dash_orb_icon.png", false },
 		{ "dash_shrine",         "オーブの台座",   L"../../assets/tile_dash_shrine.png", false },
+		{ "tutorial_sign",       "チュートリアル", L"../../assets/tile_tutorial_icon.png", false },
 		{ "goal",                "ゴール",         L"../../assets/tile_goal.png",      false },
 	};
 
@@ -4528,12 +4590,20 @@ EditorUI::ObjectSnapshot EditorUI::TakeSnapshot(GameObject& obj)
 	snapshot.position = transform->GetPosition();
 	snapshot.rotation = transform->GetRotation();
 	snapshot.scale = transform->GetScale();
+	snapshot.state = SceneLayout::SaveObjectText(obj);
 	return snapshot;
 }
 
 void EditorUI::ApplySnapshot(GameObject& obj, const ObjectSnapshot& snapshot)
 {
 	TransformComponent* transform = obj.GetTransform();
+
+	// 先に設定を全部戻し、そのあと名前と Transform を上書きする。
+	// 貼り付けはマウスの位置へ position だけ差し替えたものを渡してくるので、こちらを優先する
+	if (!snapshot.state.empty())
+	{
+		SceneLayout::ApplyObjectText(obj, snapshot.state);
+	}
 
 	obj.SetName(snapshot.name);
 	transform->SetPosition(snapshot.position);
@@ -4552,7 +4622,8 @@ bool EditorUI::IsSameState(const ObjectSnapshot& a, const ObjectSnapshot& b)
 	return a.name == b.name &&
 		isSameFloat3(a.position, b.position) &&
 		isSameFloat3(a.rotation, b.rotation) &&
-		isSameFloat3(a.scale, b.scale);
+		isSameFloat3(a.scale, b.scale) &&
+		a.state == b.state;
 }
 
 GameObject* EditorUI::Respawn(Scene& scene, const ObjectSnapshot& snapshot)
@@ -4620,54 +4691,241 @@ void EditorUI::PushHistory(HistoryEntry entry)
 	}
 }
 
+// 以下の 3 つは、もう履歴を直接積まない。
+// 実際の記録は CommitEdits が前後の差から作る（ここで積むと二重になる）。
+// 呼ばれたら「次に手が空いたとき必ず比べる」印だけ付ける
 void EditorUI::RecordModify(GameObject& obj, const ObjectSnapshot& before)
 {
-	if (!IsEditMode())
-	{
-		return;
-	}
-
-	ObjectSnapshot after = TakeSnapshot(obj);
-	if (IsSameState(before, after))
-	{
-		return;
-	}
-
-	HistoryEntry entry;
-	entry.type = HistoryEntry::Type::MODIFY;
-	entry.instanceId = obj.GetInstanceId();
-	entry.before = before;
-	entry.after = std::move(after);
-	PushHistory(std::move(entry));
+	(void)obj;
+	(void)before;
+	historyDirty = true;
 }
 
 void EditorUI::RecordCreate(GameObject& obj)
 {
-	if (!IsEditMode())
-	{
-		return;
-	}
-
-	HistoryEntry entry;
-	entry.type = HistoryEntry::Type::CREATE;
-	entry.instanceId = obj.GetInstanceId();
-	entry.after = TakeSnapshot(obj);
-	PushHistory(std::move(entry));
+	(void)obj;
+	historyDirty = true;
 }
 
 void EditorUI::RecordDestroy(GameObject& obj)
 {
-	// プレハブ名がないもの（コードで直接作ったもの）は作り直せないので記録しない
-	if (!IsEditMode() || obj.GetPrefabName().empty())
+	(void)obj;
+	historyDirty = true;
+}
+
+void EditorUI::UpdateEditHistory(Scene& scene)
+{
+	if (!IsEditMode())
+	{
+		hasBaseline = false;
+		wasEditBusy = false;
+		return;
+	}
+
+	if (!hasBaseline)
+	{
+		CaptureBaseline(scene);
+		return;
+	}
+
+	// 操作の途中（ドラッグ中・数値の入力中など）は比べない。
+	// ドラッグの途中を 1 フレームずつ記録すると、1 回の操作を戻すのに何十回も押すことになる
+	const bool isBusy =
+		ImGui::IsAnyItemActive() ||
+		ImGui::IsMouseDown(ImGuiMouseButton_Left) ||
+		ImGui::IsMouseDown(ImGuiMouseButton_Right) ||
+		ImGui::IsMouseDown(ImGuiMouseButton_Middle) ||
+		isDragging || isRectDragging || isFallLimitDragging ||
+		isHudDragging || isHudResizing || isPanning;
+
+	// キーだけで終わる操作（Delete、Ctrl+V など）は、キーを離したときに比べる
+	bool isKeyReleased = false;
+
+	for (int key = ImGuiKey_NamedKey_BEGIN; key < ImGuiKey_NamedKey_END; ++key)
+	{
+		if (ImGui::IsKeyReleased(static_cast<ImGuiKey>(key)))
+		{
+			isKeyReleased = true;
+			break;
+		}
+	}
+
+	const bool shouldCommit = !isBusy && (wasEditBusy || isKeyReleased || historyDirty);
+	wasEditBusy = isBusy;
+
+	if (shouldCommit)
+	{
+		CommitEdits(scene);
+	}
+}
+
+void EditorUI::CaptureBaseline(Scene& scene)
+{
+	baselineObjects.clear();
+
+	for (const auto& objPtr : scene.GetObjects())
+	{
+		GameObject& obj = *objPtr;
+
+		if (!obj.IsLayoutObject() || scene.IsPendingDestroy(&obj))
+		{
+			continue;
+		}
+
+		baselineObjects[obj.GetInstanceId()] = TakeSnapshot(obj);
+	}
+
+	baselineStage = SceneLayout::SaveStageText(scene);
+	hasBaseline = true;
+	historyDirty = false;
+}
+
+void EditorUI::CommitEdits(Scene& scene)
+{
+	historyDirty = false;
+
+	if (!hasBaseline)
+	{
+		CaptureBaseline(scene);
+		return;
+	}
+
+	// 全オブジェクトの設定を毎回まるごと書き出すと重い（見た目２のステージで 2500 個ほど）。
+	// 名前と Transform はどれも安く比べられるので全部見る。
+	// 設定（state）まで書き出すのは、変わりうるものだけ：
+	//   ・選んでいるもの（インスペクターや取っ手で変えられるのはこれだけ）
+	//   ・プレイヤー（落下の線・ダッシュの設定などは「エリアとカメラ」から変えるが、保存先はプレイヤー）
+	//   ・選んでいるものと同じ種類のもの（ばねの高さなど、種類で共有する値があるため）
+	//   ・Transform が変わったもの
+	std::string sharedPrefab;
+
+	if (selectedObject != nullptr && !scene.IsPendingDestroy(selectedObject))
+	{
+		if (const auto it = baselineObjects.find(selectedObject->GetInstanceId());
+			it != baselineObjects.end() &&
+			it->second.state != SceneLayout::SaveObjectText(*selectedObject))
+		{
+			sharedPrefab = selectedObject->GetPrefabName();
+		}
+	}
+
+	const auto isSameTransform = [](const ObjectSnapshot& snapshot, GameObject& obj)
+		{
+			const TransformComponent* transform = obj.GetTransform();
+			const auto same = [](const DirectX::XMFLOAT3& l, const DirectX::XMFLOAT3& r)
+				{
+					return l.x == r.x && l.y == r.y && l.z == r.z;
+				};
+
+			return snapshot.name == obj.GetName() &&
+				same(snapshot.position, transform->GetPosition()) &&
+				same(snapshot.rotation, transform->GetRotation()) &&
+				same(snapshot.scale, transform->GetScale());
+		};
+
+	std::vector<HistoryEntry> entries;
+	std::unordered_map<std::uint64_t, ObjectSnapshot> current;
+	current.reserve(baselineObjects.size());
+
+	for (const auto& objPtr : scene.GetObjects())
+	{
+		GameObject& obj = *objPtr;
+
+		if (!obj.IsLayoutObject() || scene.IsPendingDestroy(&obj))
+		{
+			continue;
+		}
+
+		const std::uint64_t id = obj.GetInstanceId();
+		const auto it = baselineObjects.find(id);
+
+		// 新しく置かれた
+		if (it == baselineObjects.end())
+		{
+			ObjectSnapshot snapshot = TakeSnapshot(obj);
+
+			HistoryEntry entry;
+			entry.type = HistoryEntry::Type::CREATE;
+			entry.instanceId = id;
+			entry.after = snapshot;
+			entries.push_back(std::move(entry));
+
+			current[id] = std::move(snapshot);
+			continue;
+		}
+
+		const bool mayHaveChanged =
+			&obj == selectedObject ||
+			obj.GetTag() == ObjectTag::PLAYER ||
+			(!sharedPrefab.empty() && obj.GetPrefabName() == sharedPrefab) ||
+			!isSameTransform(it->second, obj);
+
+		if (!mayHaveChanged)
+		{
+			current[id] = it->second;
+			continue;
+		}
+
+		ObjectSnapshot snapshot = TakeSnapshot(obj);
+
+		if (!IsSameState(it->second, snapshot))
+		{
+			HistoryEntry entry;
+			entry.type = HistoryEntry::Type::MODIFY;
+			entry.instanceId = id;
+			entry.before = it->second;
+			entry.after = snapshot;
+			entries.push_back(std::move(entry));
+		}
+
+		current[id] = std::move(snapshot);
+	}
+
+	// 消された
+	for (const auto& [id, snapshot] : baselineObjects)
+	{
+		// プレハブ名がないもの（コードで直接作ったもの）は作り直せないので記録しない
+		if (current.contains(id) || snapshot.prefabName.empty())
+		{
+			continue;
+		}
+
+		HistoryEntry entry;
+		entry.type = HistoryEntry::Type::DESTROY;
+		entry.instanceId = id;
+		entry.before = snapshot;
+		entries.push_back(std::move(entry));
+	}
+
+	// ステージ全体（エリア・画面の UI の位置・背景）
+	std::string stage = SceneLayout::SaveStageText(scene);
+
+	if (stage != baselineStage)
+	{
+		HistoryEntry entry;
+		entry.type = HistoryEntry::Type::STAGE;
+		entry.stageBefore = baselineStage;
+		entry.stageAfter = stage;
+		entries.push_back(std::move(entry));
+	}
+
+	baselineObjects = std::move(current);
+	baselineStage = std::move(stage);
+
+	if (entries.empty())
 	{
 		return;
 	}
 
-	HistoryEntry entry;
-	entry.type = HistoryEntry::Type::DESTROY;
-	entry.instanceId = obj.GetInstanceId();
-	entry.before = TakeSnapshot(obj);
-	PushHistory(std::move(entry));
+	// 1 回の操作で変わったものは、まとめて 1 回で戻す
+	BeginHistoryGroup();
+
+	for (HistoryEntry& entry : entries)
+	{
+		PushHistory(std::move(entry));
+	}
+
+	EndHistoryGroup();
 }
 
 void EditorUI::TrackInspectorEdit(GameObject& obj, const ObjectSnapshot& frameStart)
@@ -4686,6 +4944,9 @@ void EditorUI::TrackInspectorEdit(GameObject& obj, const ObjectSnapshot& frameSt
 
 void EditorUI::Undo(Scene& scene)
 {
+	// まだ記録していない変更があれば、先に記録してから戻す（戻す対象がずれないように）
+	CommitEdits(scene);
+
 	if (undoHistory.empty())
 	{
 		return;
@@ -4696,15 +4957,16 @@ void EditorUI::Undo(Scene& scene)
 
 	UndoOne(scene);
 
-	if (group == 0)
+	if (group != 0)
 	{
-		return;
+		while (!undoHistory.empty() && undoHistory.back().groupId == group)
+		{
+			UndoOne(scene);
+		}
 	}
 
-	while (!undoHistory.empty() && undoHistory.back().groupId == group)
-	{
-		UndoOne(scene);
-	}
+	// 戻した結果を「前回の状態」にする。これをしないと、戻したこと自体が新しい変更として記録される
+	CaptureBaseline(scene);
 }
 
 void EditorUI::UndoOne(Scene& scene)
@@ -4747,6 +5009,11 @@ void EditorUI::UndoOne(Scene& scene)
 			selectedObject = obj;
 		}
 		break;
+
+	case HistoryEntry::Type::STAGE:
+		SceneLayout::ApplyStageText(scene, entry.stageBefore);
+		selectedArea = -1;
+		break;
 	}
 
 	redoHistory.push_back(std::move(entry));
@@ -4763,15 +5030,16 @@ void EditorUI::Redo(Scene& scene)
 
 	RedoOne(scene);
 
-	if (group == 0)
+	if (group != 0)
 	{
-		return;
+		while (!redoHistory.empty() && redoHistory.back().groupId == group)
+		{
+			RedoOne(scene);
+		}
 	}
 
-	while (!redoHistory.empty() && redoHistory.back().groupId == group)
-	{
-		RedoOne(scene);
-	}
+	// Undo と同じ理由
+	CaptureBaseline(scene);
 }
 
 void EditorUI::RedoOne(Scene& scene)
@@ -4813,6 +5081,11 @@ void EditorUI::RedoOne(Scene& scene)
 			}
 			scene.Destroy(obj);
 		}
+		break;
+
+	case HistoryEntry::Type::STAGE:
+		SceneLayout::ApplyStageText(scene, entry.stageAfter);
+		selectedArea = -1;
 		break;
 	}
 
@@ -5006,4 +5279,8 @@ void EditorUI::ClearHistory()
 	undoHistory.clear();
 	redoHistory.clear();
 	historyGroup = 0;
+
+	// シーンが作り直されるときに呼ばれる。比べる元も、読み込み終わってから取り直す
+	hasBaseline = false;
+	baselineObjects.clear();
 }

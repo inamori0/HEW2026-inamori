@@ -23,6 +23,7 @@
 #include "StageLayout.h"
 #include "HudLayout.h"
 #include "DashOrbComponent.h"
+#include "TutorialSignComponent.h"
 
 void GameScene::OnEnter()
 {
@@ -135,6 +136,15 @@ void GameScene::OnDrawUI(TextRenderer& text)
 
 	// ダッシュのオーブを取ったときの「ダッシュを手に入れた！」
 	DashOrbComponent::DrawPickupMessage(text);
+
+	// チュートリアルの看板の板の上の文字
+	for (const auto& object : GetObjects())
+	{
+		if (const auto* sign = object->GetComponent<TutorialSignComponent>())
+		{
+			sign->DrawText(text);
+		}
+	}
 
 	for (const auto& object : GetObjects())
 	{

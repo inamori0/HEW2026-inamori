@@ -1,4 +1,4 @@
-# gen_ghost_cyan.py — 加速したときの残像（水色）
+# gen_ghost_cyan.py — ダッシュの残像（水色）。加速しているときは虹色（player_ghost_r など）
 #
 #   py -3 tools/gen_ghost_cyan.py
 #

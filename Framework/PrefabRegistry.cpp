@@ -20,6 +20,7 @@
 #include "BreakableLayoutComponent.h"
 #include "OneWayPlatformLayoutComponent.h"
 #include "DashOrbComponent.h"
+#include "TutorialSignComponent.h"
 #include "PlayerAudioComponent.h"
 #include "WarpComponent.h"
 #include "GoalComponent.h"
@@ -762,6 +763,38 @@ void RegisterPrefabs()
 			anim.SetSortOrder(-1);
 			anim.SetStatic(L"../../assets/tile_dash_shrine.png");
 			object.GetTransform()->SetScale({ 64.0f, 64.0f, 1.0f });
+		});
+
+	// チュートリアルの看板（1 マス）。触れると上に「このボタンを押してみて」の板を出す（TutorialSignComponent）
+	PrefabRegistry::Instance().Register("tutorial_sign", [](GameObject& object)
+		{
+			object.SetName("TutorialSign");
+
+			// 2 コマ：0 消えている、1 点いている（tools/gen_tutorial.py）
+			auto& anim =
+				object.AddComponent<AnimatorComponent>(object.GetRenderer());
+			anim.SetRenderLayer(RenderLayer::Default);
+			// プレイヤーより奥（前を通り過ぎる）
+			anim.SetSortOrder(-1);
+			anim.AddAnimation("Off", L"../../assets/tile_tutorial.png", L"../../assets/tile_tutorial.json");
+			anim.SetAnimationRange("Off", 0, 0, 1.0f, true);
+			anim.AddAnimation("On", L"../../assets/tile_tutorial.png", L"../../assets/tile_tutorial.json");
+			anim.SetAnimationRange("On", 1, 1, 1.0f, true);
+			anim.SetCurrAnimation("Off");
+			object.GetTransform()->SetScale({ 64.0f, 64.0f, 1.0f });
+
+			auto& signRb = object.AddComponent<Rigidbody2DComponent>(*object.GetTransform(), 1.0f);
+			signRb.SetGravity(0.0f);
+			signRb.SetIsStatic(true);
+
+			// 触れたかを見るだけ（トリガー）。1 マスちょうど
+			object.AddComponent<BoxCollider2D>(
+				DirectX::XMFLOAT2(0.5f, 0.5f),
+				DirectX::XMFLOAT2(0.0f, 0.0f),
+				true,
+				*object.GetTransform());
+
+			object.AddComponent<TutorialSignComponent>();
 		});
 
 	//加速装置
