@@ -19,6 +19,7 @@ python tools/gen_grass.py        # 地形・壊せるブロック・隠しブロ
 python tools/gen_spike.py        # 針（上下左右）
 python tools/gen_spring.py       # ばね（3 コマとパレット用アイコン）
 python tools/gen_dash_orb.py     # ダッシュのオーブ（4 コマ）と台座
+python tools/gen_tutorial.py     # チュートリアルの看板と、触れたときに出す板（伸ばせるよう切ってある）
 python tools/gen_ghost_cyan.py   # ダッシュの水色の残像（キツネ・ダンゴムシ）。加速中は虹色
 python tools/gen_objects.py      # 旗・ゴール・加速装置
 python tools/gen_platform2.py    # 落ちる床・すり抜け床・旗の暗い版・エフェクト
@@ -45,6 +46,7 @@ python tools/build_look2.py      # 見た目２の地形・オブジェクト・
 | `gen_spike.py` | `tile_spike.png` と上下左右の4方向 |
 | `gen_spring.py` | `tile_spring.png`（3 コマ：待機・伸びきり・戻りかけ）と JSON、パレット用の `tile_spring_icon.png` |
 | `gen_dash_orb.py` | `tile_dash_orb.png`（4 コマ：光が脈打つ）と JSON、パレット用の `tile_dash_orb_icon.png`、台座の `tile_dash_shrine.png` |
+| `gen_tutorial.py` | 看板 `tile_tutorial.png`（2 コマ：消えている／点いている）と JSON・アイコン、板を 9 つに切った `ui_tutorial_panel_*.png`、キーを 3 つに切った `ui_keycap_l/m/r.png`、点と棒 `ui_mark_tap/hold.png` |
 | `gen_ghost_cyan.py` | `player/player_ghost_c.png`、`look2/player/dango_ghost_c.png`（白い残像の 4 段階を水色の 4 段階に置き換える。`build_fox.py` を走らせ直すとキツネの絵が全部変わってしまうので、別にしてある） |
 | `gen_objects.py` | `flag.png`、`flag_wave.png`、`tile_goal.png`、`tile_boost.png` |
 | `gen_platform2.py` | `tile_falling.png`、`tile_oneway.png`、`flag_wave_dark.png`、`fx_ring.png`、`fx_spark.png` |

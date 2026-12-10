@@ -1413,12 +1413,17 @@ void EditorUI::DrawInspector(Scene& scene)
 		}
 	}
 
-	// チュートリアルの看板：触れたときに出す行（キー・押し続けるか・説明）
+	// チュートリアルの看板：向きと、触れたときに出す行（キー・つなぎ・印・説明）
 	if (auto* sign = selectedObjRef.GetComponent<TutorialSignComponent>())
 	{
 		if (ImGui::CollapsingHeader("チュートリアルの看板", ImGuiTreeNodeFlags_DefaultOpen))
 		{
-			ImGui::TextDisabled("点 = 押す、棒 = 押し続ける");
+			if (bool flip = sign->IsFlipX(); ImGui::Checkbox("左右を反転", &flip))
+			{
+				sign->SetFlipX(flip);
+			}
+
+			ImGui::TextDisabled("キーは / で区切ると別々のキーになる（例：S/↓）");
 
 			int removeIndex = -1;
 
@@ -1429,15 +1434,40 @@ void EditorUI::DrawInspector(Scene& scene)
 				ImGui::SeparatorText((std::to_string(i + 1) + " 行目").c_str());
 
 				// std::string を直接は渡せないので、一度文字の配列に写して書き戻す
-				char keyBuffer[32] = {};
-				std::snprintf(keyBuffer, sizeof(keyBuffer), "%s", row.key.c_str());
+				char keyBuffer[64] = {};
+				std::snprintf(keyBuffer, sizeof(keyBuffer), "%s", row.keys.c_str());
 
 				if (ImGui::InputText("キー", keyBuffer, sizeof(keyBuffer)))
 				{
-					row.key = keyBuffer;
+					row.keys = keyBuffer;
 				}
 
-				ImGui::Checkbox("押し続ける（棒）", &row.hold);
+				// 矢印は日本語入力で出しにくいので、押せば末尾に足せるようにする
+				for (const char* arrow : { "↑", "↓", "←", "→" })
+				{
+					ImGui::SameLine();
+
+					if (ImGui::SmallButton(arrow))
+					{
+						row.keys += arrow;
+					}
+				}
+
+				char joinerBuffer[32] = {};
+				std::snprintf(joinerBuffer, sizeof(joinerBuffer), "%s", row.joiner.c_str());
+
+				if (ImGui::InputText("つなぎ", joinerBuffer, sizeof(joinerBuffer)))
+				{
+					row.joiner = joinerBuffer;
+				}
+
+				int mark = static_cast<int>(row.mark);
+				const char* markNames[] = { "点（押す）", "棒（押し続ける）", "なし" };
+
+				if (ImGui::Combo("印", &mark, markNames, IM_ARRAYSIZE(markNames)))
+				{
+					row.mark = static_cast<TutorialSignComponent::Mark>(mark);
+				}
 
 				char labelBuffer[128] = {};
 				std::snprintf(labelBuffer, sizeof(labelBuffer), "%s", row.label.c_str());
@@ -1464,7 +1494,7 @@ void EditorUI::DrawInspector(Scene& scene)
 			if (static_cast<int>(sign->rows.size()) < TutorialSignComponent::maxRows &&
 				ImGui::Button("行を足す"))
 			{
-				sign->rows.push_back({ "X", false, "" });
+				sign->rows.push_back({ "X", "or", TutorialSignComponent::Mark::Tap, "" });
 			}
 		}
 	}

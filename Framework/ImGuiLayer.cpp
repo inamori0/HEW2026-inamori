@@ -28,7 +28,23 @@ void ImGuiLayer::Init(HWND hWnd, ID3D11Device* device, ID3D11DeviceContext* cont
 
 	if (std::filesystem::exists(fontPath))
 	{
-		io.Fonts->AddFontFromFileTTF(fontPath, 16.f, nullptr, io.Fonts->GetGlyphRangesJapanese());
+		// 日本語の範囲には矢印（↑↓←→）が入っていない。
+		// チュートリアルの看板で「S or ↓」のように書くので足す。
+		// フォントを作り終えるまで範囲の配列が残っている必要があるので static
+		static ImVector<ImWchar> ranges;
+
+		if (ranges.empty())
+		{
+			ImFontGlyphRangesBuilder builder;
+			builder.AddRanges(io.Fonts->GetGlyphRangesJapanese());
+
+			// U+2190〜U+21FF：矢印
+			static const ImWchar arrows[] = { 0x2190, 0x21FF, 0 };
+			builder.AddRanges(arrows);
+			builder.BuildRanges(&ranges);
+		}
+
+		io.Fonts->AddFontFromFileTTF(fontPath, 16.f, nullptr, ranges.Data);
 	}
 	else
 	{

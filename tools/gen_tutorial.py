@@ -5,8 +5,9 @@
 # 出力（assets/）：
 #   tile_tutorial.png / tile_tutorial.json  看板 2 コマ（0：消えている、1：点いている）
 #   tile_tutorial_icon.png                   エディタのパレット用（点いている 1 コマ）
-#   ui_tutorial_panel_1.png 〜 _3.png        触れたときに上に出す板（行の数ごと）
-#   ui_keycap.png                            キーの形（文字はゲーム側で上に書く）
+#   ui_tutorial_panel_tl.png など 9 枚       触れたときに上に出す板を 9 つに切ったもの
+#                                            （角 4 つ・辺 4 つ・真ん中。辺と真ん中を伸ばして好きな大きさにする）
+#   ui_keycap_l / _m / _r.png                キーの形の左・真ん中・右（真ん中を伸ばして文字の幅に合わせる）
 #   ui_mark_tap.png / ui_mark_hold.png       「押す」の点 /「押し続ける」の棒
 #   preview_tutorial.png                     確認用（主人公と並べたもの。ゲームでは使わない）
 #
@@ -14,6 +15,9 @@
 # キーの形と、その右の点（押す）・棒（押し続ける）で操作を見せる。
 # 板とキーは画面に出す UI なので、地形やオブジェクトと違って白いふちは付けない。
 # 看板（ステージに置く物）にはほかのオブジェクトと同じ白いふちを付ける。
+#
+# 板とキーを切ってあるのは、書く文字（「S or ↓」「Shift」など）の長さで幅を変えるため。
+# 1 枚の絵を横に伸ばすと、左右のふちまで太くなってしまう。
 
 import json
 
@@ -60,16 +64,16 @@ def rounded(w, h, fill, edge, light, cut=2):
 
 KEY_W, KEY_H = 24, 12
 
-def keycap():
+def keycap(w=KEY_W):
     """キーの形。中は空けておき、ゲーム側で文字（Z など）を書く"""
-    im = Image.new('RGBA', (KEY_W, KEY_H), (0, 0, 0, 0))
+    im = Image.new('RGBA', (w, KEY_H), (0, 0, 0, 0))
     px = im.load()
     for y in range(KEY_H):
-        for x in range(KEY_W):
-            corner = (x in (0, KEY_W - 1)) and (y in (0, KEY_H - 1))
+        for x in range(w):
+            corner = (x in (0, w - 1)) and (y in (0, KEY_H - 1))
             if corner:
                 continue
-            if x in (0, KEY_W - 1) or y in (0, KEY_H - 1):
+            if x in (0, w - 1) or y in (0, KEY_H - 1):
                 px[x, y] = INK + (255,)
             elif y == KEY_H - 2:
                 # 下に 1 行だけ影。押し込めるキーの厚みに見せる
@@ -100,8 +104,7 @@ def mark_hold():
 
 # ------------------------------------------------------------ 板（触れたときに出すもの）
 #
-# 行の数（1〜3）ごとに高さが違う。1 行は 20 ドット、上下に 8・4 ドットの余白。
-# 幅 112 ドット：キー（24）＋点か棒（16）＋説明の文字（全角 4〜5 文字）が入る幅
+# ゲームでは 9 枚に切った板を文字に合わせて伸ばす。ここの panel() は確認用の見本
 
 PANEL_W = 112
 ROW_H = 20
@@ -175,19 +178,31 @@ if __name__ == '__main__':
     write_json('tile_tutorial', 2)
     pixel.save(frames[1], 'tile_tutorial_icon.png')
 
-    panels = [panel(rows) for rows in (1, 2, 3)]
-    for rows, p in zip((1, 2, 3), panels):
-        pixel.save(p, 'ui_tutorial_panel_%d.png' % rows)
+    # 板：角を 3 ドット落とした 9 × 9 を作り、角 4 × 4・辺・真ん中 1 ドットに切る
+    whole = rounded(9, 9, PANEL, EDGE, EDGE_LIGHT, cut=3)
+    boxes = {
+        'tl': (0, 0, 4, 4), 't': (4, 0, 5, 4), 'tr': (5, 0, 9, 4),
+        'l':  (0, 4, 4, 5), 'c': (4, 4, 5, 5), 'r':  (5, 4, 9, 5),
+        'bl': (0, 5, 4, 9), 'b': (4, 5, 5, 9), 'br': (5, 5, 9, 9),
+    }
+    for name, box in boxes.items():
+        pixel.save(whole.crop(box), 'ui_tutorial_panel_%s.png' % name)
 
-    pixel.save(keycap(), 'ui_keycap.png')
+    # キー：幅 5 の形を作り、左 2・真ん中 1・右 2 に切る
+    key = keycap(5)
+    pixel.save(key.crop((0, 0, 2, KEY_H)), 'ui_keycap_l.png')
+    pixel.save(key.crop((2, 0, 3, KEY_H)), 'ui_keycap_m.png')
+    pixel.save(key.crop((3, 0, 5, KEY_H)), 'ui_keycap_r.png')
+
     pixel.save(mark_tap(), 'ui_mark_tap.png')
     pixel.save(mark_hold(), 'ui_mark_hold.png')
 
     # 確認用：2 行の板に、キーと点・棒を置いたもの
-    demo = panels[1].copy()
+    demo = panel(2).copy()
     for row in range(2):
         y = PAD_TOP + ROW_H * row
-        demo.paste(keycap(), (8, y), keycap())
+        k = keycap()
+        demo.paste(k, (8, y), k)
         m = mark_tap() if row == 0 else mark_hold()
         demo.paste(m, (36, y + 4), m)
     pixel.preview(frames + [demo], 'preview_tutorial.png')

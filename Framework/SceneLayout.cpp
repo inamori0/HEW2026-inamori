@@ -314,7 +314,7 @@ namespace
 			entry["warpSettings"] = std::move(warpSettings);
 		}
 
-		// チュートリアルの看板の中身（行ごとに キー・押し続けるか・説明）
+		// チュートリアルの看板の中身（左右の反転と、行ごとに キー・つなぎ・点か棒・説明）
 		if (const TutorialSignComponent* sign = obj.GetComponent<TutorialSignComponent>())
 		{
 			nlohmann::ordered_json rows = nlohmann::ordered_json::array();
@@ -322,13 +322,19 @@ namespace
 			for (const TutorialSignComponent::Row& row : sign->rows)
 			{
 				nlohmann::ordered_json one;
-				one["key"] = row.key;
-				one["hold"] = row.hold;
+				one["key"] = row.keys;
+				one["joiner"] = row.joiner;
+				one["mark"] =
+					row.mark == TutorialSignComponent::Mark::Hold ? "hold" :
+					row.mark == TutorialSignComponent::Mark::None ? "none" : "tap";
 				one["label"] = row.label;
 				rows.push_back(std::move(one));
 			}
 
-			entry["tutorialSettings"] = { { "rows", std::move(rows) } };
+			nlohmann::ordered_json tutorialSettings;
+			tutorialSettings["flipX"] = sign->IsFlipX();
+			tutorialSettings["rows"] = std::move(rows);
+			entry["tutorialSettings"] = std::move(tutorialSettings);
 		}
 
 		return entry;
@@ -782,6 +788,11 @@ namespace
 		{
 			const auto tutorialIt = entry.find("tutorialSettings");
 
+			// 反転は書いていなければ「しない」に戻す（「戻る」で反転前に戻したときのため）
+			sign->SetFlipX(
+				tutorialIt != entry.end() && tutorialIt->is_object() &&
+				tutorialIt->value("flipX", false));
+
 			if (tutorialIt != entry.end() && tutorialIt->is_object())
 			{
 				const auto rowsIt = tutorialIt->find("rows");
@@ -799,9 +810,16 @@ namespace
 						}
 
 						TutorialSignComponent::Row row;
-						row.key = one.value("key", std::string());
-						row.hold = one.value("hold", false);
+						row.keys = one.value("key", std::string());
+						row.joiner = one.value("joiner", std::string("or"));
 						row.label = one.value("label", std::string());
+
+						// 最初の版は "hold"（true / false）だけで保存していた。それも読めるようにしておく
+						const std::string mark = one.value("mark", std::string(one.value("hold", false) ? "hold" : "tap"));
+						row.mark =
+							mark == "hold" ? TutorialSignComponent::Mark::Hold :
+							mark == "none" ? TutorialSignComponent::Mark::None :
+							TutorialSignComponent::Mark::Tap;
 						sign->rows.push_back(std::move(row));
 					}
 				}

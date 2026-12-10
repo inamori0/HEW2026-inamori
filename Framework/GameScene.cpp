@@ -140,9 +140,9 @@ void GameScene::OnDrawUI(TextRenderer& text)
 	// チュートリアルの看板の板の上の文字
 	for (const auto& object : GetObjects())
 	{
-		if (const auto* sign = object->GetComponent<TutorialSignComponent>())
+		if (auto* sign = object->GetComponent<TutorialSignComponent>())
 		{
-			sign->DrawText(text);
+			sign->DrawUI(text);
 		}
 	}
 
