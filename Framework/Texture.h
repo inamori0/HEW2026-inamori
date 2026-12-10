@@ -13,6 +13,12 @@ public:
 		GetContext(renderer)->PSSetShaderResources(slot, 1, pSrv.GetAddressOf());
 	}
 
+	// 編集モードでプレイの軌跡を ImGui に描くときに使う
+	ID3D11ShaderResourceView* GetSRV() const
+	{
+		return pSrv.Get();
+	}
+
 	DirectX::XMFLOAT2 GetTextureSize() const
 	{
 		Microsoft::WRL::ComPtr<ID3D11Resource> res = nullptr;

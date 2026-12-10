@@ -11,6 +11,7 @@ class GameObject;
 class Scene;
 class Camera2D;
 class SceneManager;
+struct ID3D11ShaderResourceView;
 
 class EditorUI
 {
@@ -310,6 +311,35 @@ private:
 	int selectedArea = -1;
 	bool showAreas = true;
 	bool showCameraView = true;
+
+	// ------------------------------------------------ 前回のプレイの軌跡
+	// プレイ中のプレイヤーの姿を一定間隔で記録し、編集モードで半透明に並べる。
+	// 「このジャンプはどこまで届いたか」をステージを直しながら確かめるため
+	struct TrailSample
+	{
+		DirectX::XMFLOAT2 position = {};
+		DirectX::XMFLOAT2 size = {};
+
+		// そのときのコマ（UV）と絵。
+		// 絵は TextureCache が起動中ずっと持っているので（Clear は呼ばれない）、
+		// シーンを作り直しても見た目を切り替えても、この指す先は消えない。
+		// ComPtr にしないのは、このヘッダーに d3d11.h を入れると
+		// windows.h の min/max マクロが std::min などを壊すため
+		DirectX::XMFLOAT2 uvOffset = {};
+		DirectX::XMFLOAT2 uvScale = { 1.f, 1.f };
+		ID3D11ShaderResourceView* texture = nullptr;
+		bool flipX = false;
+
+		// 復帰・ワープで飛んだところ。ここで線を切る
+		bool startsNewStroke = false;
+	};
+
+	void RecordPlayTrail(SceneManager& sceneManager);
+	void DrawPlayTrail(const Camera2D& camera);
+
+	std::vector<TrailSample> playTrail;
+	float playTrailTimer = 0.f;
+	bool showPlayTrail = true;
 	bool showHiddenBlocks = true;
 
 	// つかんでいるコライダーの取っ手（-1 = つかんでいない）

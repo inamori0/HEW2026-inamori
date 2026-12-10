@@ -26,6 +26,8 @@ void SpriteRendererComponent::Bind(Renderer& renderer)
 
 void SpriteRendererComponent::UpdateUV(const UVTransformData& data)
 {
+    currentUV = data;
+
     // タイリング：UV の大きさを掛けて、画像を繰り返す
     UVTransformData tiled = data;
     tiled.scale.x *= tiling.x;

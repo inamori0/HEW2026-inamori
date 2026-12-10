@@ -28,6 +28,8 @@
 #include "StageAreas.h"
 #include "HudLayout.h"
 #include "LookSettings.h"
+#include "AnimatorComponent.h"
+#include "SpriteRendererComponent.h"
 
 namespace
 {
@@ -310,6 +312,9 @@ namespace
 
 void EditorUI::Draw(SceneManager& sceneManager, Camera2D& camera)
 {
+	// プレイ中はエディターが隠れているので、隠れているかを見る前に記録する
+	RecordPlayTrail(sceneManager);
+
 	if (!isVisible)
 	{
 		return;
@@ -387,6 +392,7 @@ void EditorUI::Draw(SceneManager& sceneManager, Camera2D& camera)
 		}
 
 		DrawGrid(camera);
+		DrawPlayTrail(camera);
 		DrawAreas(camera);
 		DrawAreaHandles(camera);
 		DrawCameraView(*scene, camera);
@@ -404,6 +410,174 @@ void EditorUI::Draw(SceneManager& sceneManager, Camera2D& camera)
 		DrawObjectHandles(camera);
 		DrawColliderHandles(camera);
 		DrawRollCollider(camera);
+	}
+}
+
+// プレイ中、プレイヤーの姿を一定間隔で記録する（編集モードで DrawPlayTrail が並べる）
+void EditorUI::RecordPlayTrail(SceneManager& sceneManager)
+{
+	if (mode != Mode::PLAY || isPaused || sceneManager.IsTransitioning())
+	{
+		return;
+	}
+
+	// 0.1 秒おき。細かくすると絵が重なって形が読めず、粗くするとジャンプの弧が分からない
+	constexpr float sampleInterval = 0.1f;
+
+	// 10 分ぶん。置きっぱなしで遊び続けても、メモリと描く量が増え続けないように
+	constexpr size_t maxSamples = 6000;
+
+	playTrailTimer -= ImGui::GetIO().DeltaTime;
+
+	if (playTrailTimer > 0.f || playTrail.size() >= maxSamples)
+	{
+		return;
+	}
+
+	playTrailTimer = sampleInterval;
+
+	Scene* scene = sceneManager.GetCurrScene();
+
+	if (scene == nullptr)
+	{
+		return;
+	}
+
+	const GameObject* player = nullptr;
+
+	for (const auto& objPtr : scene->GetObjects())
+	{
+		if (objPtr->GetTag() == ObjectTag::PLAYER)
+		{
+			player = objPtr.get();
+			break;
+		}
+	}
+
+	if (player == nullptr)
+	{
+		return;
+	}
+
+	const auto* anim = player->GetComponent<AnimatorComponent>();
+
+	// 死んで消えている間などは記録しない
+	if (anim == nullptr || !anim->IsEnabled())
+	{
+		return;
+	}
+
+	SpriteRendererComponent* sprite = anim->GetCurrAnimation().spriteRenderer.get();
+
+	if (sprite == nullptr)
+	{
+		return;
+	}
+
+	const DirectX::XMFLOAT3 pos = player->GetTransform()->GetPosition();
+	const DirectX::XMFLOAT3 scale = player->GetTransform()->GetScale();
+
+	TrailSample sample;
+	sample.position = { pos.x, pos.y };
+	sample.size = { std::abs(scale.x), std::abs(scale.y) };
+	sample.uvOffset = sprite->GetCurrentUV().offset;
+	sample.uvScale = sprite->GetCurrentUV().scale;
+	sample.texture = sprite->GetTexture().GetSRV();
+	sample.flipX = sprite->flipX;
+
+	// 0.1 秒で 4 マス（256px）以上動いたら、歩いたのではなく復帰・ワープで飛んだとみなす。
+	// 線でつなぐと、ステージを横切る長い線が出てしまう
+	if (playTrail.empty())
+	{
+		sample.startsNewStroke = true;
+	}
+	else
+	{
+		const DirectX::XMFLOAT2 last = playTrail.back().position;
+		const float dx = sample.position.x - last.x;
+		const float dy = sample.position.y - last.y;
+
+		const float distanceSq = dx * dx + dy * dy;
+
+		// 止まっている間は記録しない。同じ場所に何枚も重なると、
+		// 半透明のはずの姿が濃くなって、今置いてあるプレイヤーと見分けがつかなくなる。
+		// 4px は、待機アニメーションの揺れや物理の小さなぶれを「動いた」と数えない幅
+		if (distanceSq < 4.f * 4.f)
+		{
+			return;
+		}
+
+		sample.startsNewStroke = distanceSq > 256.f * 256.f;
+	}
+
+	playTrail.push_back(std::move(sample));
+}
+
+// 前回のプレイの軌跡を、半透明のプレイヤーと線で描く（マリオメーカーの編集画面のように）
+void EditorUI::DrawPlayTrail(const Camera2D& camera)
+{
+	if (!IsEditMode() || !showPlayTrail || playTrail.empty())
+	{
+		return;
+	}
+
+	const DirectX::XMFLOAT2 cam = camera.GetPosition();
+
+	// 編集用のウィンドウより奥に描く。手前に描くと、パネルの上に姿が重なって操作の邪魔になる
+	ImDrawList* drawList = ImGui::GetBackgroundDrawList();
+
+	// 線：通った道筋
+	const ImU32 lineColor = IM_COL32(255, 255, 255, 110);
+
+	for (size_t i = 1; i < playTrail.size(); ++i)
+	{
+		if (playTrail[i].startsNewStroke)
+		{
+			continue;
+		}
+
+		drawList->AddLine(
+			WorldToScreen(playTrail[i - 1].position, cam, false),
+			WorldToScreen(playTrail[i].position, cam, false),
+			lineColor, 2.f);
+	}
+
+	// 姿：そのときのコマをそのまま薄く出す。
+	// 濃くすると今置いてあるプレイヤーと見分けがつかなくなるので、透明度は 1/3 くらい
+	const ImU32 ghostColor = IM_COL32(255, 255, 255, 90);
+
+	for (const TrailSample& sample : playTrail)
+	{
+		if (sample.texture == nullptr)
+		{
+			continue;
+		}
+
+		const float halfW = sample.size.x * 0.5f;
+		const float halfH = sample.size.y * 0.5f;
+
+		// ワールドは上が +y、画面は下が +y。左上の角はワールドの (左, 上)
+		const ImVec2 topLeft = WorldToScreen(
+			{ sample.position.x - halfW, sample.position.y + halfH }, cam, false);
+		const ImVec2 bottomRight = WorldToScreen(
+			{ sample.position.x + halfW, sample.position.y - halfH }, cam, false);
+
+		float u0 = sample.uvOffset.x;
+		float u1 = sample.uvOffset.x + sample.uvScale.x;
+		const float v0 = sample.uvOffset.y;
+		const float v1 = sample.uvOffset.y + sample.uvScale.y;
+
+		// 左向きのときは、コマの中で左右を入れ替える（ゲーム中の flipX と同じ）
+		if (sample.flipX)
+		{
+			std::swap(u0, u1);
+		}
+
+		drawList->AddImage(
+			(ImTextureID)(intptr_t)sample.texture,
+			topLeft, bottomRight,
+			{ u0, v0 }, { u1, v1 },
+			ghostColor);
 	}
 }
 
@@ -2496,6 +2670,7 @@ void EditorUI::DrawPrefabPalette(Scene& scene, const Camera2D& camera)
 		ImGui::Checkbox("当たり判定を表示", &showColliders);
 		ImGui::Checkbox("カメラ描画範囲を表示", &showCameraView);
 		ImGui::Checkbox("隠しブロックを表示", &showHiddenBlocks);
+		ImGui::Checkbox("前回のプレイの軌跡を表示", &showPlayTrail);
 
 		ImGui::Text("表示倍率 %.2f 倍", 1.f / editorViewRange);
 		ImGui::SameLine();
@@ -2803,6 +2978,10 @@ void EditorUI::EnterPlayMode(SceneManager& sceneManager)
 	ClearHistory();
 	CancelRectTool();
 
+	// 軌跡は「いちばん最近のプレイ」だけ残す。前のプレイと混ざると見分けられない
+	playTrail.clear();
+	playTrailTimer = 0.f;
+
 	playModeStartScene = sceneName;
 	mode = Mode::PLAY;
 
@@ -2866,6 +3045,9 @@ void EditorUI::SwitchLook(SceneManager& sceneManager, const int look)
 	selectedObject = nullptr;
 	selectedArea = -1;
 	isDragging = false;
+
+	// 別のステージの軌跡なので、残しても意味がない
+	playTrail.clear();
 
 	// 作り直すと、新しい見た目のファイル（無ければ見た目１のファイル）を読む
 	sceneManager.RequestChange(sceneName);

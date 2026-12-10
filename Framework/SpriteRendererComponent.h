@@ -26,6 +26,10 @@ public:
 
 	Texture& GetTexture() { return texture; }
 
+	// 今出しているコマの UV（タイリングを掛ける前）。
+	// 編集モードでプレイの軌跡を描くとき、そのときの姿を同じコマで出すため
+	const UVTransformData& GetCurrentUV() const { return currentUV; }
+
 public:
 	RenderLayer layer = RenderLayer::Default;
 	int sortOrder = 0;
@@ -43,5 +47,6 @@ private:
 	PixelConstantBuffer<UVTransformData> uvCBuffer;
 	Texture texture;
 	Sampler sampler;
+	UVTransformData currentUV = { { 0.f, 0.f }, { 1.f, 1.f } };
 };
 
