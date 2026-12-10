@@ -295,6 +295,18 @@ void PhysicsSystem::ProcessPairs(const std::vector<EntryPair>& candidates)
 					-manifold->normal.y
 			};
 
+			// 下入力ですり抜けている最中の床は、どの向きからでも無視する
+			{
+				const Entry* droppingPlatform = aIsPlayer ? pair.b : pair.a;
+
+				if (player->rigidbody != nullptr &&
+					player->rigidbody->IsDroppingThrough(
+						droppingPlatform->collider->GetWorldAABB().max.y))
+				{
+					continue;
+				}
+			}
+
 			const float velocityY = player->rigidbody->GetVelocity().y;
 
 			// 足場の下側・横側からの接触、または上昇中は無視

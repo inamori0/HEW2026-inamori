@@ -388,6 +388,9 @@ private:
 	// 通常状態で下を押している間のしゃがみ
 	void UpdateCrouch();
 
+	// すり抜け床の上で下（S / ↓ / パッドの下）を押したら、下へすり抜ける
+	void HandleDropThrough(float deltaTime);
+
 	// 見た目２：ダッシュ中と空中で丸まり、当たり判定を丸まりの形にする
 	void UpdateRoll(float deltaTime);
 
@@ -425,6 +428,12 @@ private:
 
 	// ジャンプキーを押し続けているか（高さ可変ジャンプ用）
 	bool isCrouching = false;
+
+	// すり抜けの残り時間。0 になったら床の無視をやめる。
+	// 0.3 秒は、止まった状態から落ち始めて足が床の上面を抜けるのに十分な長さ。
+	// 抜けた後は PhysicsSystem の「足元が上面より下の床は無視」が引き継ぐ
+	float dropThroughTimer = 0.f;
+	static constexpr float dropThroughDuration = 0.3f;
 
 	// このフレームにダッシュボタンが押されたか
 	bool dashTriggeredThisFrame = false;

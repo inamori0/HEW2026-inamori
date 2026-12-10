@@ -143,6 +143,26 @@ public:
 	bool IsSleeping() const { return isSleeping; }
 	void MarkSupported() { hasSupport = true; }
 
+	// すり抜け床を下へ抜けている間の印。
+	// 抜け始めたときの足元の高さ（lineY）以上に上面がある床だけを無視する。
+	// 時間だけで無視すると、すぐ下に並べたすり抜け床まで一緒に抜けてしまうため
+	void BeginDropThrough(const float lineY)
+	{
+		isDroppingThrough = true;
+		dropThroughLineY = lineY;
+	}
+
+	void EndDropThrough()
+	{
+		isDroppingThrough = false;
+	}
+
+	bool IsDroppingThrough(const float platformTopY) const
+	{
+		// 1px は、乗っている床の上面と足元の高さが浮動小数でわずかにずれる分の余裕
+		return isDroppingThrough && platformTopY >= dropThroughLineY - 1.f;
+	}
+
 
 private:
 	TransformComponent& transformComp;
@@ -167,6 +187,8 @@ private:
 	bool isSleeping = false;
 	bool hasSupport = false;
 	float sleepTimer = 0.f;
+	bool isDroppingThrough = false;
+	float dropThroughLineY = 0.f;
 
 	float restitution = 0.2f; // bounciness of body
 	float linearDampening = 0.1f;

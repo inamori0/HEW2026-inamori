@@ -968,6 +968,9 @@ void PlayerController::Update(float deltaTime)
 
 	HandleSlideInput();//スライドの入力
 
+	// しゃがみより先に見る。すり抜け床の上では、下はしゃがみではなくすり抜けに使う
+	HandleDropThrough(deltaTime);
+
 	UpdateCrouch();//しゃがみ
 
 	// 天井にぶつかって滞空している間は急降下できない
@@ -1668,6 +1671,80 @@ void PlayerController::UpdateCrouch()
 	playerCollider->SetOffset(normalColliderOffset);
 
 	isCrouching = false;
+}
+
+void PlayerController::HandleDropThrough(const float deltaTime)
+{
+	if (rb == nullptr || playerCollider == nullptr || keyboard == nullptr)
+	{
+		return;
+	}
+
+	if (dropThroughTimer > 0.f)
+	{
+		dropThroughTimer -= deltaTime;
+
+		if (dropThroughTimer <= 0.f)
+		{
+			rb->EndDropThrough();
+		}
+
+		return;
+	}
+
+	// 押した瞬間だけ。押しっぱなしで床に降りた瞬間に抜けると、
+	// しゃがみながら歩いてきただけで落ちてしまうため
+	const bool isDownTriggered =
+		keyboard->KeyIsTriggered('S') ||
+		keyboard->KeyIsTriggered(KEY_DOWN_ARROW) ||
+		Gamepad::Get().IsDownTriggered();
+
+	// ダッシュ中の下入力はスライディングに使う（HandleSlideInput が先に処理している）
+	if (!isDownTriggered ||
+		!isGrounded ||
+		isDashing ||
+		isSliding ||
+		isDead ||
+		isWallTopTransitioning ||
+		movementMode != MovementMode::Normal)
+	{
+		return;
+	}
+
+	// 足元の床が全部すり抜け床のときだけ抜ける。
+	// 普通の地面と両方にまたがって立っているときは、抜けても普通の地面に乗ったままになり、
+	// 床だけ無視された中途半端な状態が残るため
+	bool isOnOneWay = false;
+
+	for (const auto& [ground, normal] : groundContacts)
+	{
+		if (normal.y <= 0.5f || !IsFloorContact(*ground))
+		{
+			continue;
+		}
+
+		if (ground->GetTag() != ObjectTag::ONE_WAY_PLATFORM)
+		{
+			return;
+		}
+
+		isOnOneWay = true;
+	}
+
+	if (!isOnOneWay)
+	{
+		return;
+	}
+
+	rb->BeginDropThrough(playerCollider->GetWorldAABB().min.y);
+	dropThroughTimer = dropThroughDuration;
+
+	// 床の上で止まっていると休止していることがあるので、起こしてから落とす
+	rb->Wake();
+
+	// 抜けた直後にコヨーテタイムでジャンプできないようにする
+	isGrounded = false;
+	coyoteTimer = 0.f;
 }
 
 // 見た目２（ダンゴムシ）：ダッシュ中と空中では丸まる（メトロイドのモーフボールのように）。
