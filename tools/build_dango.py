@@ -94,9 +94,17 @@ WALK = [legs_moved(body, 0), squashed(legs_moved(body, 1)),
 
 # --- 丸まり（ダッシュ中と空中。ゲーム側 PlayerController::UpdateRoll） ---
 #
-# 元の絵の色をそのまま使う（ふち・暗い・中間・明るい・いちばん明るい）。
-# 丸まった体は、横から見た甲羅の継ぎ目が「球に巻いた縦の線」に見えるように描き、
-# 線を少しずつ回して転がしている。光の当たる所（左上）は回さない：回るのは体で、光は動かないため
+# 立った姿と同じ描き方で、玉にした甲羅を描く：
+#   ・板と板の間は白い細い線（立った姿の縦の白線と同じ）。玉に沿って弓なりに曲げる
+#   ・板は上側が明るく、下 1/3 はおなかの暗い帯（立った姿の 10〜13 行目と同じ）
+#   ・外のふちは白 1 ドット
+# 板の線を少しずつ横へ送って転がす。光の当たる所は動かさない（回るのは体で、光は動かない）。
+#
+# 試してだめだったもの（同じ失敗をしないように残す）：
+#   ・継ぎ目を中心から放射状に（横から見た本当の丸まり方）→ 歯車・CD・風車に見えた
+#   ・立った姿の絵をそのまま輪に曲げる → 風車に見えた
+import math
+
 OUTLINE = (255, 255, 255, 255)
 DARK = (45, 59, 71, 255)
 MID = (54, 97, 99, 255)
@@ -104,11 +112,11 @@ LIGHT = (76, 156, 156, 255)
 SHINE = (108, 198, 198, 255)
 
 BALL = 20             # 直径（ドット、ふち込み）。立った姿の高さ（17 ドット）より少し大きいくらいが「丸まった」に見えた
-SEAM_ANGLE = 30.0     # 甲羅の継ぎ目の間隔（度）。45 度では板が太すぎて、ただの玉に見えた
-ROLL_FRAMES = 4       # 1 コマで継ぎ目の 1/4 だけ回し、4 コマで継ぎ目 1 本分 → 元の絵に戻ってつながる
+SEAM_ANGLE = 30.0     # 板の継ぎ目の間隔（度）。立った姿の板の幅（4〜5 ドット）と同じくらいに見える間隔
+BELLY = 0.38          # 半径に対する、おなかの暗い帯の始まり（中心より下）
+ROLL_FRAMES = 4       # 1 コマで継ぎ目の 1/4 だけ送り、4 コマで継ぎ目 1 本分 → 元の絵に戻ってつながる
 
 def ball(frame):
-    import math
     im = Image.new('RGBA', (BALL, BALL), (0, 0, 0, 0))
     px = im.load()
     c = (BALL - 1) / 2.0
@@ -126,26 +134,28 @@ def ball(frame):
                 px[x, y] = OUTLINE
                 continue
 
-            # 明るさ：左上が明るく、右下が暗い（キツネや元の絵と同じ光の向き）
-            light = (-dx - dy) / (2 * inner)
-            col = MID
-            if light > 0.35:
-                col = LIGHT
-            if light > 0.6 and d < inner * 0.75:
-                col = SHINE
-            if light < -0.45 or d > inner - 1.3:
-                col = DARK if light < 0.2 else col
+            # 玉の表面での横の角度。x = 半幅 × sin(角度)
+            half = math.sqrt(max(0.01, inner * inner - dy * dy))
+            angle = math.degrees(math.asin(max(-1.0, min(1.0, dx / half))))
+            # その点が板のどのあたりか（0 = 後ろの継ぎ目、1 = 前の継ぎ目）
+            f = ((angle - phase) / SEAM_ANGLE) % 1.0
 
-            # 継ぎ目：球の縦の線（経線）。立った姿の甲羅と同じく、板と板の間は白い細い線にする。
-            # 線の x は 半幅 × sin(角度)。その列から半ドット以内なら線
-            half = math.sqrt(max(0.0, inner * inner - dy * dy))
-            for k in range(-8, 9):
+            if dy > inner * BELLY:
+                col = DARK                       # おなかの帯
+            elif dy > inner * (BELLY - 0.3):
+                col = MID                        # 帯のすぐ上は中間色
+            else:
+                # 上側。板の後ろ寄り（継ぎ目の手前）を明るくすると、板が重なって見える
+                col = LIGHT if f < 0.55 else MID
+                if dy < -inner * 0.55 and -dx < inner * 0.2 and f < 0.55:
+                    col = SHINE                  # てっぺんの光（左寄り）
+
+            # 継ぎ目の白線。継ぎ目の列から半ドット以内。
+            # 玉の左右の端では線が詰まってつぶれるので、真ん中寄り（-70〜70 度）だけ引く
+            for k in range(-6, 7):
                 a = phase + k * SEAM_ANGLE
-                # 端に近い線は詰まってつぶれるので、真ん中寄りだけ引く
-                if abs(a) >= 75:
-                    continue
-                if abs(dx - half * math.sin(math.radians(a))) < 0.5:
-                    col = OUTLINE if col != DARK else LIGHT
+                if abs(a) < 70 and abs(dx - half * math.sin(math.radians(a))) < 0.5:
+                    col = OUTLINE
                     break
             px[x, y] = col
     # 角を削った分、下の行が空くことがある。足元の線にそろえるため、絵のある所だけに切る

@@ -1680,12 +1680,39 @@ void PlayerController::UpdateRoll()
 		return;
 	}
 
+	// 空中で丸まるのは、地面を離れてコヨーテタイム（coyoteTimer）が切れてから。
+	// 段差の継ぎ目などで 1 フレームだけ接地が切れたときに、丸まって戻ってを繰り返さないため
+	const bool isReallyAirborne = !isGrounded && coyoteTimer <= 0.f;
+
 	const bool wantsRoll =
 		Look::current == 2 &&
 		!isDead &&
 		!isSliding &&
 		!isCrouching &&
-		(isDashing || !isGrounded);
+		(isDashing || isReallyAirborne);
+
+	// 当たり判定の形を変えるとき、足元（判定の下端）の高さを変えない。
+	//
+	// 丸まりの形と立った形で下端の高さが違うと（編集で数 px ずれるだけでも）、
+	// 地上で丸まりを解いた瞬間に立った形が浮いて「空中」になり、また丸まり、
+	// 丸まると地面に着いて解ける……を毎フレーム繰り返していた（待機と丸まりの絵がちらつく）。
+	// 下端の差だけオブジェクトを上下に動かして、下端をいつも同じ高さに保つ
+	const auto setShapeKeepingFeet =
+		[this](const DirectX::XMFLOAT2 halfExtents, const DirectX::XMFLOAT2 offset)
+		{
+			const float scaleY = std::abs(owner->GetTransform()->GetScale().y);
+
+			const float oldBottom =
+				(playerCollider->GetOffset().y - playerCollider->GetHalfExtents().y) * scaleY;
+			const float newBottom = (offset.y - halfExtents.y) * scaleY;
+
+			DirectX::XMFLOAT3 position = owner->GetTransform()->GetPosition();
+			position.y += oldBottom - newBottom;
+			owner->GetTransform()->SetPosition(position);
+
+			playerCollider->SetHalfExtents(halfExtents);
+			playerCollider->SetOffset(offset);
+		};
 
 	if (!isRolled)
 	{
@@ -1697,8 +1724,7 @@ void PlayerController::UpdateRoll()
 		normalColliderHalfExtents = playerCollider->GetHalfExtents();
 		normalColliderOffset = playerCollider->GetOffset();
 
-		playerCollider->SetHalfExtents(rollColliderHalfExtents);
-		playerCollider->SetOffset(rollColliderOffset);
+		setShapeKeepingFeet(rollColliderHalfExtents, rollColliderOffset);
 
 		isRolled = true;
 		return;
@@ -1712,8 +1738,7 @@ void PlayerController::UpdateRoll()
 		return;
 	}
 
-	playerCollider->SetHalfExtents(normalColliderHalfExtents);
-	playerCollider->SetOffset(normalColliderOffset);
+	setShapeKeepingFeet(normalColliderHalfExtents, normalColliderOffset);
 
 	isRolled = false;
 }
