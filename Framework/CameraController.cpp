@@ -240,6 +240,19 @@ void CameraController::LateUpdate(float deltaTime)
 				{ playerPosition.x, playerPosition.y },
 				currentRoom);
 
+			// 上下の移動は、スクロールさせずにその場で切り替える。
+			// 縦のスクロールは落下中・上昇中に画面が遅れてついてくる形になり、
+			// 着地先や次の足場が見えないまま動くことになるため。
+			// 横と縦が混ざるときは、動く量の多いほうを向きとみなす
+			const float moveX = std::abs(transitionTarget.x - transitionStart.x);
+			const float moveY = std::abs(transitionTarget.y - transitionStart.y);
+
+			if (moveY > moveX)
+			{
+				camera->SetPosition(transitionTarget);
+				return;
+			}
+
 			transitionTimer = 0.0f;
 			isTransitioning = true;
 		}
