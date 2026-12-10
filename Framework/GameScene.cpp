@@ -138,20 +138,28 @@ void GameScene::OnDrawUI(TextRenderer& text)
 	DashOrbComponent::DrawPickupMessage(text);
 
 	// チュートリアルの看板の板の上の文字
+	for (TutorialSignComponent* sign : TutorialSignComponent::All())
+	{
+		sign->DrawUI(text);
+	}
+
+	// リトライの暗転もスタミナも、持っているのはプレイヤーだけ（PrefabRegistry の player）。
+	// 以前は全オブジェクトに GetComponent していて、それだけで毎フレーム 1ms ほどかかっていた。
+	// タグを見るのは安いので、まずタグでプレイヤーを探す
+	GameObject* playerObject = nullptr;
+
 	for (const auto& object : GetObjects())
 	{
-		if (auto* sign = object->GetComponent<TutorialSignComponent>())
+		if (object->GetTag() == ObjectTag::PLAYER)
 		{
-			sign->DrawUI(text);
+			playerObject = object.get();
+			break;
 		}
 	}
 
-	for (const auto& object : GetObjects())
+	if (playerObject != nullptr)
 	{
-		auto* retryTransition =
-			object->GetComponent<RetryTransitionComponent>();
-
-		if (retryTransition != nullptr)
+		if (auto* retryTransition = playerObject->GetComponent<RetryTransitionComponent>())
 		{
 			retryTransition->Draw();
 		}
@@ -160,15 +168,12 @@ void GameScene::OnDrawUI(TextRenderer& text)
 	float staminaRatio = 0.0f;
 	bool isBelowMinimum = false;
 
-	for (const auto& object : GetObjects())
+	if (playerObject != nullptr)
 	{
-		auto* player = object->GetComponent<PlayerController>();
-
-		if (player != nullptr)
+		if (auto* player = playerObject->GetComponent<PlayerController>())
 		{
 			staminaRatio = player->GetStaminaRatio();
 			isBelowMinimum = !player->CanStartStaminaAction();
-			break;
 		}
 	}
 

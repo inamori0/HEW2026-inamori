@@ -1,6 +1,8 @@
 #pragma once
 #include <cstdint>
 #include <typeindex>
+#include <typeinfo>
+#include <vector>
 #include <unordered_map>
 
 #include "AnimationSystem.h"
@@ -60,17 +62,29 @@ public:
 			physicsSystem->AttachColliderToEntry(this, &ref);
 		}
 
-		components[typeid(T)] = std::move(comp);
+		// 同じ種類がもうあれば差し替える（以前の map の components[typeid(T)] = と同じ動き）
+		for (ComponentSlot& slot : components)
+		{
+			if (*slot.type == typeid(T))
+			{
+				slot.component = std::move(comp);
+				return ref;
+			}
+		}
+
+		components.push_back({ &typeid(T), std::move(comp) });
 		return ref;
 	}
 
 	template <typename T>
 	T* GetComponent()
 	{
-		auto res = components.find(typeid(T));
-		if (res != components.end())
+		for (ComponentSlot& slot : components)
 		{
-			return static_cast<T*>(res->second.get());
+			if (*slot.type == typeid(T))
+			{
+				return static_cast<T*>(slot.component.get());
+			}
 		}
 		return nullptr;
 	}
@@ -78,14 +92,14 @@ public:
 	template <typename T>
 	const T* GetComponent() const
 	{
-		auto it = components.find(typeid(T));
-
-		if (it == components.end())
+		for (const ComponentSlot& slot : components)
 		{
-			return nullptr;
+			if (*slot.type == typeid(T))
+			{
+				return static_cast<const T*>(slot.component.get());
+			}
 		}
-
-		return static_cast<const T*>(it->second.get());
+		return nullptr;
 	}
 
 	void NotifyColliderEnter2D(const GameObject& other) const;
@@ -162,7 +176,17 @@ public:
 
 private:
 	ObjectTag tag = ObjectTag::DEFAULT;
-	std::unordered_map<std::type_index, std::unique_ptr<IComponent>> components;
+	// コンポーネントは 1 つのオブジェクトに数個しかないので、並びを前から見るほうが速い。
+	// 以前は unordered_map<type_index> だったが、型の名前から毎回ハッシュを作るため
+	// Debug ビルドでは GetComponent 1 回が重く、全オブジェクト（2500 個ほど）に使う処理が
+	// 何 ms もかかっていた。型の比べ方（type_info の ==）は前と同じ
+	struct ComponentSlot
+	{
+		const std::type_info* type = nullptr;
+		std::unique_ptr<IComponent> component;
+	};
+
+	std::vector<ComponentSlot> components;
 	std::vector<std::unique_ptr<MeshComponent>> meshes;
 
 	GameContext* context;

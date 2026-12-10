@@ -97,6 +97,13 @@ void Scene::Clear()
 
 void Scene::FlushPending()
 {
+	// 消すものも増やすものも無いフレームがほとんど。
+	// それでも下の erase_if は全オブジェクト（2500 個ほど）を毎フレーム見てしまうので、先に抜ける
+	if (pendingDestroy.empty() && pendingSpawn.empty())
+	{
+		return;
+	}
+
 	for (GameObject* object : pendingDestroy)
 	{
 		UnregisterFromSys(object);

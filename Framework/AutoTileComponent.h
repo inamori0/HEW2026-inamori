@@ -1,5 +1,6 @@
 ﻿#pragma once
 
+#include <algorithm>
 #include <cmath>
 #include <unordered_set>
 #include <vector>
@@ -27,6 +28,24 @@ public:
 
 	// 1 マスの大きさ
 	static inline float cellSize = 64.0f;
+
+	// 今あるすべてのオートタイル。
+	// 全オブジェクト（2500 個ほど）から GetComponent で探し直すのが重かったので、
+	// 作られたとき・消えたときにここへ出し入れする
+	AutoTileComponent()
+	{
+		All().push_back(this);
+		Invalidate();
+	}
+
+	~AutoTileComponent() override
+	{
+		std::erase(All(), this);
+		Invalidate();
+	}
+
+	AutoTileComponent(const AutoTileComponent&) = delete;
+	AutoTileComponent& operator=(const AutoTileComponent&) = delete;
 
 	void Start() override
 	{
@@ -72,15 +91,16 @@ public:
 	// シーン中のタイルをまとめて貼り直す。
 	//
 	// 編集モード中はゲームが止まっていて Update() が来ないので、
-	// エディター側から毎フレームこれを呼ぶ
+	// エディター側から、何か変わったかもしれないフレームにこれを呼ぶ
+	// （毎フレーム呼ぶと、2500 個ぶんで 17ms ほどかかっていた）
 	static void ApplyAll(Scene& scene)
 	{
 		Invalidate();
 		RefreshCells(scene);
 
-		for (const auto& object : scene.GetObjects())
+		for (AutoTileComponent* tile : All())
 		{
-			if (auto* tile = object->GetComponent<AutoTileComponent>())
+			if (tile->owner != nullptr)
 			{
 				tile->Apply();
 			}
@@ -99,7 +119,13 @@ private:
 		return (ix << 24) ^ (iy & 0xffffff);
 	}
 
-	// シーン全体から、オートタイルの位置を集め直す
+	static std::vector<AutoTileComponent*>& All()
+	{
+		static std::vector<AutoTileComponent*> all;
+		return all;
+	}
+
+	// オートタイルの位置を集め直す
 	static void RefreshCells(Scene& scene)
 	{
 		const size_t objectCount = scene.GetObjects().size();
@@ -114,15 +140,15 @@ private:
 
 		cells.clear();
 
-		for (const auto& object : scene.GetObjects())
+		for (const AutoTileComponent* tile : All())
 		{
-			if (object->GetComponent<AutoTileComponent>() == nullptr)
+			if (tile->owner == nullptr)
 			{
 				continue;
 			}
 
 			const DirectX::XMFLOAT3 position =
-				object->GetTransform()->GetPosition();
+				tile->owner->GetTransform()->GetPosition();
 
 			cells.insert(MakeKey(position.x, position.y));
 		}
@@ -135,7 +161,7 @@ private:
 		return cells.find(MakeKey(x, y)) != cells.end();
 	}
 
-	void Apply() const
+	void Apply()
 	{
 		auto* anim = owner->GetComponent<AnimatorComponent>();
 
@@ -161,6 +187,15 @@ private:
 		if (HasCell(p.x - s, p.y - s))     { mask |= 128; }  // 左下
 
 		const int frame = tileIndexFromMask[mask];
+
+		// 前と同じコマなら貼り直さない。
+		// SetAnimationRange は名前で探すので、2500 個ぶん毎回呼ぶと重い
+		if (frame == appliedFrame)
+		{
+			return;
+		}
+
+		appliedFrame = frame;
 
 		// 1 コマで止める
 		anim->SetAnimationRange("Static", frame, frame, 1.0f, false);
@@ -193,4 +228,5 @@ private:
 	static inline int generation = 0;
 
 	int appliedGeneration = -1;
+	int appliedFrame = -1;
 };

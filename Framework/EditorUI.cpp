@@ -74,6 +74,27 @@ namespace
 		return { x * g_viewRange + cam.x, y * g_viewRange + cam.y };
 	}
 
+	// オブジェクトが今の画面の近くにあるか。
+	// 当たり判定はオブジェクトの大きさより少しはみ出すことがあるので、大きさぶんの余裕を見る。
+	// 先に位置だけで見て、外れたものだけ「画面に貼った UI か」を調べる
+	// （IsObjectScreenSpace は GetComponent を使うので、2500 個全部に呼ぶと重い）
+	bool IsNearView(GameObject& obj, const DirectX::XMFLOAT2 cam)
+	{
+		const ImVec2 display = ImGui::GetIO().DisplaySize;
+		const DirectX::XMFLOAT2 a = ScreenToWorld({ 0.f, 0.f }, cam, false);
+		const DirectX::XMFLOAT2 b = ScreenToWorld({ display.x, display.y }, cam, false);
+
+		const DirectX::XMFLOAT3 p = obj.GetTransform()->GetPosition();
+		const DirectX::XMFLOAT3 s = obj.GetTransform()->GetScale();
+		const float margin = (std::max)(std::abs(s.x), std::abs(s.y));
+
+		const bool isInView =
+			p.x + margin >= (std::min)(a.x, b.x) && p.x - margin <= (std::max)(a.x, b.x) &&
+			p.y + margin >= (std::min)(a.y, b.y) && p.y - margin <= (std::max)(a.y, b.y);
+
+		return isInView || IsObjectScreenSpace(obj);
+	}
+
 	ImVec2 WorldToScreen(DirectX::XMFLOAT2 world, DirectX::XMFLOAT2 cam, bool screenSpace)
 	{
 		if (!screenSpace)
@@ -389,7 +410,7 @@ void EditorUI::Draw(SceneManager& sceneManager, Camera2D& camera)
 
 		// 編集中はゲームが止まっていてコンポーネントの Update が来ないので、
 		// タイルの繋がりはここで更新する
-		if (IsEditMode())
+		if (IsEditMode() && ShouldRefreshAutoTiles(*scene))
 		{
 			AutoTileComponent::ApplyAll(*scene);
 		}
@@ -872,8 +893,10 @@ void EditorUI::DrawInspector(Scene& scene)
 	GameObject& selectedObjRef = *selectedObject;
 	ImGui::PushItemWidth(-90.f);
 
-	// このフレームで変更される前の状態（Undo 用）
-	const ObjectSnapshot frameStart = TakeSnapshot(selectedObjRef);
+	// 以前はここで毎フレーム「変更前の状態」を丸ごと書き出していたが（プレイヤーだと設定が多く重い）、
+	// 今の履歴は CommitEdits が前後の差から作るので要らない。
+	// TrackInspectorEdit の形はそのまま使うので、空のものを渡す
+	const ObjectSnapshot frameStart;
 
 	// name & tag
 	char nameBuffer[128];
@@ -4446,7 +4469,8 @@ void EditorUI::DrawHiddenBlocks(Scene& scene, const Camera2D& camera)
 
 	for (const auto& objPtr : scene.GetObjects())
 	{
-		if (objPtr->GetPrefabName() != "hidden_block")
+		// 名前を比べるより先に、画面に入っているかを安く見る（DrawColliderOutlines と同じ理由）
+		if (!IsNearView(*objPtr, cam) || objPtr->GetPrefabName() != "hidden_block")
 		{
 			continue;
 		}
@@ -4590,6 +4614,14 @@ void EditorUI::DrawColliderOutlines(Scene& scene, const Camera2D& camera)
 	for (const auto& objPtr : scene.GetObjects())
 	{
 		GameObject& obj = *objPtr;
+
+		// 画面の外のものは描かない。2500 個ぶんの枠を毎フレーム描くと 4ms ほどかかっていた。
+		// コライダーを調べる前に、位置と大きさだけで安く外すのが目的
+		if (!IsNearView(obj, cam))
+		{
+			continue;
+		}
+
 		const BoxCollider2D* col = obj.GetComponent<BoxCollider2D>();
 		if (!col || IsObjectScreenSpace(obj) || scene.IsPendingDestroy(&obj))
 		{
@@ -4645,16 +4677,37 @@ EditorUI::ObjectSnapshot EditorUI::TakeSnapshot(GameObject& obj)
 	return snapshot;
 }
 
+// 履歴の比べる元に使う、軽いスナップショット。
+// 設定を持たないもの（地形など）は state を作らない。名前と Transform だけで戻せるため。
+// 比べるときは、前と後の両方をこれで取ること（片方だけ state があると、変わっていないのに違って見える）
+EditorUI::ObjectSnapshot EditorUI::TakeHistorySnapshot(GameObject& obj)
+{
+	if (SceneLayout::HasObjectSettings(obj))
+	{
+		return TakeSnapshot(obj);
+	}
+
+	const TransformComponent* transform = obj.GetTransform();
+
+	ObjectSnapshot snapshot;
+	snapshot.prefabName = obj.GetPrefabName();
+	snapshot.name = obj.GetName();
+	snapshot.isLayoutObject = obj.IsLayoutObject();
+	snapshot.position = transform->GetPosition();
+	snapshot.rotation = transform->GetRotation();
+	snapshot.scale = transform->GetScale();
+	return snapshot;
+}
+
 void EditorUI::ApplySnapshot(GameObject& obj, const ObjectSnapshot& snapshot)
 {
 	TransformComponent* transform = obj.GetTransform();
 
 	// 先に設定を全部戻し、そのあと名前と Transform を上書きする。
 	// 貼り付けはマウスの位置へ position だけ差し替えたものを渡してくるので、こちらを優先する
-	if (!snapshot.state.empty())
-	{
-		SceneLayout::ApplyObjectText(obj, snapshot.state);
-	}
+	// state が空なのは、設定を持たないもの（TakeHistorySnapshot）。
+	// 空の設定を当てると、変えた当たり判定の形がプレハブの形に戻る（設定が無い＝初期の形）
+	SceneLayout::ApplyObjectText(obj, snapshot.state.empty() ? std::string("{}") : snapshot.state);
 
 	obj.SetName(snapshot.name);
 	transform->SetPosition(snapshot.position);
@@ -4742,6 +4795,56 @@ void EditorUI::PushHistory(HistoryEntry entry)
 	}
 }
 
+// タイルのつながりを貼り直すのは、地形が変わったかもしれないフレームだけにする。
+// 毎フレーム全部貼り直すと 2500 個ぶんで 17ms ほどかかり、編集モードが 30fps 台まで落ちていた。
+// 地形が変わるのは、マウスの左ボタンで何かしているとき・キー（Delete、Ctrl+Z など）・
+// 数値の入力・置いたものの数が変わったとき・シーンを読み直したときだけ
+bool EditorUI::ShouldRefreshAutoTiles(Scene& scene)
+{
+	bool shouldRefresh = isAutoTileDirty;
+
+	const size_t objectCount = scene.GetObjects().size();
+
+	if (objectCount != autoTileObjectCount)
+	{
+		shouldRefresh = true;
+	}
+
+	const bool isLeftActive =
+		ImGui::IsMouseDown(ImGuiMouseButton_Left) || ImGui::IsMouseReleased(ImGuiMouseButton_Left);
+
+	// 右ボタンは画面を動かすのにも使う。動かしているだけなら地形は変わらない
+	const bool isRightActive = !isPanning &&
+		(ImGui::IsMouseDown(ImGuiMouseButton_Right) || ImGui::IsMouseReleased(ImGuiMouseButton_Right));
+
+	if (isLeftActive || isRightActive || ImGui::IsAnyItemActive())
+	{
+		shouldRefresh = true;
+	}
+
+	for (int key = ImGuiKey_NamedKey_BEGIN; !shouldRefresh && key < ImGuiKey_NamedKey_END; ++key)
+	{
+		// マウスのボタンもキーの範囲に入っているので、それは上で見たものに任せる
+		if (key >= ImGuiKey_MouseLeft && key <= ImGuiKey_MouseWheelY)
+		{
+			continue;
+		}
+
+		if (ImGui::IsKeyDown(static_cast<ImGuiKey>(key)) || ImGui::IsKeyReleased(static_cast<ImGuiKey>(key)))
+		{
+			shouldRefresh = true;
+		}
+	}
+
+	if (shouldRefresh)
+	{
+		autoTileObjectCount = objectCount;
+		isAutoTileDirty = false;
+	}
+
+	return shouldRefresh;
+}
+
 // 以下の 3 つは、もう履歴を直接積まない。
 // 実際の記録は CommitEdits が前後の差から作る（ここで積むと二重になる）。
 // 呼ばれたら「次に手が空いたとき必ず比べる」印だけ付ける
@@ -4770,6 +4873,17 @@ void EditorUI::UpdateEditHistory(Scene& scene)
 	{
 		hasBaseline = false;
 		wasEditBusy = false;
+		return;
+	}
+
+	// 作ったものがまだシーンの並びに入っていない（次のフレームで入る）うちは、比べも記録もしない。
+	// シーンを読み込んだ直後は、ステージの全オブジェクトがこの状態になっている。
+	// ここで比べる元を取ると「何も無いステージ」が元になり、次のフレームで
+	// ステージ全体が「新しく置いたもの」として履歴に積まれてしまっていた
+	//（そのまま Ctrl+Z を押すとステージが全部消える。比べるのにも 1.5 秒ほどかかっていた）
+	if (scene.HasPending())
+	{
+		historyDirty = true;
 		return;
 	}
 
@@ -4823,7 +4937,7 @@ void EditorUI::CaptureBaseline(Scene& scene)
 			continue;
 		}
 
-		baselineObjects[obj.GetInstanceId()] = TakeSnapshot(obj);
+		baselineObjects[obj.GetInstanceId()] = TakeHistorySnapshot(obj);
 	}
 
 	baselineStage = SceneLayout::SaveStageText(scene);
@@ -4854,7 +4968,7 @@ void EditorUI::CommitEdits(Scene& scene)
 	{
 		if (const auto it = baselineObjects.find(selectedObject->GetInstanceId());
 			it != baselineObjects.end() &&
-			it->second.state != SceneLayout::SaveObjectText(*selectedObject))
+			it->second.state != TakeHistorySnapshot(*selectedObject).state)
 		{
 			sharedPrefab = selectedObject->GetPrefabName();
 		}
@@ -4893,7 +5007,7 @@ void EditorUI::CommitEdits(Scene& scene)
 		// 新しく置かれた
 		if (it == baselineObjects.end())
 		{
-			ObjectSnapshot snapshot = TakeSnapshot(obj);
+			ObjectSnapshot snapshot = TakeHistorySnapshot(obj);
 
 			HistoryEntry entry;
 			entry.type = HistoryEntry::Type::CREATE;
@@ -4917,7 +5031,7 @@ void EditorUI::CommitEdits(Scene& scene)
 			continue;
 		}
 
-		ObjectSnapshot snapshot = TakeSnapshot(obj);
+		ObjectSnapshot snapshot = TakeHistorySnapshot(obj);
 
 		if (!IsSameState(it->second, snapshot))
 		{
@@ -4949,7 +5063,8 @@ void EditorUI::CommitEdits(Scene& scene)
 	}
 
 	// ステージ全体（エリア・画面の UI の位置・背景）
-	std::string stage = SceneLayout::SaveStageText(scene);
+	std::string stage;
+	stage = SceneLayout::SaveStageText(scene);
 
 	if (stage != baselineStage)
 	{
@@ -4995,8 +5110,12 @@ void EditorUI::TrackInspectorEdit(GameObject& obj, const ObjectSnapshot& frameSt
 
 void EditorUI::Undo(Scene& scene)
 {
-	// まだ記録していない変更があれば、先に記録してから戻す（戻す対象がずれないように）
-	CommitEdits(scene);
+	// まだ記録していない変更があれば、先に記録してから戻す（戻す対象がずれないように）。
+	// 比べる元をまだ取っていない・生成待ちがあるときは比べられないので飛ばす
+	if (hasBaseline && !scene.HasPending())
+	{
+		CommitEdits(scene);
+	}
 
 	if (undoHistory.empty())
 	{
@@ -5016,8 +5135,10 @@ void EditorUI::Undo(Scene& scene)
 		}
 	}
 
-	// 戻した結果を「前回の状態」にする。これをしないと、戻したこと自体が新しい変更として記録される
-	CaptureBaseline(scene);
+	// 戻した結果を「前回の状態」にする。これをしないと、戻したこと自体が新しい変更として記録される。
+	// 作り直したものはまだ生成待ちなので、ここでは取らず、生成待ちが無くなってから
+	// UpdateEditHistory に取り直してもらう
+	hasBaseline = false;
 }
 
 void EditorUI::UndoOne(Scene& scene)
@@ -5090,7 +5211,7 @@ void EditorUI::Redo(Scene& scene)
 	}
 
 	// Undo と同じ理由
-	CaptureBaseline(scene);
+	hasBaseline = false;
 }
 
 void EditorUI::RedoOne(Scene& scene)
@@ -5334,4 +5455,7 @@ void EditorUI::ClearHistory()
 	// シーンが作り直されるときに呼ばれる。比べる元も、読み込み終わってから取り直す
 	hasBaseline = false;
 	baselineObjects.clear();
+
+	// 読み直したあとは、タイルのつながりも貼り直す
+	isAutoTileDirty = true;
 }

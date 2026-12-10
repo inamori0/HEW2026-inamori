@@ -233,6 +233,12 @@ private:
 
 	// Undo/Redo
 	static ObjectSnapshot TakeSnapshot(GameObject& obj);
+	static ObjectSnapshot TakeHistorySnapshot(GameObject& obj);
+
+	// 編集モードで、タイルのつながりを貼り直すべきフレームか
+	bool ShouldRefreshAutoTiles(Scene& scene);
+	size_t autoTileObjectCount = 0;
+	bool isAutoTileDirty = true;
 	static void ApplySnapshot(GameObject& obj, const ObjectSnapshot& snapshot);
 	static bool IsSameState(const ObjectSnapshot& a, const ObjectSnapshot& b);
 	GameObject* Respawn(Scene& scene, const ObjectSnapshot& snapshot);

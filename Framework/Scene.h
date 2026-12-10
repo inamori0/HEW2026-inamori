@@ -48,6 +48,13 @@ public:
 
 	bool IsPendingDestroy(const GameObject* obj) const;
 
+	// 作ったがまだ GetObjects() に入っていないもの（次の FlushPending で入る）や、
+	// 消す予定のものがあるか
+	bool HasPending() const
+	{
+		return !pendingSpawn.empty() || !pendingDestroy.empty();
+	}
+
 	// 生成待ち（pendingSpawn）も含めて探す。削除待ちのオブジェクトは nullptr
 	GameObject* FindByInstanceId(std::uint64_t id) const;
 

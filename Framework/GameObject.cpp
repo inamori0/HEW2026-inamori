@@ -61,7 +61,7 @@ void GameObject::NotifyColliderEnter2D(const GameObject& other) const
 {
 	for (const auto& comp : components)
 	{
-		comp.second->OnCollisionEnter2D(other);
+		comp.component->OnCollisionEnter2D(other);
 	}
 }
 void GameObject::NotifyColliderEnter2D(
@@ -70,7 +70,7 @@ void GameObject::NotifyColliderEnter2D(
 {
 	for (const auto& comp : components)
 	{
-		comp.second->OnCollisionEnter2D(other, manifold);
+		comp.component->OnCollisionEnter2D(other, manifold);
 	}
 }
 
@@ -78,7 +78,7 @@ void GameObject::NotifyColliderStay2D(const GameObject& other) const
 {
 	for (const auto& comp : components)
 	{
-		comp.second->OnCollisionStay2D(other);
+		comp.component->OnCollisionStay2D(other);
 	}
 }
 void GameObject::NotifyColliderStay2D(
@@ -87,13 +87,13 @@ void GameObject::NotifyColliderStay2D(
 {
 	for (const auto& comp : components)
 	{
-		comp.second->OnCollisionStay2D(other, manifold);
+		comp.component->OnCollisionStay2D(other, manifold);
 	}
 }
 void GameObject::NotifyColliderLeave2D(const GameObject& other) const
 {
 	for (const auto& comp : components)
 	{
-		comp.second->OnCollisionExit2D(other);
+		comp.component->OnCollisionExit2D(other);
 	}
 }

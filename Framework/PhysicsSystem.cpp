@@ -25,6 +25,9 @@ void PhysicsSystem::Register(Rigidbody2DComponent* rigidbody, Collider2D* collid
 {
 	rigidbody->SetInertia(collider->ComputeInertia(rigidbody->GetMass()));
 	entries.emplace_back(rigidbody, collider, gameObject);
+
+	// entries が作り直されると、動かないものの格子が持つ Entry* も無効になる
+	isStaticGridValid = false;
 }
 
 void PhysicsSystem::AttachRBToEntry(GameObject* object, Rigidbody2DComponent* rb)
@@ -86,6 +89,7 @@ void PhysicsSystem::Unregister(GameObject* gameObject)
 
 	// entries reallocated, so every Entry* the grid holds is now dangling
 	grid.clear();
+	isStaticGridValid = false;
 	contacts.clear();
 }
 
@@ -182,8 +186,154 @@ void PhysicsSystem::IntegrateForces(const float deltaTime)
 	}
 }
 
+void PhysicsSystem::AddToGrid(
+	std::unordered_map<CellCoord, std::vector<Entry*>, CellCoordHash>& target,
+	Entry& entry)
+{
+	const AABB box = entry.collider->GetWorldAABB();
+
+	const CellCoord minCell = GetCellCoord(box.min);
+	const CellCoord maxCell = GetCellCoord(box.max);
+
+	for (int cx = minCell.x; cx <= maxCell.x; cx++)
+	{
+		for (int cy = minCell.y; cy <= maxCell.y; cy++)
+		{
+			target[CellCoord{ cx, cy }].push_back(&entry);
+		}
+	}
+}
+
+PhysicsSystem::StaticKey PhysicsSystem::MakeStaticKey(Entry& entry)
+{
+	StaticKey key;
+	key.entry = &entry;
+
+	if (!entry.collider || !entry.rigidbody)
+	{
+		return key;
+	}
+
+	const TransformComponent& transform = entry.rigidbody->GetTransformComp();
+	key.position = transform.GetPosition();
+	key.rotation = transform.GetRotation();
+	key.scale = transform.GetScale();
+	key.isActive = entry.collider->IsColliderActive();
+	key.isStatic = entry.rigidbody->IsStatic();
+	return key;
+}
+
+bool PhysicsSystem::IsSameStaticKey(const StaticKey& l, const StaticKey& r)
+{
+	const auto same = [](const DirectX::XMFLOAT3& a, const DirectX::XMFLOAT3& b)
+		{
+			return a.x == b.x && a.y == b.y && a.z == b.z;
+		};
+
+	return l.entry == r.entry &&
+		l.isActive == r.isActive &&
+		l.isStatic == r.isStatic &&
+		same(l.position, r.position) &&
+		same(l.rotation, r.rotation) &&
+		same(l.scale, r.scale);
+}
+
+void PhysicsSystem::InsertStatic(StaticKey& key)
+{
+	Entry& entry = *key.entry;
+	key.isInGrid = false;
+
+	if (!entry.collider || !entry.rigidbody || !key.isActive || !key.isStatic)
+	{
+		return;
+	}
+
+	const AABB box = entry.collider->GetWorldAABB();
+	key.minCell = GetCellCoord(box.min);
+	key.maxCell = GetCellCoord(box.max);
+	key.isInGrid = true;
+
+	for (int cx = key.minCell.x; cx <= key.maxCell.x; cx++)
+	{
+		for (int cy = key.minCell.y; cy <= key.maxCell.y; cy++)
+		{
+			staticGrid[CellCoord{ cx, cy }].push_back(&entry);
+		}
+	}
+}
+
+void PhysicsSystem::RemoveStatic(StaticKey& key)
+{
+	if (!key.isInGrid)
+	{
+		return;
+	}
+
+	key.isInGrid = false;
+
+	for (int cx = key.minCell.x; cx <= key.maxCell.x; cx++)
+	{
+		for (int cy = key.minCell.y; cy <= key.maxCell.y; cy++)
+		{
+			if (const auto it = staticGrid.find(CellCoord{ cx, cy }); it != staticGrid.end())
+			{
+				std::erase(it->second, key.entry);
+			}
+		}
+	}
+}
+
+void PhysicsSystem::RefreshStaticGrid()
+{
+	// 並び（entries）そのものが変わったときだけ、全部作り直す
+	bool isSameList = isStaticGridValid && staticKeys.size() == entries.size();
+
+	for (size_t i = 0; isSameList && i < entries.size(); ++i)
+	{
+		if (staticKeys[i].entry != &entries[i])
+		{
+			isSameList = false;
+		}
+	}
+
+	if (!isSameList)
+	{
+		isStaticGridValid = true;
+		staticGrid.clear();
+		staticKeys.clear();
+		staticKeys.reserve(entries.size());
+
+		for (Entry& entry : entries)
+		{
+			staticKeys.push_back(MakeStaticKey(entry));
+			InsertStatic(staticKeys.back());
+		}
+
+		return;
+	}
+
+	// 並びが同じなら、状態（位置など）が変わったものだけ入れ直す。
+	// 比べるのは数を読むだけなので、格子に入れ直すよりずっと安い。
+	// static でないものも並びに入れておくのは、static に切り替わったものに気づくため
+	for (size_t i = 0; i < entries.size(); ++i)
+	{
+		StaticKey current = MakeStaticKey(entries[i]);
+
+		if (IsSameStaticKey(staticKeys[i], current))
+		{
+			continue;
+		}
+
+		RemoveStatic(staticKeys[i]);
+		staticKeys[i] = current;
+		InsertStatic(staticKeys[i]);
+	}
+}
+
 void PhysicsSystem::RebuildGrid()
 {
+	RefreshStaticGrid();
+
 	grid.clear();
 
 	for (Entry& entry : entries)
@@ -193,23 +343,12 @@ void PhysicsSystem::RebuildGrid()
 			continue;
 		}
 
-		if (!entry.collider->IsColliderActive())
+		if (!entry.collider->IsColliderActive() || entry.rigidbody->IsStatic())
 		{
 			continue;
 		}
 
-		const AABB box = entry.collider->GetWorldAABB();
-
-		const CellCoord minCell = GetCellCoord(box.min);
-		const CellCoord maxCell = GetCellCoord(box.max);
-
-		for (int cx = minCell.x; cx <= maxCell.x; cx++)
-		{
-			for (int cy = minCell.y; cy <= maxCell.y; cy++)
-			{
-				grid[CellCoord{ cx, cy }].push_back(&entry);
-			}
-		}
+		AddToGrid(grid, entry);
 	}
 }
 
@@ -220,27 +359,29 @@ std::vector<PhysicsSystem::EntryPair> PhysicsSystem::GenerateCandidatePairs()
 	debugStats.rawPairChecks = 0;
 	debugStats.maxPerCell = 0;
 
-	for (const auto& [cell, entriesInCell] : grid)
+	// 静止物体同士は衝突候補にしない（前と同じ）。
+	// なので「動くもの同士」と「動くもの × 動かないもの」だけを見ればよい
+	for (const auto& [cell, movingInCell] : grid)
 	{
-		debugStats.maxPerCell = std::max(debugStats.maxPerCell, static_cast<int>(entriesInCell.size()));
+		debugStats.maxPerCell = std::max(debugStats.maxPerCell, static_cast<int>(movingInCell.size()));
 
-		for (size_t i = 0; i < entriesInCell.size(); i++)
+		for (size_t i = 0; i < movingInCell.size(); i++)
 		{
-			for (size_t j = i + 1; j < entriesInCell.size(); j++)
+			Entry* a = movingInCell[i];
+
+			for (size_t j = i + 1; j < movingInCell.size(); j++)
 			{
 				debugStats.rawPairChecks += 1;
+				dedup.insert(MakeCanonicalEntryPair(a, movingInCell[j]));
+			}
 
-				Entry* a = entriesInCell[i];
-				Entry* b = entriesInCell[j];
-
-				// a pair needs at least one body capable of moving
-				// 静止物体同士だけを衝突候補から除外する
-				if (a->rigidbody->IsStatic() &&
-					b->rigidbody->IsStatic())
+			if (const auto it = staticGrid.find(cell); it != staticGrid.end())
+			{
+				for (Entry* b : it->second)
 				{
-					continue;
+					debugStats.rawPairChecks += 1;
+					dedup.insert(MakeCanonicalEntryPair(a, b));
 				}
-				dedup.insert(MakeCanonicalEntryPair(a, b));
 			}
 		}
 	}
@@ -679,6 +820,7 @@ PhysicsSystem::Entry& PhysicsSystem::GetOrCreate(GameObject* object)
 
 	// push_back may have reallocated, invalidating every Entry* in the grid
 	grid.clear();
+	isStaticGridValid = false;
 
 	return entries.back();
 }

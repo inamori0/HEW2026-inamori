@@ -182,8 +182,44 @@ private:
 private:
 	std::vector<Entry> entries;
 
+	// 動くもの（static でないもの）だけの格子。毎フレーム作り直す
 	std::unordered_map<CellCoord, std::vector<Entry*>, CellCoordHash> grid;
 	float cellSize = 64.f;
+
+	// 動かないもの（static）の格子。
+	// ステージの地形は 2500 個ほどあり、毎フレーム格子に入れ直すだけで
+	// Debug ビルドでは物理全体の大半（8ms ほど）を使っていた。
+	// 地形はほとんど動かないので、一度作ったら使い回す。
+	// 位置・大きさ・回転・有効か・static か が変わったものだけ、格子の中で入れ直す。
+	// （ふわふわ浮くダッシュのオーブのように、static でも毎フレーム動くものがあるため。
+	//   1 つ動くたびに全部作り直すと、使い回す意味がなくなる）
+	struct StaticKey
+	{
+		Entry* entry = nullptr;
+		DirectX::XMFLOAT3 position{};
+		DirectX::XMFLOAT3 rotation{};
+		DirectX::XMFLOAT3 scale{};
+		bool isActive = false;
+		bool isStatic = false;
+
+		// 格子のどのマスに入れたか（入れていなければ isInGrid が false）
+		bool isInGrid = false;
+		CellCoord minCell{ 0, 0 };
+		CellCoord maxCell{ 0, 0 };
+	};
+
+	void RefreshStaticGrid();
+	static StaticKey MakeStaticKey(Entry& entry);
+	static bool IsSameStaticKey(const StaticKey& l, const StaticKey& r);
+	void AddToGrid(std::unordered_map<CellCoord, std::vector<Entry*>, CellCoordHash>& target, Entry& entry);
+
+	// 動かないものの格子に入れる／抜く（key に入れたマスを覚えておく）
+	void InsertStatic(StaticKey& key);
+	void RemoveStatic(StaticKey& key);
+
+	std::unordered_map<CellCoord, std::vector<Entry*>, CellCoordHash> staticGrid;
+	std::vector<StaticKey> staticKeys;
+	bool isStaticGridValid = false;
 
 	std::unordered_set<ColliderPair, ColliderPairHash> currentOverlaps;
 	std::unordered_set<ColliderPair, ColliderPairHash> previousOverlaps;

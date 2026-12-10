@@ -77,7 +77,8 @@ namespace
 namespace
 {
 	// 配置オブジェクト 1 つ分の JSON。ファイルへの保存と、編集モードの「戻る」の両方で使う。
-	// 「戻る」は操作の前後でこれを比べて、何が変わったかを見つける（EditorUI の履歴）
+	// 「戻る」は操作の前後でこれを比べて、何が変わったかを見つける（EditorUI の履歴）。
+	// 名前・位置・回転・大きさのほかに書き出すものを足したら、HasObjectSettings にも足す
 	nlohmann::ordered_json BuildObjectEntry(const GameObject& obj)
 	{
 		const TransformComponent* transform = obj.GetTransform();
@@ -1285,6 +1286,22 @@ SceneLayout::Result SceneLayout::Load(Scene& scene, const std::string& sceneName
 std::string SceneLayout::SaveObjectText(const GameObject& obj)
 {
 	return BuildObjectEntry(obj).dump();
+}
+
+// BuildObjectEntry が名前・位置・回転・大きさのほかに書き出すものと、同じ並びにしておくこと。
+// 設定を足したらここにも足す（足し忘れると、その設定の変更を「戻る」で戻せない）
+bool SceneLayout::HasObjectSettings(const GameObject& obj)
+{
+	if (const BoxCollider2D* col = obj.GetComponent<BoxCollider2D>(); col && col->IsShapeModified())
+	{
+		return true;
+	}
+
+	return obj.GetComponent<PlayerController>() != nullptr ||
+		obj.GetComponent<FallingFloorComponent>() != nullptr ||
+		obj.GetComponent<SpringComponent>() != nullptr ||
+		obj.GetComponent<WarpComponent>() != nullptr ||
+		obj.GetComponent<TutorialSignComponent>() != nullptr;
 }
 
 void SceneLayout::ApplyObjectText(GameObject& obj, const std::string& text)

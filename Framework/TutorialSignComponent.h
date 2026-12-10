@@ -57,6 +57,27 @@ public:
 	static constexpr float popDuration = 0.12f;
 	static constexpr float popDistance = 12.0f;
 
+	// 今あるすべての看板。GameScene::OnDrawUI が文字を書くのに使う。
+	// 全オブジェクト（2500 個ほど）から毎フレーム GetComponent で探すと、それだけで 1ms 以上かかっていた
+	static std::vector<TutorialSignComponent*>& All()
+	{
+		static std::vector<TutorialSignComponent*> all;
+		return all;
+	}
+
+	TutorialSignComponent()
+	{
+		All().push_back(this);
+	}
+
+	~TutorialSignComponent() override
+	{
+		std::erase(All(), this);
+	}
+
+	TutorialSignComponent(const TutorialSignComponent&) = delete;
+	TutorialSignComponent& operator=(const TutorialSignComponent&) = delete;
+
 	void Awake() override
 	{
 		if (owner != nullptr)
