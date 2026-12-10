@@ -2331,7 +2331,13 @@ void PlayerController::HandleMovement(float deltaTime)
 
 	// 仕様書 第7章：空中でダッシュ中に壁へ当たると、自動で登る
 	// 専用のキーも、加速の能力も要らない
+	//
+	// → 壁のぼりは無しにした（見た目１・２とも）。
+	// 戻すときは canDashWallClimb を true にする。登る処理そのものは残してある
+	constexpr bool canDashWallClimb = false;
+
 	const bool isWallClimbInput =
+		canDashWallClimb &&
 		isDashing &&
 		!isGrounded &&
 		wallKickLockTimer <= 0.f &&
