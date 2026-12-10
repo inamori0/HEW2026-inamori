@@ -61,25 +61,32 @@ void RegisterPrefabs()
 				const char* sheet;  // assets/look2/player/ のシート名（_r / _l を付ける前）
 				int lastFrame;
 				float fps;
+				bool loop;
 			};
 
 			static constexpr DangoAnim dangoAnims[] =
 			{
 				// 待機は 4 コマのうち 1 コマだけ息をする。4fps でほぼ 1 秒に 1 回
-				{ "Static", "dango_idle", 3, 4.0f },
+				{ "Static", "dango_idle", 3, 4.0f, true },
 
 				// 歩きは脚を交互に出す 4 コマ。キツネの歩き（14fps）より少し遅くして、小さい虫らしくちょこちょこ動かす
-				{ "Walk", "dango_walk", 3, 10.0f },
+				{ "Walk", "dango_walk", 3, 10.0f, true },
 
 				// 丸まって転がる 4 コマ（ダッシュ中と空中）。PlayerController::UpdateRoll。
 				// 1 コマで甲羅の継ぎ目 1/4 本分だけ回り、4 コマで継ぎ目 1 本分進んで元の絵に戻る。
 				// 本当の転がる速さに合わせると 80fps 近くになりちらつくので、目で追える 16fps にした
-				{ "Roll", "dango_roll", 3, 16.0f },
+				{ "Roll", "dango_roll", 3, 16.0f, true },
 
-				// 丸まっている間はこちらは使わないが、念のため同じ絵にしておく
-				{ "Jump", "dango_roll", 3, 16.0f },
-				{ "Dash", "dango_roll", 3, 16.0f },
-				{ "Slide", "dango", 0, 1.0f },
+				// 丸まったまま止まっているとき（低い隙間の中など）。転がる絵のままだと、止まっているのに回って見えた
+				{ "RollStill", "dango_roll", 0, 1.0f, true },
+
+				// 丸まりかけ（2 コマ）と開きかけ（3 コマ）。1 回だけ流す。
+				// 長さは PlayerController の curlDuration / uncurlDuration と合わせる（2 / 20 = 0.1 秒、3 / 20 = 0.15 秒）
+				{ "Curl", "dango_curl", 1, 20.0f, false },
+				{ "Uncurl", "dango_uncurl", 2, 20.0f, false },
+
+				// しゃがみ（見た目２でも下を押せばしゃがむ）は立った絵のまま
+				{ "Slide", "dango", 0, 1.0f, true },
 			};
 
 			for (const DangoAnim& entry : dangoAnims)
@@ -91,7 +98,7 @@ void RegisterPrefabs()
 					const std::wstring wideBase(base.begin(), base.end());
 
 					anim.AddAnimation(animName, wideBase + L".png", wideBase + L".json");
-					anim.SetAnimationRange(animName, 0, entry.lastFrame, entry.fps, true);
+					anim.SetAnimationRange(animName, 0, entry.lastFrame, entry.fps, entry.loop);
 				}
 			}
 		}

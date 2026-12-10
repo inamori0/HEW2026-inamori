@@ -116,49 +116,64 @@ SEAM_ANGLE = 30.0     # 板の継ぎ目の間隔（度）。立った姿の板�
 BELLY = 0.38          # 半径に対する、おなかの暗い帯の始まり（中心より下）
 ROLL_FRAMES = 4       # 1 コマで継ぎ目の 1/4 だけ送り、4 コマで継ぎ目 1 本分 → 元の絵に戻ってつながる
 
-def ball(frame):
-    im = Image.new('RGBA', (BALL, BALL), (0, 0, 0, 0))
+def ball(frame, w=BALL, h=BALL, legs=False):
+    """丸まった玉。w・h を変えると楕円（開きかけ・丸まりかけのコマに使う）。
+    legs=True なら下に脚を 2 行のぞかせる（立った姿の脚の並びと同じ 5 ドットおき）"""
+    leg_rows = 2 if legs else 0
+    im = Image.new('RGBA', (w, h + leg_rows), (0, 0, 0, 0))
     px = im.load()
-    c = (BALL - 1) / 2.0
-    r = BALL / 2.0
-    inner = r - 1.0                 # ふち 1 ドットの内側が体
+    cx, cy = (w - 1) / 2.0, (h - 1) / 2.0
+    rx, ry = w / 2.0, h / 2.0
     phase = SEAM_ANGLE * frame / ROLL_FRAMES
 
-    for y in range(BALL):
-        for x in range(BALL):
-            dx, dy = x - c, y - c
-            d = math.hypot(dx, dy)
-            if d > r - 0.35:        # 0.35 は角を少し削って、ドットの円をなめらかに見せる調整
+    # 形：楕円の中かどうか。ふちは「中の点のうち、上下左右のどれかが外」の所に白で付ける。
+    # 楕円でも円でもふちが 1 ドットにそろう（半径から計算すると、平たい所でふちが太くなった）
+    def inside(x, y):
+        return ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 <= 1.0 - 0.07
+
+    for y in range(h):
+        for x in range(w):
+            if not inside(x, y):
                 continue
-            if d > inner - 0.35:
+            if not (inside(x - 1, y) and inside(x + 1, y) and inside(x, y - 1) and inside(x, y + 1)):
                 px[x, y] = OUTLINE
                 continue
 
-            # 玉の表面での横の角度。x = 半幅 × sin(角度)
-            half = math.sqrt(max(0.01, inner * inner - dy * dy))
-            angle = math.degrees(math.asin(max(-1.0, min(1.0, dx / half))))
-            # その点が板のどのあたりか（0 = 後ろの継ぎ目、1 = 前の継ぎ目）
+            # ふちの内側を、半径 1 の玉の上の位置に直して塗る
+            nx = (x - cx) / (rx - 1.0)
+            ny = (y - cy) / (ry - 1.0)
+            dy = ny
+            half = math.sqrt(max(0.0001, 1.0 - dy * dy))
+            angle = math.degrees(math.asin(max(-1.0, min(1.0, nx / half))))
             f = ((angle - phase) / SEAM_ANGLE) % 1.0
 
-            if dy > inner * BELLY:
+            if dy > BELLY:
                 col = DARK                       # おなかの帯
-            elif dy > inner * (BELLY - 0.3):
+            elif dy > BELLY - 0.3:
                 col = MID                        # 帯のすぐ上は中間色
             else:
                 # 上側。板の後ろ寄り（継ぎ目の手前）を明るくすると、板が重なって見える
                 col = LIGHT if f < 0.55 else MID
-                if dy < -inner * 0.55 and -dx < inner * 0.2 and f < 0.55:
+                if dy < -0.55 and -nx < 0.2 and f < 0.55:
                     col = SHINE                  # てっぺんの光（左寄り）
 
-            # 継ぎ目の白線。継ぎ目の列から半ドット以内。
+            # 継ぎ目の白線。継ぎ目の列から半ドット以内（ドットに直して比べる）。
             # 玉の左右の端では線が詰まってつぶれるので、真ん中寄り（-70〜70 度）だけ引く
             for k in range(-6, 7):
                 a = phase + k * SEAM_ANGLE
-                if abs(a) < 70 and abs(dx - half * math.sin(math.radians(a))) < 0.5:
+                if abs(a) < 70 and abs(nx - half * math.sin(math.radians(a))) * (rx - 1.0) < 0.5:
                     col = OUTLINE
                     break
             px[x, y] = col
-    # 角を削った分、下の行が空くことがある。足元の線にそろえるため、絵のある所だけに切る
+
+    if legs:
+        # 立った姿の脚（15・16 行目）と同じ「白いふち＋暗い脚」の 2 ドットを 5 ドットおきに
+        for x in range(3, w - 3, LEG_PITCH):
+            px[x, h] = OUTLINE
+            px[x + 1, h] = DARK
+            px[x, h + 1] = OUTLINE
+            px[x + 1, h + 1] = MID
+    # 下の行が空くことがある。足元の線にそろえるため、絵のある所だけに切る
     return im.crop(im.getbbox())
 
 ROLL = [ball(i) for i in range(ROLL_FRAMES)]
@@ -198,7 +213,20 @@ write_sheet('dango_idle', IDLE)
 write_sheet('dango_walk', WALK)
 write_sheet('dango_roll', ROLL)   # 左向きは鏡写し＝逆回転になる
 
+# 丸まりかけ・開きかけ。玉から急に虫へ（またはその逆）切り替わると唐突だったので、間に挟む。
+#   OPEN_OVAL：横に開きかけた楕円の玉から、脚が出てきたところ
+#   立った姿を 1 行つぶしたもの（息をするコマと同じ）：体を伸ばしきる直前
+# 丸まるときはこの逆の順（ゲーム側 PlayerController の Curl / Uncurl）
+OPEN_OVAL = ball(0, 26, 16, legs=True)
+UNCURL = [ball(0), OPEN_OVAL, squashed(body)]
+CURL = [squashed(body), OPEN_OVAL]
+write_sheet('dango_uncurl', UNCURL)
+write_sheet('dango_curl', CURL)
+
 right = place(body)
+
+# 残像はダッシュ中にしか出ず、見た目２ではダッシュ中はいつも丸まっているので、玉の形で作る
+ghost_src = place(ROLL[0])
 
 # --- 残像。build_fox.py と同じ色の段階で塗り替える ---
 RAMPS = {
@@ -212,7 +240,7 @@ RAMPS = {
 }
 for key, ramp in RAMPS.items():
     out = Image.new('RGBA', (FRAME, FRAME), (0, 0, 0, 0))
-    sp, op = right.load(), out.load()
+    sp, op = ghost_src.load(), out.load()
     alpha = 216 if key == '' else 255
     for y in range(FRAME):
         for x in range(FRAME):
@@ -229,8 +257,9 @@ fox = fox.crop((0, 0, FRAME, FRAME))
 pad = 8
 
 # 1 段目：キツネと並べる。2 段目：待機 4 コマ。3 段目：歩き 4 コマ
-# 4 段目：丸まり 4 コマ
-rows = [[fox, right], [place(f) for f in IDLE], [place(f) for f in WALK], [place(f) for f in ROLL]]
+# 4 段目：丸まり 4 コマ。5 段目：丸まりかけ（CURL）と開きかけ（UNCURL）
+rows = [[fox, right], [place(f) for f in IDLE], [place(f) for f in WALK], [place(f) for f in ROLL],
+        [place(f) for f in CURL] + [place(f) for f in UNCURL]]
 cols = max(len(r) for r in rows)
 sheet = Image.new('RGBA', (FRAME * cols + pad * (cols + 1), (FRAME + pad) * len(rows) + pad), (110, 170, 120, 255))
 

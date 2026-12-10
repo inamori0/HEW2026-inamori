@@ -736,8 +736,10 @@ void PlayerController::UpdateSquashAndStretch(const float deltaTime)
 
 	transform->SetVisualScale(squashScale);
 
-	// 足元を床につけたまま伸び縮みさせる
-	transform->SetVisualPivot({ 0.f, -0.5f });
+	// 足元を床につけたまま伸び縮みさせる。
+	// 基準はコマの下端（-0.5）ではなく、足元の行（64px のコマの 57 行目）：-(57 - 32) / 64。
+	// 下端を基準にすると、コマの下の 7 行ぶんの空きまで縮むので、潰れたときに絵が床へ沈んでいた
+	transform->SetVisualPivot({ 0.f, -(57.f - 32.f) / 64.f });
 }
 
 // ジャンプした瞬間に縦へ伸ばす（Celeste: Sprite.Scale = new Vector2(.6f, 1.4f)）
@@ -979,7 +981,7 @@ void PlayerController::Update(float deltaTime)
 	UpdateStepUpQuery(deltaTime);
 
 	// 丸まりの空き確認は、集め直したばかりの地形の矩形を使うのでここで行う
-	UpdateRoll();
+	UpdateRoll(deltaTime);
 
 	HandleMovement(deltaTime);//地面や壁の状態で移動方法を決める
 
@@ -1673,8 +1675,11 @@ void PlayerController::UpdateCrouch()
 // 当たり判定の差し替えはしゃがみ・スライディングと同じ考え方で、
 // 丸まる直前の形を normalCollider* におぼえ、解くときにそこへ戻す。
 // 丸まりの形は rollCollider*（編集モードで調整、見た目ごとのシーン JSON に保存）
-void PlayerController::UpdateRoll()
+void PlayerController::UpdateRoll(const float deltaTime)
 {
+	curlTimer = (std::max)(0.f, curlTimer - deltaTime);
+	uncurlTimer = (std::max)(0.f, uncurlTimer - deltaTime);
+
 	if (playerCollider == nullptr)
 	{
 		return;
@@ -1727,6 +1732,12 @@ void PlayerController::UpdateRoll()
 		setShapeKeepingFeet(rollColliderHalfExtents, rollColliderOffset);
 
 		isRolled = true;
+
+		// 丸まりかけの絵を挟み、体を縮めるように横へ潰す。
+		// いきなり玉に切り替わると唐突だった
+		curlTimer = curlDuration;
+		uncurlTimer = 0.f;
+		squashScale = { 1.25f, 0.8f };
 		return;
 	}
 
@@ -1741,6 +1752,12 @@ void PlayerController::UpdateRoll()
 	setShapeKeepingFeet(normalColliderHalfExtents, normalColliderOffset);
 
 	isRolled = false;
+
+	// 開きかけの絵を挟み、体を伸ばすように縦へ伸ばす。
+	// 玉からいきなり虫に戻ると唐突だった
+	uncurlTimer = uncurlDuration;
+	curlTimer = 0.f;
+	squashScale = { 0.85f, 1.2f };
 }
 
 bool PlayerController::HasRoomToUnroll() const
@@ -2857,6 +2874,12 @@ void PlayerController::HandleAnimation()
 		isFacingRight = false;
 	}
 
+	if (Look::current == 2)
+	{
+		HandleAnimationLook2(velocityX);
+		return;
+	}
+
 	const char* nextAnimation = nullptr;
 
 	if (isSliding)
@@ -2924,6 +2947,64 @@ void PlayerController::HandleAnimation()
 	}
 }
 
+
+// 見た目２（ダンゴムシ）のアニメの選び方。上から順に、当てはまった最初のものを出す。
+//
+//   1. 丸まっている
+//        丸まりかけの途中 → Curl（1 回だけ）
+//        横に動いている   → Roll（動いている向きへ転がる）
+//        止まっている     → RollStill（回さない）
+//   2. 開きかけの途中     → Uncurl（1 回だけ）
+//   3. それ以外（立っている）
+//        横に動いている   → Walk
+//        止まっている     → Static
+//
+// キツネと同じ分岐（ダッシュ・ジャンプ・スライディング）に乗せていたときは、
+// コヨーテタイムの間だけ「空中＝ジャンプの絵」になったり、
+// 止まっているのに玉が回ったりして、よく分からない絵が一瞬出ていた。
+// 見た目２の状態は「丸まっているか、立っているか」の 2 つだけなので、それだけで決める
+void PlayerController::HandleAnimationLook2(const float velocityX)
+{
+	// HandleAnimation と同じ、向きを変えない程度の小さな速さ
+	constexpr float moveThreshold = 0.1f;
+	const bool isMoving = std::abs(velocityX) > moveThreshold;
+
+	const char* nextAnimation = nullptr;
+
+	if (isRolled)
+	{
+		if (curlTimer > 0.f)
+		{
+			nextAnimation = isFacingRight ? "CurlRight" : "CurlLeft";
+		}
+		else if (isMoving)
+		{
+			// 動いている向きへ転がす（左向きの絵は鏡写しなので逆回転になる）
+			nextAnimation = velocityX > 0.f ? "RollRight" : "RollLeft";
+		}
+		else
+		{
+			nextAnimation = isFacingRight ? "RollStillRight" : "RollStillLeft";
+		}
+	}
+	else if (uncurlTimer > 0.f)
+	{
+		nextAnimation = isFacingRight ? "UncurlRight" : "UncurlLeft";
+	}
+	else if (isMoving)
+	{
+		nextAnimation = isFacingRight ? "WalkRight" : "WalkLeft";
+	}
+	else
+	{
+		nextAnimation = isFacingRight ? "StaticRight" : "StaticLeft";
+	}
+
+	if (anim->GetCurrAnimName() != nextAnimation)
+	{
+		anim->SetCurrAnimation(nextAnimation);
+	}
+}
 
 void PlayerController::OnCollisionEnter2D(const GameObject& other)
 {

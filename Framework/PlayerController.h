@@ -386,7 +386,18 @@ private:
 	void UpdateCrouch();
 
 	// 見た目２：ダッシュ中と空中で丸まり、当たり判定を丸まりの形にする
-	void UpdateRoll();
+	void UpdateRoll(float deltaTime);
+
+	// 見た目２のアニメの選び方（HandleAnimation から呼ぶ）。
+	// キツネと同じ分岐に足していくと、どの状態でどの絵が出るか追えなくなったので分けた
+	void HandleAnimationLook2(float velocityX);
+
+	// 丸まりかけ・開きかけの絵を流している残り時間。
+	// 長さは PrefabRegistry.cpp の Curl（2 コマ / 20fps）・Uncurl（3 コマ / 20fps）と同じ
+	static constexpr float curlDuration = 0.10f;
+	static constexpr float uncurlDuration = 0.15f;
+	float curlTimer = 0.f;
+	float uncurlTimer = 0.f;
 
 	// 丸まりを解いて立てるだけの空きがあるか（横にも広がるので頭上だけでは足りない）
 	bool HasRoomToUnroll() const;
