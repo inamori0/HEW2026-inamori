@@ -118,38 +118,51 @@ def panel(rows):
 #
 # 小さな画面と、そこから地面へ下りる線。画面の中は、出す板を小さくしたもの（キーと点・キーと棒）
 
+# 消えているときは画面を暗くし、中の絵もうっすら見える程度にする。
+# 説明の板が出ている間は青く光らせて、「この看板が出している」と分かるようにする
+SIGN_OFF = {'screen': (0x06, 0x26, 0x24), 'edge': EDGE, 'light': EDGE,
+            'shine': None, 'ink': (0x16, 0x4c, 0x46), 'cable': (0x14, 0x5a, 0x50)}
+SIGN_ON = {'screen': (0x2e, 0x8c, 0xf0), 'edge': (0x14, 0x4a, 0x9a), 'light': (0xd2, 0xf0, 0xff),
+           'shine': (0x7c, 0xc8, 0xff), 'ink': (0x08, 0x22, 0x52), 'cable': (0x4e, 0xb4, 0xff)}
+
 def sign(lit):
+    c = SIGN_ON if lit else SIGN_OFF
     im = pixel.new()
-    screen = rounded(20, 16, PANEL_LIT if lit else PANEL, EDGE, EDGE_LIGHT if lit else EDGE, cut=2)
+    screen = rounded(20, 16, c['screen'], c['edge'], c['light'], cut=2)
     im.paste(screen, (3, 3), screen)
     px = im.load()
 
-    def put(x, y, c):
-        px[x, y] = c + (255,)
+    def put(x, y, col):
+        px[x, y] = col + (255,)
+
+    # 光っているときは、画面の上の方を 1 行明るくして、光っている感じを出す
+    if c['shine']:
+        for x in range(6, 21):
+            put(x, 5, c['shine'])
 
     # 画面の中：上の行「キー・点」、下の行「キー・棒」
     for row, y in enumerate((7, 12)):
         for x in range(6, 12):
-            put(x, y, INK)
-            put(x, y + 2, INK)
-        put(6, y + 1, INK)
-        put(11, y + 1, INK)
+            put(x, y, c['ink'])
+            put(x, y + 2, c['ink'])
+        put(6, y + 1, c['ink'])
+        put(11, y + 1, c['ink'])
         if row == 0:
-            put(14, y + 1, INK)
+            put(14, y + 1, c['ink'])
         else:
             for x in range(14, 19):
-                put(x, y + 1, INK)
+                put(x, y + 1, c['ink'])
 
-    # 画面の右から線が出て、斜めに下り、点線で地面まで
-    put(24, 10, CABLE)
-    put(25, 10, CABLE)
-    put(24, 11, CABLE)
-    put(25, 11, CABLE)
+    # 画面の右から線が出て、斜めに下り、点線で地面まで。光っているときは線も青く
+    put(24, 10, c['cable'])
+    put(25, 10, c['cable'])
+    put(24, 11, c['cable'])
+    put(25, 11, c['cable'])
     for i in range(3):
-        put(26 + i, 12 + i, CABLE)
+        put(26 + i, 12 + i, c['cable'])
     for y in range(15, 31):
         if (y - 15) % 4 != 3:
-            put(28, y, CABLE)
+            put(28, y, c['cable'])
 
     return pixel.add_outline(im)
 

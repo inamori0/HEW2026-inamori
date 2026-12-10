@@ -2009,8 +2009,30 @@ void EditorUI::HandleViewportMouse(Scene& scene, Camera2D& camera)
 		ImGui::IsMouseClicked(ImGuiMouseButton_Left))
 	{
 		const int handle = PickColliderHandle(*selectedObject, camera, mouse);
+		const int objHandle = PickObjectHandle(*selectedObject, camera, mouse);
 
-		if (handle >= 0)
+		// 当たり判定が見た目とぴったり同じ大きさ（チュートリアルの看板など）だと、
+		// 2 種類の取っ手が同じ場所に重なり、当たり判定の取っ手しかつかめなかった。
+		// そのときは見た目の大きさを変える（当たり判定は見た目に対する比率なので、一緒に大きくなる）。
+		// 当たり判定だけ変えたいときは Shift を押しながらつかむ
+		bool isSameBox = false;
+
+		if (handle >= 0 && handle == objHandle)
+		{
+			DirectX::XMFLOAT2 colMin, colMax, objMin, objMax;
+
+			if (GetColliderWorldBox(*selectedObject, colMin, colMax) &&
+				GetObjectWorldBox(*selectedObject, objMin, objMax))
+			{
+				// 0.5px 以内なら同じとみなす（小数の計算のずれ）
+				constexpr float tolerance = 0.5f;
+				isSameBox =
+					std::abs(colMin.x - objMin.x) <= tolerance && std::abs(colMin.y - objMin.y) <= tolerance &&
+					std::abs(colMax.x - objMax.x) <= tolerance && std::abs(colMax.y - objMax.y) <= tolerance;
+			}
+		}
+
+		if (handle >= 0 && (!isSameBox || io.KeyShift))
 		{
 			isColliderResizing = true;
 			colliderHandle = handle;
@@ -2018,8 +2040,7 @@ void EditorUI::HandleViewportMouse(Scene& scene, Camera2D& camera)
 			return;
 		}
 
-		// 当たり判定の取っ手と重なったときは、今までどおり当たり判定を優先する
-		const int objHandle = PickObjectHandle(*selectedObject, camera, mouse);
+		// それ以外で当たり判定の取っ手と重なったときは、今までどおり当たり判定を優先する（上で済んでいる）
 
 		if (objHandle >= 0)
 		{
