@@ -92,6 +92,67 @@ IDLE = [body, body, squashed(body), body]
 WALK = [legs_moved(body, 0), squashed(legs_moved(body, 1)),
         legs_moved(body, 2), squashed(legs_moved(body, 3))]
 
+# --- 丸まり（ダッシュ中と空中。ゲーム側 PlayerController::UpdateRoll） ---
+#
+# 元の絵の色をそのまま使う（ふち・暗い・中間・明るい・いちばん明るい）。
+# 丸まった体は、横から見た甲羅の継ぎ目が「球に巻いた縦の線」に見えるように描き、
+# 線を少しずつ回して転がしている。光の当たる所（左上）は回さない：回るのは体で、光は動かないため
+OUTLINE = (255, 255, 255, 255)
+DARK = (45, 59, 71, 255)
+MID = (54, 97, 99, 255)
+LIGHT = (76, 156, 156, 255)
+SHINE = (108, 198, 198, 255)
+
+BALL = 20             # 直径（ドット、ふち込み）。立った姿の高さ（17 ドット）より少し大きいくらいが「丸まった」に見えた
+SEAM_ANGLE = 30.0     # 甲羅の継ぎ目の間隔（度）。45 度では板が太すぎて、ただの玉に見えた
+ROLL_FRAMES = 4       # 1 コマで継ぎ目の 1/4 だけ回し、4 コマで継ぎ目 1 本分 → 元の絵に戻ってつながる
+
+def ball(frame):
+    import math
+    im = Image.new('RGBA', (BALL, BALL), (0, 0, 0, 0))
+    px = im.load()
+    c = (BALL - 1) / 2.0
+    r = BALL / 2.0
+    inner = r - 1.0                 # ふち 1 ドットの内側が体
+    phase = SEAM_ANGLE * frame / ROLL_FRAMES
+
+    for y in range(BALL):
+        for x in range(BALL):
+            dx, dy = x - c, y - c
+            d = math.hypot(dx, dy)
+            if d > r - 0.35:        # 0.35 は角を少し削って、ドットの円をなめらかに見せる調整
+                continue
+            if d > inner - 0.35:
+                px[x, y] = OUTLINE
+                continue
+
+            # 明るさ：左上が明るく、右下が暗い（キツネや元の絵と同じ光の向き）
+            light = (-dx - dy) / (2 * inner)
+            col = MID
+            if light > 0.35:
+                col = LIGHT
+            if light > 0.6 and d < inner * 0.75:
+                col = SHINE
+            if light < -0.45 or d > inner - 1.3:
+                col = DARK if light < 0.2 else col
+
+            # 継ぎ目：球の縦の線（経線）。立った姿の甲羅と同じく、板と板の間は白い細い線にする。
+            # 線の x は 半幅 × sin(角度)。その列から半ドット以内なら線
+            half = math.sqrt(max(0.0, inner * inner - dy * dy))
+            for k in range(-8, 9):
+                a = phase + k * SEAM_ANGLE
+                # 端に近い線は詰まってつぶれるので、真ん中寄りだけ引く
+                if abs(a) >= 75:
+                    continue
+                if abs(dx - half * math.sin(math.radians(a))) < 0.5:
+                    col = OUTLINE if col != DARK else LIGHT
+                    break
+            px[x, y] = col
+    # 角を削った分、下の行が空くことがある。足元の線にそろえるため、絵のある所だけに切る
+    return im.crop(im.getbbox())
+
+ROLL = [ball(i) for i in range(ROLL_FRAMES)]
+
 def write_json(name, count):
     frames = {}
     for i in range(count):
@@ -125,6 +186,7 @@ def write_sheet(name, frames):
 write_sheet('dango', [body])
 write_sheet('dango_idle', IDLE)
 write_sheet('dango_walk', WALK)
+write_sheet('dango_roll', ROLL)   # 左向きは鏡写し＝逆回転になる
 
 right = place(body)
 
@@ -157,7 +219,8 @@ fox = fox.crop((0, 0, FRAME, FRAME))
 pad = 8
 
 # 1 段目：キツネと並べる。2 段目：待機 4 コマ。3 段目：歩き 4 コマ
-rows = [[fox, right], [place(f) for f in IDLE], [place(f) for f in WALK]]
+# 4 段目：丸まり 4 コマ
+rows = [[fox, right], [place(f) for f in IDLE], [place(f) for f in WALK], [place(f) for f in ROLL]]
 cols = max(len(r) for r in rows)
 sheet = Image.new('RGBA', (FRAME * cols + pad * (cols + 1), (FRAME + pad) * len(rows) + pad), (110, 170, 120, 255))
 

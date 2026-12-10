@@ -84,6 +84,37 @@ public:
 	// 当たり判定の高さはスライディングと同じ slideHeightRatio を使う
 	float crouchSpeedMultiplier = 0.4f;
 
+	// 見た目２（ダンゴムシ）：ダッシュ中と空中では丸まる。そのときの当たり判定。
+	// 単位は普段のコライダーと同じ「スケールに対する比率」。編集モードから調整する。
+	// 初期値は丸まった絵（直径 20 ドット、64 ドットのコマ）に合わせた：
+	//   半径 0.15 ≒ 19 / 64 / 2（絵のふちより少し内側）
+	//   中心 -0.234 = 足元の行（57 行目）-(57 - 32) / 64 から半径 10 / 64 だけ上
+	DirectX::XMFLOAT2 rollColliderHalfExtents = { 0.15f, 0.15f };
+	DirectX::XMFLOAT2 rollColliderOffset = { 0.f, -0.234f };
+
+	bool IsRolled() const
+	{
+		return isRolled;
+	}
+
+	// 立っているときの当たり判定の形。
+	// 丸まり・スライディング・しゃがみの間はコライダーが一時的に別の形なので、
+	// 保存するときはこちらを使う（でないと縮んだ形が保存されてしまう）。
+	// 一時的な形でなければ false を返す
+	bool GetStandColliderShape(
+		DirectX::XMFLOAT2& outHalfExtents,
+		DirectX::XMFLOAT2& outOffset) const
+	{
+		if (!isRolled && !isSliding && !isCrouching)
+		{
+			return false;
+		}
+
+		outHalfExtents = normalColliderHalfExtents;
+		outOffset = normalColliderOffset;
+		return true;
+	}
+
 	// 仕様書 第8章：壁キック（毎回同じ向き・強さで飛ぶ）
 	float wallKickSpeedX = 480.f;        // 壁と反対側へ飛ぶ速さ
 	float wallKickSpeedY = 780.f;        // 上へ飛ぶ速さ
@@ -353,6 +384,14 @@ private:
 
 	// 通常状態で下を押している間のしゃがみ
 	void UpdateCrouch();
+
+	// 見た目２：ダッシュ中と空中で丸まり、当たり判定を丸まりの形にする
+	void UpdateRoll();
+
+	// 丸まりを解いて立てるだけの空きがあるか（横にも広がるので頭上だけでは足りない）
+	bool HasRoomToUnroll() const;
+
+	bool isRolled = false;
 	void HandleSlideMovement(float deltaTime);
 	void EndSlide();
 

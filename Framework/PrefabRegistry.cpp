@@ -71,8 +71,14 @@ void RegisterPrefabs()
 				// 歩きは脚を交互に出す 4 コマ。キツネの歩き（14fps）より少し遅くして、小さい虫らしくちょこちょこ動かす
 				{ "Walk", "dango_walk", 3, 10.0f },
 
-				{ "Jump", "dango", 0, 1.0f },
-				{ "Dash", "dango", 0, 1.0f },
+				// 丸まって転がる 4 コマ（ダッシュ中と空中）。PlayerController::UpdateRoll。
+				// 1 コマで甲羅の継ぎ目 1/4 本分だけ回り、4 コマで継ぎ目 1 本分進んで元の絵に戻る。
+				// 本当の転がる速さに合わせると 80fps 近くになりちらつくので、目で追える 16fps にした
+				{ "Roll", "dango_roll", 3, 16.0f },
+
+				// 丸まっている間はこちらは使わないが、念のため同じ絵にしておく
+				{ "Jump", "dango_roll", 3, 16.0f },
+				{ "Dash", "dango_roll", 3, 16.0f },
 				{ "Slide", "dango", 0, 1.0f },
 			};
 

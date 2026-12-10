@@ -193,6 +193,7 @@ private:
 
 	// コライダーの大きさをドラッグで変える
 	void DrawColliderHandles(Camera2D& camera);
+	void DrawRollCollider(Camera2D& camera);
 	int PickColliderHandle(
 		GameObject& obj, Camera2D& camera, DirectX::XMFLOAT2 mouse);
 	void ResizeCollider(
@@ -266,6 +267,9 @@ private:
 
 	// 当たり判定の枠を表示するか
 	bool showColliders = true;
+
+	// 見た目２：プレイヤーを選んでいるとき、丸まったときの当たり判定を重ねて出すか
+	bool showRollCollider = true;
 
 	// 編集モード中の表示倍率。大きいほど広く映る
 	float editorViewRange = 1.f;

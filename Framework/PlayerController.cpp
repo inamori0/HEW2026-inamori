@@ -978,6 +978,9 @@ void PlayerController::Update(float deltaTime)
 	// 以降の判定はすべてこの結果を使い回す
 	UpdateStepUpQuery(deltaTime);
 
+	// 丸まりの空き確認は、集め直したばかりの地形の矩形を使うのでここで行う
+	UpdateRoll();
+
 	HandleMovement(deltaTime);//地面や壁の状態で移動方法を決める
 
 	// 今のフレームで天井にぶつかった場合も、ジャンプを処理しない
@@ -1618,6 +1621,7 @@ void PlayerController::UpdateCrouch()
 		isGrounded &&
 		!isDashing &&
 		!isSliding &&
+		!isRolled &&
 		!isDead &&
 		!isWallTopTransitioning &&
 		movementMode == MovementMode::Normal;
@@ -1664,6 +1668,87 @@ void PlayerController::UpdateCrouch()
 	isCrouching = false;
 }
 
+// 見た目２（ダンゴムシ）：ダッシュ中と空中では丸まる（メトロイドのモーフボールのように）。
+//
+// 当たり判定の差し替えはしゃがみ・スライディングと同じ考え方で、
+// 丸まる直前の形を normalCollider* におぼえ、解くときにそこへ戻す。
+// 丸まりの形は rollCollider*（編集モードで調整、見た目ごとのシーン JSON に保存）
+void PlayerController::UpdateRoll()
+{
+	if (playerCollider == nullptr)
+	{
+		return;
+	}
+
+	const bool wantsRoll =
+		Look::current == 2 &&
+		!isDead &&
+		!isSliding &&
+		!isCrouching &&
+		(isDashing || !isGrounded);
+
+	if (!isRolled)
+	{
+		if (!wantsRoll)
+		{
+			return;
+		}
+
+		normalColliderHalfExtents = playerCollider->GetHalfExtents();
+		normalColliderOffset = playerCollider->GetOffset();
+
+		playerCollider->SetHalfExtents(rollColliderHalfExtents);
+		playerCollider->SetOffset(rollColliderOffset);
+
+		isRolled = true;
+		return;
+	}
+
+	// 見た目を切り替えたなどで丸まる理由が無くなっても、
+	// 立つ場所が空くまでは丸まったままにする。
+	// 低い隙間の中で解くと、立った形が天井や壁に埋まって動けなくなるため
+	if (wantsRoll || !HasRoomToUnroll())
+	{
+		return;
+	}
+
+	playerCollider->SetHalfExtents(normalColliderHalfExtents);
+	playerCollider->SetOffset(normalColliderOffset);
+
+	isRolled = false;
+}
+
+bool PlayerController::HasRoomToUnroll() const
+{
+	if (playerCollider == nullptr || owner == nullptr)
+	{
+		return true;
+	}
+
+	// 立ったときの形を、今の足元にそろえて置いてみる。
+	// 丸まりの形より横にも広いので、頭上だけ見る HasHeadroomToStand では足りない
+	const DirectX::XMFLOAT3 position = owner->GetTransform()->GetPosition();
+	const DirectX::XMFLOAT3 scale = owner->GetTransform()->GetScale();
+
+	const float scaleX = std::abs(scale.x);
+	const float scaleY = std::abs(scale.y);
+
+	const AABB current = playerCollider->GetWorldAABB();
+
+	const float centerX = position.x + normalColliderOffset.x * scaleX;
+	const float halfX = normalColliderHalfExtents.x * scaleX;
+	const float height = normalColliderHalfExtents.y * 2.f * scaleY;
+
+	// ちょうど接しているだけの地形（床・横の壁）まで「ふさがっている」と数えないための余白
+	constexpr float margin = 2.0f;
+
+	return IsAreaFree(
+		centerX - halfX + margin,
+		centerX + halfX - margin,
+		current.min.y + margin,
+		current.min.y + height - margin);
+}
+
 void PlayerController::HandleSlideInput()
 {
 	if (keyboard == nullptr || rb == nullptr || playerCollider == nullptr)
@@ -1681,8 +1766,10 @@ void PlayerController::HandleSlideInput()
 		(isCrouching && dashTriggeredThisFrame);
 
 	// 仕様書 第9章：地上でダッシュ中のときだけ出せる
+	// 丸まっている間はスライディングしない。
+	// どちらも当たり判定を差し替えるので、重なると「戻す形」が食い違う
 	if (!isSlideTriggered ||
-		isSliding || !isDashing || !isGrounded || isDead)
+		isSliding || !isDashing || !isGrounded || isDead || isRolled)
 	{
 		return;
 	}
@@ -2757,6 +2844,13 @@ void PlayerController::HandleAnimation()
 	{
 		// しゃがみ専用の絵は無いので、スライディングの絵を使う
 		nextAnimation = isFacingRight ? "SlideRight" : "SlideLeft";
+	}
+
+	else if (isRolled)
+	{
+		// 見た目２の丸まり。ダッシュ中はダッシュの向き、空中は向いている方へ転がす
+		const bool rollRight = isDashing ? dashDirection >= 0.0f : isFacingRight;
+		nextAnimation = rollRight ? "RollRight" : "RollLeft";
 	}
 
 	else if (isDashing)

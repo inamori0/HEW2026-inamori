@@ -178,6 +178,10 @@ SceneLayout::Result SceneLayout::Save(const Scene& scene, const std::string& sce
 			playerSettings["crouchSpeedMultiplier"] =
 				Round3(player->crouchSpeedMultiplier);
 
+			// 見た目２の丸まりの当たり判定（シーンの JSON が見た目ごとに別なので、これも見た目ごと）
+			playerSettings["rollColliderHalfExtents"] = Float2ToJson(player->rollColliderHalfExtents);
+			playerSettings["rollColliderOffset"] = Float2ToJson(player->rollColliderOffset);
+
 			playerSettings["coyoteTime"] = Round3(player->GetCoyoteTime());
 			playerSettings["ceilingHangDuration"] =
 				Round3(player->ceilingHangDuration);
@@ -265,9 +269,19 @@ SceneLayout::Result SceneLayout::Save(const Scene& scene, const std::string& sce
 		// コライダーの形はプレハブから変更したときだけ保存する
 		if (const BoxCollider2D* col = obj.GetComponent<BoxCollider2D>(); col && col->IsShapeModified())
 		{
+			DirectX::XMFLOAT2 halfExtents = col->GetHalfExtents();
+			DirectX::XMFLOAT2 offset = col->GetOffset();
+
+			// プレイヤーが丸まり・スライディング・しゃがみの途中なら、立ったときの形を保存する。
+			// 一時的な形を保存すると、次に読み込んだとき縮んだまま立つことになる
+			if (const PlayerController* player = obj.GetComponent<PlayerController>())
+			{
+				player->GetStandColliderShape(halfExtents, offset);
+			}
+
 			nlohmann::ordered_json collider;
-			collider["halfExtents"] = Float2ToJson(col->GetHalfExtents());
-			collider["offset"] = Float2ToJson(col->GetOffset());
+			collider["halfExtents"] = Float2ToJson(halfExtents);
+			collider["offset"] = Float2ToJson(offset);
 			entry["collider"] = std::move(collider);
 		}
 
@@ -877,6 +891,17 @@ SceneLayout::Result SceneLayout::Load(Scene& scene, const std::string& sceneName
 				readFloat(
 					"crouchSpeedMultiplier",
 					player->crouchSpeedMultiplier);
+
+				// 丸まりの当たり判定。無い JSON ではヘッダーの初期値（絵に合わせた形）のまま
+				if (const auto it = playerSettingsIt->find("rollColliderHalfExtents"); it != playerSettingsIt->end())
+				{
+					JsonToFloat2(*it, player->rollColliderHalfExtents);
+				}
+
+				if (const auto it = playerSettingsIt->find("rollColliderOffset"); it != playerSettingsIt->end())
+				{
+					JsonToFloat2(*it, player->rollColliderOffset);
+				}
 
 				readFloat("coyoteTime", player->CoyoteTimeRef());
 				readFloat("ceilingHangDuration", player->ceilingHangDuration);

@@ -401,7 +401,50 @@ void EditorUI::Draw(SceneManager& sceneManager, Camera2D& camera)
 		DrawSelectionOutline(camera);
 		DrawObjectHandles(camera);
 		DrawColliderHandles(camera);
+		DrawRollCollider(camera);
 	}
+}
+
+// 見た目２：選んでいるプレイヤーに、丸まったときの当たり判定を桃色の枠で重ねる。
+//
+// 丸まりの形は遊んでいる間しか使われないので、編集モードでは見えない。
+// 数値だけでは絵とのずれが分からないため、ここで普段の形と並べて見せる
+void EditorUI::DrawRollCollider(Camera2D& camera)
+{
+	if (!IsEditMode() || !showRollCollider || Look::current != 2 || selectedObject == nullptr)
+	{
+		return;
+	}
+
+	const auto* player = selectedObject->GetComponent<PlayerController>();
+
+	if (player == nullptr)
+	{
+		return;
+	}
+
+	const DirectX::XMFLOAT3 pos = selectedObject->GetTransform()->GetPosition();
+	const DirectX::XMFLOAT3 scale = selectedObject->GetTransform()->GetScale();
+
+	// GetColliderWorldBox と同じ計算（halfExtents と offset はスケールに対する比率）
+	const float centerX = pos.x + player->rollColliderOffset.x * scale.x;
+	const float centerY = pos.y + player->rollColliderOffset.y * scale.y;
+	const float halfX = std::abs(player->rollColliderHalfExtents.x * scale.x);
+	const float halfY = std::abs(player->rollColliderHalfExtents.y * scale.y);
+
+	const DirectX::XMFLOAT2 cam = camera.GetPosition();
+	const bool isScreenSpace = IsObjectScreenSpace(*selectedObject);
+
+	const ImVec2 a = WorldToScreen({ centerX - halfX, centerY - halfY }, cam, isScreenSpace);
+	const ImVec2 b = WorldToScreen({ centerX + halfX, centerY + halfY }, cam, isScreenSpace);
+
+	// ワールドは上が +y、画面は下が +y なので、角を並べ直してから描く
+	const ImVec2 rectMin = { (std::min)(a.x, b.x), (std::min)(a.y, b.y) };
+	const ImVec2 rectMax = { (std::max)(a.x, b.x), (std::max)(a.y, b.y) };
+
+	ImDrawList* drawList = ImGui::GetForegroundDrawList();
+	drawList->AddRect(rectMin, rectMax, IM_COL32(255, 120, 200, 255), 0.f, 0, 2.f);
+	drawList->AddText({ rectMin.x, rectMin.y - 16.f }, IM_COL32(255, 120, 200, 255), "丸まり");
 }
 
 void EditorUI::ToggleVisible()
@@ -892,6 +935,55 @@ void EditorUI::DrawInspector(Scene& scene)
 		}
 
 		ImGui::PopID();
+
+		// ------------------------------------------------ 丸まり（見た目２だけ）
+		// 見た目１のキツネは丸まらないので、出すと何の設定か分からなくなる
+		if (Look::current == 2)
+		{
+			ImGui::PushID(categoryId++);
+
+			if (ImGui::CollapsingHeader("丸まり（ダッシュ中・空中）", ImGuiTreeNodeFlags_DefaultOpen))
+			{
+				// 単位は普段のコライダーと同じ（スケールに対する比率）。
+				// 「コライダー」欄と同じ見え方にそろえ、サイズは halfExtents の 2 倍で出す
+				DirectX::XMFLOAT2 size = {
+					player->rollColliderHalfExtents.x * 2.f,
+					player->rollColliderHalfExtents.y * 2.f };
+
+				if (ImGui::DragFloat2("当たり判定のサイズ", &size.x, 0.005f, 0.01f, 2.f))
+				{
+					player->rollColliderHalfExtents = {
+						(std::max)(size.x, 0.01f) * 0.5f,
+						(std::max)(size.y, 0.01f) * 0.5f };
+				}
+
+				ImGui::DragFloat2(
+					"当たり判定のオフセット", &player->rollColliderOffset.x, 0.005f);
+
+				ImGui::Checkbox("丸まりの当たり判定を表示（桃色）", &showRollCollider);
+
+				// 実際の大きさ（px）とマス数。1 マスの通路を通れるかの目安
+				const DirectX::XMFLOAT3 scale = selectedObject != nullptr
+					? selectedObject->GetTransform()->GetScale()
+					: DirectX::XMFLOAT3{ 1.f, 1.f, 1.f };
+
+				const float widthPx = size.x * std::abs(scale.x);
+				const float heightPx = size.y * std::abs(scale.y);
+
+				ImGui::TextDisabled(
+					"%.0f × %.0f px（%.2f × %.2f マス）",
+					widthPx, heightPx, widthPx / 64.f, heightPx / 64.f);
+
+				if (ImGui::SmallButton("絵に合わせる"))
+				{
+					// PlayerController.h の初期値と同じ（丸まった絵の大きさと足元の行から決めた値）
+					player->rollColliderHalfExtents = { 0.15f, 0.15f };
+					player->rollColliderOffset = { 0.f, -0.234f };
+				}
+			}
+
+			ImGui::PopID();
+		}
 
 		// ------------------------------------------------ 壁キック
 		ImGui::PushID(categoryId++);
