@@ -1,5 +1,6 @@
 #pragma once
 #include <algorithm>
+#include <unordered_set>
 #include <vector>
 
 #include "AnimatorComponent.h"
@@ -19,6 +20,13 @@ public:
 	void Unregister(GameObject* object)
 	{
 		std::erase_if(renderers, [object](const AnimatorComponent* a) { return a->owner == object; });
+		isDirty = true;
+	}
+
+	// まとめて消す（PhysicsSystem::UnregisterMany と同じ理由）
+	void UnregisterMany(const std::unordered_set<GameObject*>& removed)
+	{
+		std::erase_if(renderers, [&removed](const AnimatorComponent* a) { return removed.contains(a->owner); });
 		isDirty = true;
 	}
 

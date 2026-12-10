@@ -80,15 +80,24 @@ void Scene::Update(float deltaTime)
 void Scene::Clear()
 {
 	isClearing = true;
+
+	// 1 つずつ UnregisterFromSys すると、各システムの並びを毎回全部見直すので、
+	// ステージ全体（2500 個ほど）で 2500 × 2500 回になり、モードの切り替えが重かった。
+	// まとめて 1 回で消す
+	std::unordered_set<GameObject*> removed;
+	removed.reserve(objects.size() + pendingSpawn.size());
+
 	for (auto& obj : objects)
 	{
-		UnregisterFromSys(obj.get());
+		removed.insert(obj.get());
 	}
 
 	for (auto& obj : pendingSpawn)
 	{
-		UnregisterFromSys(obj.get());
+		removed.insert(obj.get());
 	}
+
+	UnregisterManyFromSys(removed);
 	objects.clear();
 	pendingSpawn.clear();
 	pendingDestroy.clear();
@@ -104,21 +113,33 @@ void Scene::FlushPending()
 		return;
 	}
 
-	for (GameObject* object : pendingDestroy)
+	// 消しゴムでまとめて消したときなどに、1 つずつ消すと重い（Clear と同じ理由）。
+	// 探すのも並びを毎回たどらず、集合で見る
+	if (!pendingDestroy.empty())
 	{
-		UnregisterFromSys(object);
+		const std::unordered_set<GameObject*> removed(pendingDestroy.begin(), pendingDestroy.end());
+
+		if (removed.size() == 1)
+		{
+			UnregisterFromSys(*removed.begin());
+		}
+		else
+		{
+			UnregisterManyFromSys(removed);
+		}
+
+		std::erase_if(objects, [&removed](const std::unique_ptr<GameObject>& p)
+			{
+				return removed.contains(p.get());
+			});
+
+		// A pickup can be collected on the same frame it was instantiated.
+		std::erase_if(pendingSpawn, [&removed](const std::unique_ptr<GameObject>& p)
+			{
+				return removed.contains(p.get());
+			});
 	}
 
-	std::erase_if(objects, [this](const std::unique_ptr<GameObject>& p)
-		{
-			return std::ranges::find(pendingDestroy, p.get()) != pendingDestroy.end();
-		});
-
-	// A pickup can be collected on the same frame it was instantiated.
-	std::erase_if(pendingSpawn, [this](const std::unique_ptr<GameObject>& p)
-		{
-			return std::ranges::find(pendingDestroy, p.get()) != pendingDestroy.end();
-		});
 	pendingDestroy.clear();
 
 	for (auto& object : pendingSpawn)
@@ -169,4 +190,12 @@ void Scene::UnregisterFromSys(GameObject* object)
 	}
 
 	context.renderSys.Unregister(object);
+}
+
+void Scene::UnregisterManyFromSys(const std::unordered_set<GameObject*>& removed)
+{
+	context.physicsSys.UnregisterMany(removed);
+	context.scriptSys.UnregisterMany(removed);
+	context.animationSys.UnregisterMany(removed);
+	context.renderSys.UnregisterMany(removed);
 }

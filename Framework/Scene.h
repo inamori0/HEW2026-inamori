@@ -1,6 +1,7 @@
 #pragma once
 #include <memory>
 #include <string>
+#include <unordered_set>
 #include <vector>
 #include <DirectXMath.h>
 
@@ -83,6 +84,7 @@ protected:
 
 private:
 	void UnregisterFromSys(GameObject* obj);
+	void UnregisterManyFromSys(const std::unordered_set<GameObject*>& removed);
 
 	std::vector<std::unique_ptr<GameObject>> objects;
 	std::vector<std::unique_ptr<GameObject>> pendingSpawn;

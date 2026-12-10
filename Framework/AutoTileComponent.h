@@ -40,7 +40,13 @@ public:
 
 	~AutoTileComponent() override
 	{
-		std::erase(All(), this);
+		// std::erase は見つけたあとも最後まで全部を調べるので、ステージ全体を消すときに
+		// 2000 × 2000 回になる。シーンは作った順に消すので、前から探せばすぐ見つかる
+		std::vector<AutoTileComponent*>& all = All();
+		if (const auto it = std::ranges::find(all, this); it != all.end())
+		{
+			all.erase(it);
+		}
 		Invalidate();
 	}
 

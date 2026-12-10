@@ -40,6 +40,10 @@ public:
 
 	void Unregister(GameObject* gameObject);
 
+	// まとめて消す。1 つずつ Unregister すると、そのたびに全部の並びを見直すので
+	// ステージ全体（2500 個ほど）を消すときに 2500 × 2500 回になり、重かった
+	void UnregisterMany(const std::unordered_set<GameObject*>& removed);
+
 	void Update(float deltaTime);
 
 	// tuning
@@ -178,6 +182,10 @@ private:
 
 private:
 	Entry& GetOrCreate(GameObject* object);
+	void RebuildEntryIndex();
+
+	// オブジェクト → entries の何番目か（GetOrCreate で全部をたどらないため）
+	std::unordered_map<GameObject*, size_t> entryIndex;
 
 private:
 	std::vector<Entry> entries;

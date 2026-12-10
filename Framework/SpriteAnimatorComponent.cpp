@@ -1,6 +1,7 @@
 #include "SpriteAnimatorComponent.h"
 #include "SpriteRendererComponent.h"
 #include <iostream>
+#include <unordered_map>
 
 SpriteAnimatorComponent::SpriteAnimatorComponent(SpriteRendererComponent& sr, int cols, int rows, int totalFrames) :
 	srComp(&sr),
@@ -228,6 +229,23 @@ SpriteRendererComponent* SpriteAnimatorComponent::GetSpriteRenderer() const
 }
 
 std::string SpriteAnimatorComponent::ReadJson(const std::wstring& jsonPath)
+{
+	// 同じコマの並び（JSON）を、同じ種類のオブジェクトの数だけ毎回ファイルから読んでいた。
+	// ステージを読み直す（編集モードとプレイを切り替える）たびに何千回もファイルを開くことになるので、
+	// 一度読んだものは覚えておく（TextureCache の絵と同じく、ゲーム中に消すことはない）
+	static std::unordered_map<std::wstring, std::string> cache;
+
+	if (const auto it = cache.find(jsonPath); it != cache.end())
+	{
+		return it->second;
+	}
+
+	std::string text = ReadJsonFile(jsonPath);
+	cache.emplace(jsonPath, text);
+	return text;
+}
+
+std::string SpriteAnimatorComponent::ReadJsonFile(const std::wstring& jsonPath)
 {
 	HANDLE hFile = CreateFileW(
 		jsonPath.c_str(),

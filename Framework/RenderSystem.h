@@ -19,6 +19,11 @@ public:
 		spriteSystem.Unregister(object);
 	}
 
+	void UnregisterMany(const std::unordered_set<GameObject*>& removed)
+	{
+		spriteSystem.UnregisterMany(removed);
+	}
+
 	void Render()
 	{
 		Render2DPass();

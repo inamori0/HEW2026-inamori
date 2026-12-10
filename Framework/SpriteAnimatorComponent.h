@@ -34,6 +34,7 @@ private:
 	void PushUV();
 
 	std::string ReadJson(const std::wstring& jsonPath);
+	static std::string ReadJsonFile(const std::wstring& jsonPath);
 	int ParseInt(const std::string& json, const std::string& key);
 
 private:

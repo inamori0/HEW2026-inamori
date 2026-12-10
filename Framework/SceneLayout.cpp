@@ -1214,8 +1214,28 @@ SceneLayout::Result SceneLayout::Load(Scene& scene, const std::string& sceneName
 	}
 
 	result.fileFound = true;
-	std::ifstream in(path, std::ios::binary);
-	const nlohmann::ordered_json root = nlohmann::ordered_json::parse(in, nullptr, false, true);
+	// ファイルを一度に文字列へ読んでから解析する。
+	// ストリームを直接渡すと 1 文字ずつ読み出すことになり、Debug ビルドではそれだけでかなり遅い
+	std::string fileText;
+	{
+		std::ifstream in(path, std::ios::binary);
+		fileText.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+	}
+
+	// 解析は Debug ビルドで 250ms ほどかかり、モードの切り替えでいちばん重かった。
+	// プレイ → 編集 ではファイルは変わっていない（プレイ中は保存しない）し、
+	// 編集 → プレイ でも何も変えていなければ同じ中身なので、前回と同じ中身なら解析し直さない
+	static std::filesystem::path cachedPath;
+	static std::string cachedText;
+	static nlohmann::ordered_json cachedRoot;
+
+	if (path != cachedPath || fileText != cachedText)
+	{
+		cachedRoot = nlohmann::ordered_json::parse(fileText, nullptr, false, true);
+		cachedPath = path;
+		cachedText = std::move(fileText);
+	}
+	const nlohmann::ordered_json& root = cachedRoot;
 	if (root.is_discarded() || !root.is_object())
 	{
 		result.valid = false;

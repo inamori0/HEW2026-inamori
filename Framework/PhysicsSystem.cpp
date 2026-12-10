@@ -26,6 +26,9 @@ void PhysicsSystem::Register(Rigidbody2DComponent* rigidbody, Collider2D* collid
 	rigidbody->SetInertia(collider->ComputeInertia(rigidbody->GetMass()));
 	entries.emplace_back(rigidbody, collider, gameObject);
 
+	// 同じオブジェクトがもう入っていたら、前のほうを指したままにする（RebuildEntryIndex と同じ）
+	entryIndex.try_emplace(gameObject, entries.size() - 1);
+
 	// entries が作り直されると、動かないものの格子が持つ Entry* も無効になる
 	isStaticGridValid = false;
 }
@@ -78,6 +81,7 @@ void PhysicsSystem::Unregister(GameObject* gameObject)
 		{
 			return entry.gameObject == gameObject;
 		});
+	RebuildEntryIndex();
 
 	const auto matchesPair = [gameObject](const ColliderPair& pair)
 		{
@@ -91,6 +95,64 @@ void PhysicsSystem::Unregister(GameObject* gameObject)
 	grid.clear();
 	isStaticGridValid = false;
 	contacts.clear();
+}
+
+// entries を詰め直したあと、オブジェクト → 何番目 の表を作り直す。
+// 同じオブジェクトが 2 回入っていたら、前のほうを残す
+// （以前の GetOrCreate は前から探していたので、前のほうを返していた）
+void PhysicsSystem::RebuildEntryIndex()
+{
+	entryIndex.clear();
+	entryIndex.reserve(entries.size());
+
+	for (size_t i = 0; i < entries.size(); ++i)
+	{
+		entryIndex.try_emplace(entries[i].gameObject, i);
+	}
+}
+
+void PhysicsSystem::UnregisterMany(const std::unordered_set<GameObject*>& removed)
+{
+	if (removed.empty())
+	{
+		return;
+	}
+
+	// 消えることを、接触していた相手へ知らせる（Unregister と同じ理由）。
+	// 相手も一緒に消えるなら知らせなくてよい
+	for (const ColliderPair& pair : previousOverlaps)
+	{
+		const bool isARemoved = removed.contains(pair.a);
+		const bool isBRemoved = removed.contains(pair.b);
+
+		if (isARemoved && !isBRemoved && pair.b != nullptr)
+		{
+			pair.b->NotifyColliderLeave2D(*pair.a);
+		}
+		else if (isBRemoved && !isARemoved && pair.a != nullptr)
+		{
+			pair.a->NotifyColliderLeave2D(*pair.b);
+		}
+	}
+
+	std::erase_if(entries, [&removed](const Entry& entry)
+		{
+			return removed.contains(entry.gameObject);
+		});
+	RebuildEntryIndex();
+
+	const auto matchesPair = [&removed](const ColliderPair& pair)
+		{
+			return removed.contains(pair.a) || removed.contains(pair.b);
+		};
+
+	std::erase_if(previousOverlaps, matchesPair);
+	std::erase_if(currentOverlaps, matchesPair);
+
+	// entries が詰め直されたので、Entry* を持っているものは全部無効
+	grid.clear();
+	contacts.clear();
+	isStaticGridValid = false;
 }
 
 void PhysicsSystem::Update(const float deltaTime)
@@ -808,15 +870,16 @@ PhysicsSystem::ColliderPair PhysicsSystem::MakeCanonicalColliderPair(GameObject*
 
 PhysicsSystem::Entry& PhysicsSystem::GetOrCreate(GameObject* object)
 {
-	for (auto& entry : entries)
+	// 並びを前から探すと、新しいオブジェクト（まだ無いもの）のたびに全部を見ることになり、
+	// ステージを読むときに 2500 個 × 2500 個ぶんになって、モードの切り替えが重くなっていた。
+	// オブジェクトから並びの何番目かを引ける表を持っておく
+	if (const auto it = entryIndex.find(object); it != entryIndex.end())
 	{
-		if (entry.gameObject == object)
-		{
-			return entry;
-		}
+		return entries[it->second];
 	}
 
 	entries.push_back(Entry{ nullptr, nullptr, object });
+	entryIndex[object] = entries.size() - 1;
 
 	// push_back may have reallocated, invalidating every Entry* in the grid
 	grid.clear();

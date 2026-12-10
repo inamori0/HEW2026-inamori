@@ -1,4 +1,5 @@
 #pragma once
+#include <unordered_set>
 #include <vector>
 
 #include "MonoBehavior.h"
@@ -72,6 +73,22 @@ public:
 		};
 		kill(activeScripts);
 		kill(pendingScripts); // a script destroyed on its spawn frame is still only in pending
+	}
+
+	// まとめて消す（PhysicsSystem::UnregisterMany と同じ理由）
+	void UnregisterMany(const std::unordered_set<GameObject*>& removed)
+	{
+		const auto kill = [&](std::vector<MonoBehavior*>& v)
+		{
+			std::erase_if(v, [&](MonoBehavior* s)
+			{
+				if (!removed.contains(s->owner)) return false;
+				s->OnDestroy();
+				return true;
+			});
+		};
+		kill(activeScripts);
+		kill(pendingScripts);
 	}
 
 private:
