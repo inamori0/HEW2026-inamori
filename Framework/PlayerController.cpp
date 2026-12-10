@@ -3009,109 +3009,17 @@ void PlayerController::HandleAnimationLook2(const float velocityX)
 void PlayerController::OnCollisionEnter2D(const GameObject& other)
 {
 
-	// 針に上から落ちてきた場合だけ死亡
+	// 針に触れたら、どの向きから当たっても死亡。
+	//
+	// 以前は「とがっている側から入ってきたときだけ」刺さるようにしていた
+	//（横から当たる・裏から乗るのは平気）。分かりにくいので、触れたら死ぬに統一した。
+	// 当たり判定は絵に合わせてあるので（CLAUDE.md の寸法の約束：21/64）、見た目どおりに当たる
 	if (other.GetTag() == ObjectTag::SPIKE)
 	{
-		auto* playerCollider = owner->GetComponent<BoxCollider2D>();
-		auto* spikeCollider = other.GetComponent<BoxCollider2D>();
-
-		if (playerCollider != nullptr && spikeCollider != nullptr && rb != nullptr)
+		if (rb != nullptr)
 		{
-			//プレイヤーとトゲの現在の当たり判定の範囲
-			const auto spikeAABB = spikeCollider->GetWorldAABB();
-			const auto playerAABB = playerCollider->GetWorldAABB();
-
-
-			const auto* spikeTransform = other.GetTransform();
-			const float spikeRotation =
-				spikeTransform->GetRotation().z;
-
-			// 180度回転しているか
-	// GetRotation() はラジアンなので、そのままcosで判定する
-			// 針の向き。コンポーネントが付いていればそれを使い、
-			// 付いていない古い配置は、これまで通り回転から読む
-			SpikeComponent::Direction spikeFacing =
-				SpikeComponent::Direction::Up;
-
-			if (const auto* spikeInfo = other.GetComponent<SpikeComponent>())
-			{
-				spikeFacing = spikeInfo->GetDirection();
-			}
-			else if (std::cos(spikeRotation) < 0.f)
-			{
-				spikeFacing = SpikeComponent::Direction::Down;
-			}
-
-			const float spikeTop = spikeAABB.max.y;
-			const float spikeBottom = spikeAABB.min.y;
-
-			const float playerBottom = playerAABB.min.y;
-			const float playerTop = playerAABB.max.y;
-
-			// 刺さる向きと垂直な方向で重なっているか
-			const bool horizontalOverlap =
-				previousPlayerRight > spikeAABB.min.x &&
-				previousPlayerLeft < spikeAABB.max.x;
-
-			const bool verticalOverlap =
-				previousPlayerTop > spikeAABB.min.y &&
-				previousPlayerBottom < spikeAABB.max.y;
-
-			const float spikeLeft = spikeAABB.min.x;
-			const float spikeRight = spikeAABB.max.x;
-
-			const float playerLeft = playerAABB.min.x;
-			const float playerRight = playerAABB.max.x;
-
-			const auto playerVelocity = rb->GetVelocity();
-
-			// とがっている側から入ってきたときだけ刺さる。
-			// 横から当たっただけ、裏から乗っただけでは死なない
-			bool hitSpike = false;
-
-			switch (spikeFacing)
-			{
-			case SpikeComponent::Direction::Up:
-				hitSpike =
-					horizontalOverlap &&
-					playerVelocity.y < 0.f &&
-					previousPlayerBottom >= spikeTop - 1.f &&
-					playerBottom < spikeTop;
-				break;
-
-			case SpikeComponent::Direction::Down:
-				hitSpike =
-					horizontalOverlap &&
-					playerVelocity.y > 0.f &&
-					previousPlayerTop <= spikeBottom + 1.f &&
-					playerTop > spikeBottom;
-				break;
-
-			case SpikeComponent::Direction::Left:
-				// 先が左を向いている。左から右へ突っ込むと刺さる
-				hitSpike =
-					verticalOverlap &&
-					playerVelocity.x > 0.f &&
-					previousPlayerRight <= spikeLeft + 1.f &&
-					playerRight > spikeLeft;
-				break;
-
-			case SpikeComponent::Direction::Right:
-				// 先が右を向いている。右から左へ突っ込むと刺さる
-				hitSpike =
-					verticalOverlap &&
-					playerVelocity.x < 0.f &&
-					previousPlayerLeft >= spikeRight - 1.f &&
-					playerLeft < spikeRight;
-				break;
-			}
-
-			if (hitSpike)
-			{
-				isDead = true;
-				rb->SetVelocity({ 0.f, 0.f });
-			}
-
+			isDead = true;
+			rb->SetVelocity({ 0.f, 0.f });
 		}
 		return;
 	}
