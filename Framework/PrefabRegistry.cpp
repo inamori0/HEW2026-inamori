@@ -24,6 +24,7 @@
 #include "GoalComponent.h"
 #include "StaminaComponent.h"
 #include "AccelerationDeviceComponent.h"
+#include "SpringComponent.h"
 #include "AfterImageComponent.h"
 #include "SpikeComponent.h"
 #include "LookSettings.h"
@@ -678,6 +679,42 @@ void RegisterPrefabs()
 			object.AddComponent<GoalComponent>();
 		});
 
+
+	// ばね（1 マス）。触れると上へ跳ね上げる（SpringComponent）
+	PrefabRegistry::Instance().Register("spring", [](GameObject& object)
+		{
+			object.SetName("Spring");
+
+			// 絵は 3 コマ（0：待機、1：伸びきり、2：戻りかけ）。tools/gen_spring.py
+			auto& anim =
+				object.AddComponent<AnimatorComponent>(object.GetRenderer());
+			anim.SetRenderLayer(RenderLayer::Default);
+			anim.SetSortOrder(0);
+			anim.AddAnimation("Idle", L"../../assets/tile_spring.png", L"../../assets/tile_spring.json");
+			anim.SetAnimationRange("Idle", 0, 0, 1.0f, true);
+			anim.AddAnimation("Bounce", L"../../assets/tile_spring.png", L"../../assets/tile_spring.json");
+			// 伸びきり → 戻りかけを 1 回だけ。長さは SpringComponent::bounceAnimDuration と同じ
+			anim.SetAnimationRange("Bounce", 1, 2, 15.0f, false);
+			anim.SetCurrAnimation("Idle");
+			object.GetTransform()->SetScale({ 64.0f, 64.0f, 1.0f });
+
+			auto& springRb = object.AddComponent<Rigidbody2DComponent>(*object.GetTransform(), 1.0f);
+			springRb.SetGravity(0.0f);
+			springRb.SetIsStatic(true);
+
+			// 当たり判定は、待機の絵のばねの部分だけ（トリガー）。
+			// 絵は 32 ドットで、板の上面が 14 行目・板の幅が 3〜28 列目（gen_spring.py）。
+			// 64px のマスでは 上端 = 中心から +4px（32 - 28）、下端 = マスの下端（-32px）。
+			//   halfExtents.y = (4 + 32) / 2 / 64 = 18 / 64、offset.y = (4 - 32) / 2 / 64 = -14 / 64
+			//   halfExtents.x = 26 ドット ÷ 32 ÷ 2 = 0.40625
+			object.AddComponent<BoxCollider2D>(
+				DirectX::XMFLOAT2(0.40625f, 18.0f / 64.0f),
+				DirectX::XMFLOAT2(0.0f, -14.0f / 64.0f),
+				true,	// トリガー
+				*object.GetTransform());
+
+			object.AddComponent<SpringComponent>();
+		});
 
 	//加速装置
 	PrefabRegistry::Instance().Register("acceleration_device", [](GameObject& object)

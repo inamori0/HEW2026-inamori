@@ -3608,6 +3608,51 @@ void PlayerController::HandleJump(float deltaTime)
 	}
 }
 
+// ばねで跳ね上げる（SpringComponent から呼ぶ）。
+//
+// ジャンプと違い、ボタンを離しても上昇を止めない（isJumpHeld を立てない）。
+// 見た目２のダンゴムシはジャンプできないので、ボタンに関係なく同じ高さまで上がる必要がある
+void PlayerController::BounceFromSpring(const float height)
+{
+	if (rb == nullptr || isDead)
+	{
+		return;
+	}
+
+	// 上昇中にかかる重力（ApplyFallGravity と同じ決め方）から、height まで届く初速を出す。
+	// v = √(2gh)
+	float gravity = normalGravity * riseGravityMultiplier;
+
+	if (isDashing)
+	{
+		gravity *= dashJumpGravityMultiplier;
+	}
+
+	const float speed = gravity > 0.f
+		? std::sqrt(2.f * gravity * (std::max)(height, 0.f))
+		: jumpPower;
+
+	DirectX::XMFLOAT2 velocity = rb->GetVelocity();
+	velocity.y = speed;
+	rb->SetVelocity(velocity);
+
+	// 地上・ジャンプまわりの状態を「飛び出した直後」にそろえる。
+	// 残っていると、次のフレームで接地扱いになったり先行入力のジャンプが出たりする
+	isGrounded = false;
+	coyoteTimer = 0.f;
+	jumpBufferTimer = 0.f;
+	isJumpHeld = false;
+	ceilingHangTimer = 0.f;
+	stepUpRemaining = 0.f;
+
+	ApplyJumpStretch();
+
+	if (playerAudio != nullptr)
+	{
+		playerAudio->PlayJump();
+	}
+}
+
 void PlayerController::OnCollisionStay2D(const GameObject& other)
 {
 	MonoBehavior::OnCollisionStay2D(other);

@@ -18,6 +18,7 @@
 #include "Rigidbody2DComponent.h"
 #include "WarpComponent.h"
 #include "FallingFloorComponent.h"
+#include "SpringComponent.h"
 #include "LookSettings.h"
 
 namespace
@@ -299,6 +300,14 @@ SceneLayout::Result SceneLayout::Save(const Scene& scene, const std::string& sce
 			fallingSettings["respawnDelay"] = Round3(falling->respawnDelay);
 
 			entry["fallingFloorSettings"] = std::move(fallingSettings);
+		}
+
+		// ばねの高さ（全部のばねで共有。落ちる床と同じく、各ばねに同じ値を書いておく）
+		if (obj.GetComponent<SpringComponent>() != nullptr)
+		{
+			nlohmann::ordered_json springSettings;
+			springSettings["bounceHeight"] = Round3(SpringComponent::bounceHeight);
+			entry["springSettings"] = std::move(springSettings);
 		}
 
 		// ワープ先をシーンデータへ保存する。
@@ -1066,6 +1075,18 @@ SceneLayout::Result SceneLayout::Load(Scene& scene, const std::string& sceneName
 					"fallAcceleration", falling->fallAcceleration);
 				readFallingFloat("fallMaxSpeed", falling->fallMaxSpeed);
 				readFallingFloat("respawnDelay", falling->respawnDelay);
+			}
+		}
+
+		// 保存されたばねの高さを復元する。
+		if (const auto springIt = entry.find("springSettings");
+			springIt != entry.end() && springIt->is_object() &&
+			obj->GetComponent<SpringComponent>() != nullptr)
+		{
+			if (const auto it = springIt->find("bounceHeight");
+				it != springIt->end() && it->is_number())
+			{
+				SpringComponent::bounceHeight = it->get<float>();
 			}
 		}
 

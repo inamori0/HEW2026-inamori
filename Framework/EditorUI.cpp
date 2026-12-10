@@ -22,6 +22,7 @@
 #include "WarpComponent.h"
 #include "StaminaComponent.h"
 #include "FallingFloorComponent.h"
+#include "SpringComponent.h"
 #include "AutoTileComponent.h"
 #include "CameraController.h"
 #include "StageAreas.h"
@@ -1120,6 +1121,21 @@ void EditorUI::DrawInspector(Scene& scene)
 		}
 
 		ImGui::PopID();
+	}
+
+	// ばね
+	if (selectedObjRef.GetComponent<SpringComponent>() != nullptr)
+	{
+		if (ImGui::CollapsingHeader("ばね", ImGuiTreeNodeFlags_DefaultOpen))
+		{
+			ImGui::DragFloat(
+				"跳ね上げる高さ（px）",
+				&SpringComponent::bounceHeight, 2.f, 0.f, 2000.f);
+
+			ImGui::TextDisabled(
+				"%.1f マス ／ 置いてあるばね全部に効く",
+				SpringComponent::bounceHeight / 64.f);
+		}
 	}
 
 	// 落ちる床
@@ -2368,6 +2384,8 @@ void EditorUI::DrawPrefabPalette(Scene& scene, const Camera2D& camera)
 		{ "spike_left",          "針（左向き）",   L"../../assets/tile_spike_left.png",  true  },
 		{ "checkpoint",          "旗（復帰地点）", L"../../assets/flag.png",           false },
 		{ "acceleration_device", "加速装置",       L"../../assets/tile_boost.png",     false },
+		// アイコンは待機の 1 コマ（tile_spring.png は 3 コマ横並びなので、そのままだと潰れて見える）
+		{ "spring",              "ばね",           L"../../assets/tile_spring_icon.png", false },
 		{ "goal",                "ゴール",         L"../../assets/tile_goal.png",      false },
 	};
 

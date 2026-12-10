@@ -234,13 +234,19 @@ if __name__ == '__main__':
         ('flag_wave_dark.png',    PEACH, TEAL, LINE),
         ('tile_goal.png',         WARM,  TEAL, CAP_HI),  # 市松の白い所は白のまま明るく残す
         ('tile_boost.png',        PEACH, TEAL, LINE),
+        # 板（乗る所）は桃色、ばねと土台は青緑。
+        # ばねの灰青は少し色味があり、ふつうの境目（0.18）では「色付き」に数えられて桃色と混ざったので 0.35 に上げる
+        ('tile_spring.png',       PEACH, TEAL, LINE, 0.35),
+        ('tile_spring_icon.png',  PEACH, TEAL, LINE, 0.35),
         ('fx_ring.png',           PEACH, PEACH, CAP_HI), # 光は白を明るい桃色に
         ('fx_spark.png',          PEACH, PEACH, CAP_HI),
         ('break_flash.png',       PEACH, PEACH, CAP_HI),
         ('break_spark.png',       PEACH, PEACH, CAP_HI),
     ]
-    for name, warm, cool, white in RECOLOR:
-        save_same_size(recolor(load(name), warm, cool, white), name)
+    for name, warm, cool, white, *rest in RECOLOR:
+        # 5 つ目は灰色とみなす境目（省略したら recolor の初期値）
+        gray_limit = rest[0] if rest else 0.18
+        save_same_size(recolor(load(name), warm, cool, white, gray_limit), name)
 
     save_same_size(background(), 'haikei.png')
 
