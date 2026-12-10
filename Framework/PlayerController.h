@@ -98,6 +98,15 @@ public:
 	static constexpr float defaultFallLimitY = -1620.f;
 	static inline float fallLimitY = defaultFallLimitY;
 
+	// 最初からダッシュを使えるか（編集モードの設定。シーンの JSON に保存）。
+	// false なら、ダッシュのオーブ（DashOrbComponent）を取るまでダッシュできない。
+	// 初期値 true は、この設定を入れる前の動き（いつでもダッシュできる）と同じにするため
+	static inline bool dashUnlockedAtStart = true;
+
+	// ダッシュのオーブを取ったときに呼ぶ。死んで戻っても取ったままにする
+	void UnlockDash() { hasDashOrb = true; }
+	bool HasDash() const { return dashUnlockedAtStart || hasDashOrb; }
+
 	bool IsRolled() const
 	{
 		return isRolled;
@@ -434,6 +443,9 @@ private:
 
 	// ジャンプキーを押し続けているか（高さ可変ジャンプ用）
 	bool isCrouching = false;
+
+	// ダッシュのオーブを取ったか。シーンを作り直すと（プレイを始め直すと）取っていない状態に戻る
+	bool hasDashOrb = false;
 
 	// すり抜けの残り時間。0 になったら床の無視をやめる。
 	// 0.3 秒は、止まった状態から落ち始めて足が床の上面を抜けるのに十分な長さ。

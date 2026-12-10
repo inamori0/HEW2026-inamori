@@ -19,6 +19,7 @@
 #include "BreakableObjectComponent.h"
 #include "BreakableLayoutComponent.h"
 #include "OneWayPlatformLayoutComponent.h"
+#include "DashOrbComponent.h"
 #include "PlayerAudioComponent.h"
 #include "WarpComponent.h"
 #include "GoalComponent.h"
@@ -714,6 +715,53 @@ void RegisterPrefabs()
 				*object.GetTransform());
 
 			object.AddComponent<SpringComponent>();
+		});
+
+	// ダッシュのオーブ（1 マス）。取るとダッシュが使えるようになる（DashOrbComponent）
+	PrefabRegistry::Instance().Register("dash_orb", [](GameObject& object)
+		{
+			object.SetName("DashOrb");
+
+			// 光る 4 コマ（tools/gen_dash_orb.py）。8fps で 1 周 0.5 秒、ゆっくり脈打つ速さ
+			auto& anim =
+				object.AddComponent<AnimatorComponent>(object.GetRenderer());
+			anim.SetRenderLayer(RenderLayer::Default);
+			// 台座より手前、プレイヤーより奥
+			anim.SetSortOrder(1);
+			anim.AddAnimation("Idle", L"../../assets/tile_dash_orb.png", L"../../assets/tile_dash_orb.json");
+			anim.SetAnimationRange("Idle", 0, 3, 8.0f, true);
+			anim.SetCurrAnimation("Idle");
+			object.GetTransform()->SetScale({ 64.0f, 64.0f, 1.0f });
+
+			auto& orbRb = object.AddComponent<Rigidbody2DComponent>(*object.GetTransform(), 1.0f);
+			orbRb.SetGravity(0.0f);
+			orbRb.SetIsStatic(true);
+
+			// 当たり判定は玉と光の輪のあたり（トリガー）。
+			// 玉は半径 7 ドット、光の輪は半径 11 ドット（32 ドットの絵）。
+			// 輪の少し内側の 10 ドット = 10 / 32 ≒ 0.3 マス。触れたつもりで取れないことが無いよう、玉より広め
+			object.AddComponent<BoxCollider2D>(
+				DirectX::XMFLOAT2(0.3f, 0.3f),
+				DirectX::XMFLOAT2(0.0f, 0.0f),
+				true,	// トリガー
+				*object.GetTransform());
+
+			object.AddComponent<DashOrbComponent>();
+		});
+
+	// オーブの台座（1 マス）。飾り。オーブが特別な物だと見せるために下に置く。
+	// 当たり判定は付けない（乗ったり引っかかったりせず、プレイヤーは前を通り過ぎる）
+	PrefabRegistry::Instance().Register("dash_shrine", [](GameObject& object)
+		{
+			object.SetName("DashShrine");
+
+			auto& anim =
+				object.AddComponent<AnimatorComponent>(object.GetRenderer());
+			anim.SetRenderLayer(RenderLayer::Default);
+			// プレイヤーやオーブより奥に描く
+			anim.SetSortOrder(-1);
+			anim.SetStatic(L"../../assets/tile_dash_shrine.png");
+			object.GetTransform()->SetScale({ 64.0f, 64.0f, 1.0f });
 		});
 
 	//加速装置

@@ -30,6 +30,7 @@
 #include "LookSettings.h"
 #include "AnimatorComponent.h"
 #include "SpriteRendererComponent.h"
+#include "DashOrbComponent.h"
 
 namespace
 {
@@ -411,6 +412,17 @@ void EditorUI::Draw(SceneManager& sceneManager, Camera2D& camera)
 		DrawColliderHandles(camera);
 		DrawRollCollider(camera);
 	}
+}
+
+// 「最初からダッシュを使える」のチェック。
+// 「エリアとカメラ」ウィンドウと、オーブを選んだときのインスペクターの両方から使う
+void EditorUI::DrawDashUnlockSetting()
+{
+	ImGui::Checkbox("最初からダッシュを使える", &PlayerController::dashUnlockedAtStart);
+
+	ImGui::TextDisabled(PlayerController::dashUnlockedAtStart
+		? "オーブはプレイ中は出ない（置いたままでよい）"
+		: "ダッシュのオーブを取るまでダッシュできない");
 }
 
 // プレイ中、プレイヤーの姿を一定間隔で記録する（編集モードで DrawPlayTrail が並べる）
@@ -1393,6 +1405,15 @@ void EditorUI::DrawInspector(Scene& scene)
 			ImGui::TextDisabled(
 				"%.1f マス ／ 置いてあるばね全部に効く",
 				SpringComponent::bounceHeight / 64.f);
+		}
+	}
+
+	// ダッシュのオーブ。設定はステージ全体で 1 つだが、オーブを選んだときにも出す
+	if (selectedObjRef.GetComponent<DashOrbComponent>() != nullptr)
+	{
+		if (ImGui::CollapsingHeader("ダッシュのオーブ", ImGuiTreeNodeFlags_DefaultOpen))
+		{
+			DrawDashUnlockSetting();
 		}
 	}
 
@@ -2644,6 +2665,9 @@ void EditorUI::DrawPrefabPalette(Scene& scene, const Camera2D& camera)
 		{ "acceleration_device", "加速装置",       L"../../assets/tile_boost.png",     false },
 		// アイコンは待機の 1 コマ（tile_spring.png は 3 コマ横並びなので、そのままだと潰れて見える）
 		{ "spring",              "ばね",           L"../../assets/tile_spring_icon.png", false },
+		// アイコンは 1 コマ目（tile_dash_orb.png は 4 コマ横並び）
+		{ "dash_orb",            "ダッシュのオーブ", L"../../assets/tile_dash_orb_icon.png", false },
+		{ "dash_shrine",         "オーブの台座",   L"../../assets/tile_dash_shrine.png", false },
 		{ "goal",                "ゴール",         L"../../assets/tile_goal.png",      false },
 	};
 
@@ -4006,6 +4030,9 @@ void EditorUI::DrawAreaWindow(Scene& scene)
 	// 画面の赤い線と同じ値。線をドラッグしても、ここに数字で打っても変えられる
 	ImGui::DragFloat("戻る高さ（y）", &PlayerController::fallLimitY, 1.f);
 	ImGui::TextDisabled("体が全部この線より下に落ちたら、開始位置へ戻る");
+
+	ImGui::SeparatorText("ダッシュ");
+	DrawDashUnlockSetting();
 
 	ImGui::SeparatorText("カメラ");
 

@@ -18,6 +18,8 @@ python tools/build_fox.py        # プレイヤー（キツネ）
 python tools/gen_grass.py        # 地形・壊せるブロック・隠しブロック
 python tools/gen_spike.py        # 針（上下左右）
 python tools/gen_spring.py       # ばね（3 コマとパレット用アイコン）
+python tools/gen_dash_orb.py     # ダッシュのオーブ（4 コマ）と台座
+python tools/gen_ghost_cyan.py   # 加速したときの水色の残像（キツネ・ダンゴムシ）
 python tools/gen_objects.py      # 旗・ゴール・加速装置
 python tools/gen_platform2.py    # 落ちる床・すり抜け床・旗の暗い版・エフェクト
 python tools/gen_bg.py           # 背景（鳥居）
@@ -42,6 +44,8 @@ python tools/build_look2.py      # 見た目２の地形・オブジェクト・
 | `gen_grass.py` | `tile_ground_auto.png`（オートタイル47枚）、`tile_breakable.png`、`tile_hidden.png` |
 | `gen_spike.py` | `tile_spike.png` と上下左右の4方向 |
 | `gen_spring.py` | `tile_spring.png`（3 コマ：待機・伸びきり・戻りかけ）と JSON、パレット用の `tile_spring_icon.png` |
+| `gen_dash_orb.py` | `tile_dash_orb.png`（4 コマ：光が脈打つ）と JSON、パレット用の `tile_dash_orb_icon.png`、台座の `tile_dash_shrine.png` |
+| `gen_ghost_cyan.py` | `player/player_ghost_c.png`、`look2/player/dango_ghost_c.png`（白い残像の 4 段階を水色の 4 段階に置き換える。`build_fox.py` を走らせ直すとキツネの絵が全部変わってしまうので、別にしてある） |
 | `gen_objects.py` | `flag.png`、`flag_wave.png`、`tile_goal.png`、`tile_boost.png` |
 | `gen_platform2.py` | `tile_falling.png`、`tile_oneway.png`、`flag_wave_dark.png`、`fx_ring.png`、`fx_spark.png` |
 | `gen_bg.py` | `haikei.png`（9600×2160） |

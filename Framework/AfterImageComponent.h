@@ -45,34 +45,18 @@ public:
 				-1);
 		}
 
-		// 虹色の残像。色ごとに2体ずつ用意する
-		const wchar_t* foxRainbowPaths[rainbowColorCount] =
-		{
-			L"../../assets/player/player_ghost_r.png",
-			L"../../assets/player/player_ghost_o.png",
-			L"../../assets/player/player_ghost_y.png",
-			L"../../assets/player/player_ghost_g.png",
-			L"../../assets/player/player_ghost_b.png",
-			L"../../assets/player/player_ghost_p.png"
-		};
-
-		const wchar_t* dangoRainbowPaths[rainbowColorCount] =
-		{
-			L"../../assets/look2/player/dango_ghost_r.png",
-			L"../../assets/look2/player/dango_ghost_o.png",
-			L"../../assets/look2/player/dango_ghost_y.png",
-			L"../../assets/look2/player/dango_ghost_g.png",
-			L"../../assets/look2/player/dango_ghost_b.png",
-			L"../../assets/look2/player/dango_ghost_p.png"
-		};
-
-		const wchar_t* const* rainbowPaths = isLook2 ? dangoRainbowPaths : foxRainbowPaths;
+		// 加速中の残像。以前は虹色（6 色を順番に）だったが、水色 1 色にした。
+		// ダッシュのオーブ（tools/gen_dash_orb.py）と同じ水色で、「速く走る力」の色をそろえる。
+		// 色の番号（colorIndex）と数の仕組みはそのまま使い、全部の番号に同じ水色の絵を入れている
+		const wchar_t* boostPath = isLook2
+			? L"../../assets/look2/player/dango_ghost_c.png"
+			: L"../../assets/player/player_ghost_c.png";
 
 		for (int repeat = 0; repeat < rainbowGhostPerColor; ++repeat)
 		{
 			for (int color = 0; color < rainbowColorCount; ++color)
 			{
-				CreateGhost(*scene, rainbowPaths[color], color);
+				CreateGhost(*scene, boostPath, color);
 			}
 		}
 	}

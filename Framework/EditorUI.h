@@ -334,6 +334,9 @@ private:
 		bool startsNewStroke = false;
 	};
 
+	// 最初からダッシュを使えるか（PlayerController::dashUnlockedAtStart）のチェック
+	void DrawDashUnlockSetting();
+
 	void RecordPlayTrail(SceneManager& sceneManager);
 	void DrawPlayTrail(const Camera2D& camera);
 

@@ -186,6 +186,9 @@ SceneLayout::Result SceneLayout::Save(const Scene& scene, const std::string& sce
 			// 落ちたら戻る高さ。ステージの形で決まるので、見た目ごとの JSON に置く
 			playerSettings["fallLimitY"] = Round3(PlayerController::fallLimitY);
 
+			// 最初からダッシュを使えるか（false ならダッシュのオーブを取るまで使えない）
+			playerSettings["dashUnlockedAtStart"] = PlayerController::dashUnlockedAtStart;
+
 			playerSettings["coyoteTime"] = Round3(player->GetCoyoteTime());
 			playerSettings["ceilingHangDuration"] =
 				Round3(player->ceilingHangDuration);
@@ -919,6 +922,15 @@ SceneLayout::Result SceneLayout::Load(Scene& scene, const std::string& sceneName
 				// でないと、見た目を切り替えたときに前の見た目の高さが残る
 				PlayerController::fallLimitY = PlayerController::defaultFallLimitY;
 				readFloat("fallLimitY", PlayerController::fallLimitY);
+
+				// これも共有の値なので、書いていない JSON では初期値（使える）に戻す
+				PlayerController::dashUnlockedAtStart = true;
+
+				if (const auto it = playerSettingsIt->find("dashUnlockedAtStart");
+					it != playerSettingsIt->end() && it->is_boolean())
+				{
+					PlayerController::dashUnlockedAtStart = it->get<bool>();
+				}
 
 				readFloat("coyoteTime", player->CoyoteTimeRef());
 				readFloat("ceilingHangDuration", player->ceilingHangDuration);

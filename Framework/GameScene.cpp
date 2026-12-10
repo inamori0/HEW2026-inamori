@@ -22,6 +22,7 @@
 #include "PlayerController.h"
 #include "StageLayout.h"
 #include "HudLayout.h"
+#include "DashOrbComponent.h"
 
 void GameScene::OnEnter()
 {
@@ -131,6 +132,9 @@ void GameScene::OnUpdate(float deltaTime)
 void GameScene::OnDrawUI(TextRenderer& text)
 {
 	Scene::OnDrawUI(text);
+
+	// ダッシュのオーブを取ったときの「ダッシュを手に入れた！」
+	DashOrbComponent::DrawPickupMessage(text);
 
 	for (const auto& object : GetObjects())
 	{

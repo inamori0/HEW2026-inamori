@@ -1084,6 +1084,14 @@ void PlayerController::HandleDash()//ダッシュの入力
 	// 途中の return より前に置いて、必ず毎フレーム更新されるようにする
 	dashTriggeredThisFrame = isDashTriggered;
 
+	// まだダッシュを持っていない（オーブを取っていない）ときは、押しても何も起きない。
+	// しゃがみ中のスライディングもダッシュボタンで出るので、そちらにも押したことを伝えない
+	if (!HasDash())
+	{
+		dashTriggeredThisFrame = false;
+		return;
+	}
+
 	// 仕様書 第5章：キーを離したら解除。押し直すまで再開しない
 	// 仕様書 第9章：スライディング中は滑り切ってから解除する
 	//
