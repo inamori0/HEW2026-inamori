@@ -218,6 +218,7 @@
     <ClInclude Include="SpringComponent.h" />
     <ClInclude Include="DashOrbComponent.h" />
     <ClInclude Include="TutorialSignComponent.h" />
+    <ClInclude Include="DemoWallComponent.h" />
     <ClInclude Include="AnimationSystem.h" />
     <ClInclude Include="AnimatorComponent.h" />
     <ClInclude Include="App.h" />

@@ -2805,6 +2805,7 @@ void EditorUI::DrawPrefabPalette(Scene& scene, const Camera2D& camera)
 		{ "dash_shrine",         "オーブの台座",   L"../../assets/tile_dash_shrine.png", false },
 		{ "tutorial_sign",       "チュートリアル", L"../../assets/tile_tutorial_icon.png", false },
 		{ "goal",                "ゴール",         L"../../assets/tile_goal.png",      false },
+		{ "demo_wall",           "デモ版の行き止まり", L"../../assets/tile_demo_wall.png", true },
 	};
 
 	// 絵を読み込むための Renderer を、シーンの中のオブジェクトから借りる

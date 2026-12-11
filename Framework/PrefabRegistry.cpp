@@ -21,6 +21,7 @@
 #include "OneWayPlatformLayoutComponent.h"
 #include "DashOrbComponent.h"
 #include "TutorialSignComponent.h"
+#include "DemoWallComponent.h"
 #include "PlayerAudioComponent.h"
 #include "WarpComponent.h"
 #include "GoalComponent.h"
@@ -795,6 +796,40 @@ void RegisterPrefabs()
 				*object.GetTransform());
 
 			object.AddComponent<TutorialSignComponent>();
+		});
+
+	// デモ版の行き止まり（1 マス、通れない壁）。触れると「今はデモ版だからいけないよ。」を出す（DemoWallComponent）。
+	// 通路の床から天井まで縦に積んで使う（跳び越えられないように）
+	PrefabRegistry::Instance().Register("demo_wall", [](GameObject& object)
+		{
+			object.SetName("DemoWall");
+
+			// 壁として扱う（地形と同じく、乗ったり壁に張り付いたりできる）
+			object.SetTag(ObjectTag::GROUND);
+
+			auto& anim =
+				object.AddComponent<AnimatorComponent>(object.GetRenderer());
+			anim.SetRenderLayer(RenderLayer::Default);
+			anim.SetSortOrder(0);
+			anim.SetStatic(L"../../assets/tile_demo_wall.png");
+
+			// 1 マスで完結する絵なので、繰り返しは使わない（壊れる壁と同じ）
+			anim.SetTileSize({ 0.0f, 0.0f });
+
+			object.GetTransform()->SetScale({ 64.0f, 64.0f, 1.0f });
+
+			auto& wallRb = object.AddComponent<Rigidbody2DComponent>(*object.GetTransform(), 1.0f);
+			wallRb.SetGravity(0.0f);
+			wallRb.SetIsStatic(true);
+
+			// 1 マスちょうどの、通れない当たり判定
+			object.AddComponent<BoxCollider2D>(
+				DirectX::XMFLOAT2(0.5f, 0.5f),
+				DirectX::XMFLOAT2(0.0f, 0.0f),
+				false,
+				*object.GetTransform());
+
+			object.AddComponent<DemoWallComponent>();
 		});
 
 	//加速装置
