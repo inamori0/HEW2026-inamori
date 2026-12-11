@@ -3663,6 +3663,29 @@ void PlayerController::BounceFromSpring(const float height)
 		return;
 	}
 
+	// ばねで跳ねた瞬間は「着地した」とみなし、地上と同じようにダッシュを操作できるようにする。
+	//
+	// ダッシュは空中では解除できず、向きも地上でしか変えられない（dashTurnOnlyOnGround）。
+	// ところがばねは床に着く前に跳ね上げるので、壁ぎわのばねへダッシュで突っ込むと
+	// 「壁を押したまま跳ねる → ばねに落ちる → また跳ねる」を、スタミナが尽きるまで抜けられなかった。
+	// ここで、離していればダッシュを解除し、逆へ入れていればその向きに変える
+	if (isDashing && !isSliding)
+	{
+		const bool isDashHeld =
+			(keyboard != nullptr &&
+				(keyboard->KeyIsPressed('Z') || keyboard->KeyIsPressed(KEY_SHIFT))) ||
+			Gamepad::Get().IsDashPressed();
+
+		if (!isDashHeld)
+		{
+			EndDash();
+		}
+		else if (inputX != 0.f)
+		{
+			dashDirection = inputX;
+		}
+	}
+
 	// 上昇中にかかる重力（ApplyFallGravity と同じ決め方）から、height まで届く初速を出す。
 	// v = √(2gh)
 	float gravity = normalGravity * riseGravityMultiplier;
