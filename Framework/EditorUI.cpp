@@ -441,7 +441,7 @@ void EditorUI::Draw(SceneManager& sceneManager, Camera2D& camera)
 }
 
 // 「最初からダッシュを使える」のチェック。
-// 「エリアとカメラ」ウィンドウと、オーブを選んだときのインスペクターの両方から使う
+// プレイヤーを選んだときと、オーブを選んだときのインスペクターの両方から使う
 void EditorUI::DrawDashUnlockSetting()
 {
 	ImGui::Checkbox("最初からダッシュを使える", &PlayerController::dashUnlockedAtStart);
@@ -1119,6 +1119,9 @@ void EditorUI::DrawInspector(Scene& scene)
 
 		if (ImGui::CollapsingHeader("ダッシュ"))
 		{
+			DrawDashUnlockSetting();
+			ImGui::Spacing();
+
 			ImGui::DragFloat(
 				"速さの倍率", &player->dashSpeedMultiplier, 0.01f, 0.1f, 10.f);
 			ImGui::DragFloat(
@@ -1132,6 +1135,11 @@ void EditorUI::DrawInspector(Scene& scene)
 				&player->dashTurnInertia, 0.005f, 0.f, 1.f);
 			ImGui::TextDisabled(
 				"0 で即座に反転。大きいほど滑ってから向きが変わる");
+
+			ImGui::Checkbox("空中では向きを変えられない", &player->dashTurnOnlyOnGround);
+			ImGui::TextDisabled(player->dashTurnOnlyOnGround
+				? "ダッシュの向きを変えられるのは地上だけ"
+				: "空中でも入力した方へ向きを変える");
 
 			ImGui::SeparatorText("段差の乗り越え");
 			ImGui::DragFloat(
@@ -4167,9 +4175,6 @@ void EditorUI::DrawAreaWindow(Scene& scene)
 	// 画面の赤い線と同じ値。線をドラッグしても、ここに数字で打っても変えられる
 	ImGui::DragFloat("戻る高さ（y）", &PlayerController::fallLimitY, 1.f);
 	ImGui::TextDisabled("体が全部この線より下に落ちたら、開始位置へ戻る");
-
-	ImGui::SeparatorText("ダッシュ");
-	DrawDashUnlockSetting();
 
 	ImGui::SeparatorText("カメラ");
 

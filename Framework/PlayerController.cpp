@@ -1836,9 +1836,19 @@ void PlayerController::UpdateRoll(const float deltaTime)
 	// 見た目を切り替えたなどで丸まる理由が無くなっても、
 	// 立つ場所が空くまでは丸まったままにする。
 	// 低い隙間の中で解くと、立った形が天井や壁に埋まって動けなくなるため
-	if (wantsRoll || !HasRoomToUnroll())
+	float unrollShiftX = 0.f;
+
+	if (wantsRoll || !HasRoomToUnroll(unrollShiftX))
 	{
 		return;
+	}
+
+	// 壁ぎわでは、立った形が壁に埋まらないよう壁と反対へずらしてから立つ
+	if (unrollShiftX != 0.f)
+	{
+		DirectX::XMFLOAT3 position = owner->GetTransform()->GetPosition();
+		position.x += unrollShiftX;
+		owner->GetTransform()->SetPosition(position);
 	}
 
 	setShapeKeepingFeet(normalColliderHalfExtents, normalColliderOffset);
@@ -1852,8 +1862,10 @@ void PlayerController::UpdateRoll(const float deltaTime)
 	squashScale = { 0.85f, 1.2f };
 }
 
-bool PlayerController::HasRoomToUnroll() const
+bool PlayerController::HasRoomToUnroll(float& shiftX) const
 {
+	shiftX = 0.f;
+
 	if (playerCollider == nullptr || owner == nullptr)
 	{
 		return true;
@@ -1876,11 +1888,35 @@ bool PlayerController::HasRoomToUnroll() const
 	// ちょうど接しているだけの地形（床・横の壁）まで「ふさがっている」と数えないための余白
 	constexpr float margin = 2.0f;
 
-	return IsAreaFree(
-		centerX - halfX + margin,
-		centerX + halfX - margin,
-		current.min.y + margin,
-		current.min.y + height - margin);
+	const float bottom = current.min.y + margin;
+	const float top = current.min.y + height - margin;
+
+	// まずその場で立てるか
+	if (IsAreaFree(centerX - halfX + margin, centerX + halfX - margin, bottom, top))
+	{
+		return true;
+	}
+
+	// その場で立てないときは、玉の左端か右端に立った形の端をそろえて試す。
+	// 玉は立った形より細いので、壁と床の角に入り込むと、その場で立つと壁に埋まる。
+	// 以前はここで「空きなし」として、角で丸まったまま動けなくなっていた。
+	// 寄せた先も IsAreaFree で確かめるので、反対側の壁へ埋まることはない
+	const float candidates[] =
+	{
+		current.min.x + halfX,   // 左の壁ぎわ：右へ寄せる
+		current.max.x - halfX,   // 右の壁ぎわ：左へ寄せる
+	};
+
+	for (const float candidateX : candidates)
+	{
+		if (IsAreaFree(candidateX - halfX + margin, candidateX + halfX - margin, bottom, top))
+		{
+			shiftX = candidateX - centerX;
+			return true;
+		}
+	}
+
+	return false;
 }
 
 void PlayerController::HandleSlideInput()
@@ -2510,8 +2546,9 @@ void PlayerController::HandleLoopMovement(float deltaTime)
 	{
 		return;
 	}
-	// 仕様書 第5章：方向を変えられるのは地上だけ（壁のぼり中は変えない）
-	if (isDashing && isGrounded && inputX != 0.f)
+	// 仕様書 第5章：方向を変えられるのは地上だけ（壁のぼり中は変えない）。
+	// 編集モードのチェック（dashTurnOnlyOnGround）を外すと空中でも変えられる
+	if (isDashing && (isGrounded || !dashTurnOnlyOnGround) && inputX != 0.f)
 	{
 		dashDirection = inputX;
 	}
@@ -2923,8 +2960,9 @@ void PlayerController::HandleNormalMovement(float deltaTime)
 		rb->GetVelocity().y
 		});
 
-	// 仕様書 第5章：方向を変えられるのは地上だけ
-	if (isDashing && isGrounded && inputX != 0.f)
+	// 仕様書 第5章：方向を変えられるのは地上だけ。
+	// 編集モードのチェック（dashTurnOnlyOnGround）を外すと空中でも変えられる
+	if (isDashing && (isGrounded || !dashTurnOnlyOnGround) && inputX != 0.f)
 	{
 		dashDirection = inputX;
 	}

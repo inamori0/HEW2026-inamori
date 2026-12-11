@@ -158,6 +158,11 @@ public:
 	// 0 なら今まで通り、入力した瞬間に向きが変わる
 	float dashTurnInertia = 0.18f;
 
+	// 空中ではダッシュの向きを変えられないようにするか（仕様書 第5章）。
+	// 編集モードのチェックで切り替えて、どちらが遊びやすいか試せるようにしている。
+	// 初期値 true は、この設定を入れる前の動き（向きを変えられるのは地上だけ）と同じにするため
+	bool dashTurnOnlyOnGround = true;
+
 	void OnCollisionStay2D(const GameObject& other) override;
 	void OnCollisionExit2D(const GameObject& other) override;
 
@@ -421,7 +426,8 @@ private:
 	float uncurlTimer = 0.f;
 
 	// 丸まりを解いて立てるだけの空きがあるか（横にも広がるので頭上だけでは足りない）
-	bool HasRoomToUnroll() const;
+	// 空いていれば、立つために横へずらす量（px）を shiftX に入れる
+	bool HasRoomToUnroll(float& shiftX) const;
 
 	bool isRolled = false;
 	void HandleSlideMovement(float deltaTime);

@@ -124,6 +124,7 @@ namespace
 				Round3(player->tightGapClearance);
 			playerSettings["dashTurnInertia"] =
 				Round3(player->dashTurnInertia);
+			playerSettings["dashTurnOnlyOnGround"] = player->dashTurnOnlyOnGround;
 			playerSettings["dashStepUpHeight"] =
 				Round3(player->dashStepUpHeight);
 			playerSettings["dashStepUpSpeed"] =
@@ -494,6 +495,12 @@ namespace
 				readFloat(
 					"dashTurnInertia",
 					player->dashTurnInertia);
+
+				if (const auto it = playerSettingsIt->find("dashTurnOnlyOnGround");
+					it != playerSettingsIt->end() && it->is_boolean())
+				{
+					player->dashTurnOnlyOnGround = it->get<bool>();
+				}
 				readFloat(
 					"dashStepUpHeight",
 					player->dashStepUpHeight);
