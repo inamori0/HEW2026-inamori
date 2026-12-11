@@ -835,6 +835,15 @@ void PlayerController::Update(float deltaTime)
 {
 	MonoBehavior::Update(deltaTime);
 
+	// プレイヤーは物理の「休止」に入れない。
+	// 床の上で 0.5 秒止まっていると休止し（Rigidbody2DComponent の sleepDelay）、重力で床へ押し付けなくなる。
+	// すると床とのめり込みが無くなって接触が切れ、地上なのに「空中」扱いになり、
+	// 見た目２では立ち止まっただけで丸まっていた。
+	// 休止はたくさんある物を軽くするための仕組みなので、1 つしかないプレイヤーは毎フレーム起こしておく
+	if (rb != nullptr)
+	{
+		rb->Wake();
+	}
 
 	//プレイヤーの足元を記録
 	auto* playerCollider = owner->GetComponent<BoxCollider2D>();
