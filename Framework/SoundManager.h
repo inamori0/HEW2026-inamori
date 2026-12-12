@@ -69,7 +69,7 @@ private:
 public:
 	// true の間は BGM も SE も鳴らさない。
 	// 音を戻すときは false にする
-	bool isMuted = true;
+	bool isMuted = false;
 
 private:
 };
