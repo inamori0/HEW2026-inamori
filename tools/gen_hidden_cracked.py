@@ -25,14 +25,20 @@ import pixel
 from pixel import S, rd, UP, RIGHT, DOWN, LEFT
 
 # ひびの濃さ。元の色にこの割合を掛けて暗くする。
-# 0.62 は「並べて見比べれば分かる」くらい。もっと暗くすると壊れる壁と同じくらい目立ってしまう
-CRACK_DARK = 0.62
+# 最初は 0.62 にしたが、うっすらしすぎて気づけなかったので濃くした
+CRACK_DARK = 0.38
+
+# ひびの片側に入れる明るい線の強さ（元の色に掛ける）。
+# 見た目２の地形の中身は暗く、暗くするだけでは差が出にくいので、明るい縁を添えて割れ目を立たせる
+CRACK_LIGHT = 1.45
 
 # ひびの形。(辺に沿った向き, 辺からの深さ) の点を順に結ぶ。
 # 深さ 1 から始めて、いちばん外の白い（見た目２では暗い）ふちは切らない。
 # ふちまで切ると輪郭が欠けて、ひと目で分かってしまう
-CRACK_MAIN = [(0, 1), (1, 2), (1, 3), (0, 4), (0, 5), (1, 6), (2, 7)]
-CRACK_BRANCH = [(1, 3), (2, 3), (3, 4)]
+# 最初は深さ 7 までだったが、短くて見落とすので 10 まで伸ばし、枝も長くした
+CRACK_MAIN = [(0, 1), (1, 2), (1, 3), (0, 4), (0, 5), (1, 6), (2, 7), (2, 8), (3, 9), (3, 10)]
+CRACK_BRANCH = [(1, 3), (2, 3), (3, 4), (4, 4), (5, 5)]
+CRACK_BRANCH2 = [(2, 7), (1, 8), (0, 9)]
 
 def crack_points(side, mask):
     """side の辺に入れるひびの点（ドット座標）。位置は辺と隣の詰まり方で決める（走らせるたびに変わらないよう rd）"""
@@ -41,7 +47,7 @@ def crack_points(side, mask):
     flip = rd(side, mask, 5) > 0.5
 
     points = []
-    for path in (CRACK_MAIN, CRACK_BRANCH):
+    for path in (CRACK_MAIN, CRACK_BRANCH, CRACK_BRANCH2):
         for t, depth in path:
             along = start - t if flip else start + t
             if side == UP:
@@ -61,7 +67,20 @@ def crack(tile, mask):
     for side in (UP, RIGHT, DOWN, LEFT):
         if mask & side:
             continue
-        for x, y in crack_points(side, mask):
+        points = crack_points(side, mask)
+        dark = set(points)
+
+        # 明るい縁は、割れ目の右下側（光が左上から当たったときに割れ目の向こう側の縁が光る向き）
+        for x, y in points:
+            for lx, ly in ((x + 1, y), (x, y + 1)):
+                if (lx, ly) in dark or not (0 <= lx < S and 0 <= ly < S):
+                    continue
+                r, g, b, a = px[lx, ly]
+                if a == 0 or (r, g, b) == (255, 255, 255):
+                    continue
+                px[lx, ly] = (min(255, int(r * CRACK_LIGHT)), min(255, int(g * CRACK_LIGHT)), min(255, int(b * CRACK_LIGHT)), a)
+
+        for x, y in points:
             r, g, b, a = px[x, y]
             if a == 0:
                 continue
