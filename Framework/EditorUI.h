@@ -110,7 +110,7 @@ private:
 	void DrawInspector(Scene& scene);
 	void DrawToolbar(SceneManager& sceneManager);
 	void HandleViewportMouse(Scene& scene, Camera2D& camera);
-	void DrawSelectionOutline(Camera2D& camera);
+	void DrawSelectionOutline(GameObject& obj, const Camera2D& camera);
 	void DrawLayoutSave(SceneManager& sceneManager);
 	void DrawPrefabPalette(Scene& scene, const Camera2D& camera);
 	void DrawDebug(PhysicsSystem& physics, RenderSystem& render);
@@ -199,6 +199,22 @@ private:
 	// Ctrl+C / Ctrl+V でエリアやオブジェクトを複製する
 	void HandleClipboard(Scene& scene, const Camera2D& camera);
 
+	// ------------------------------------------------ 範囲選択
+	// 何も持っていないときに、置いたもののない所（背景の上）からドラッグすると四角で囲んで選べる。
+	// 選んだものはまとめて動かす・Delete で消す・Ctrl+C / Ctrl+V で複製できる
+	bool IsRangeSelectable(Scene& scene, GameObject& obj) const;
+	bool IsInGroupSelection(const GameObject* obj) const;
+	void FinishMarquee(Scene& scene, const Camera2D& camera);
+	void MoveGroup(const Camera2D& camera);
+	void DeleteSelection(Scene& scene);
+	void HandleSelectionKeys(Scene& scene);
+	void DrawMarquee(const Camera2D& camera);
+	void DrawGroupInspector(Scene& scene);
+	void ClearGroupSelection();
+
+	// 選んでいるものを並べ直す。2 つ以上なら範囲選択、1 つなら今までの 1 つ選び
+	void SetSelection(std::vector<GameObject*> objects);
+
 	// 大きさを変えずに、区画ごと動かす
 	void MoveArea(const Camera2D& camera, DirectX::XMFLOAT2 mouse);
 
@@ -281,6 +297,24 @@ private:
 	Scene* lastScene = nullptr;
 	GameObject* selectedObject = nullptr;
 
+	// 範囲選択で 2 つ以上選んでいるときの中身。
+	// このときは selectedObject を nullptr にする（取っ手やインスペクターは 1 つ向けの作りのため）
+	std::vector<GameObject*> selectedObjects;
+
+	// 囲む四角をドラッグしている最中か。始点はワールド座標で持つ（ドラッグ中に右ドラッグで画面を動かしても崩れない）
+	bool isMarqueeDragging = false;
+	DirectX::XMFLOAT2 marqueeStartWorld = {};
+	DirectX::XMFLOAT2 marqueeStartScreen = {};
+
+	// 四角を引かずにクリックだけで離したときに選ぶもの（背景など）
+	GameObject* marqueeClickTarget = nullptr;
+
+	// まとめて動かしている最中か。つかんだものを基準にマス目へ合わせ、ほかは同じだけずらす
+	bool isGroupDragging = false;
+	GameObject* groupDragAnchor = nullptr;
+	DirectX::XMFLOAT2 groupDragOffset = {};
+	std::vector<DirectX::XMFLOAT3> groupDragStartPositions;
+
 	bool isDragging = false;
 	DirectX::XMFLOAT2 objDragOffset = {};
 	ObjectSnapshot dragStartSnapshot;
@@ -333,6 +367,11 @@ private:
 
 	bool hasObjectClipboard = false;
 	ObjectSnapshot objectClipboard;
+
+	// 範囲選択したものの複製。貼るときは、まとまりの真ん中をマウスの位置に合わせる
+	bool hasGroupClipboard = false;
+	std::vector<ObjectSnapshot> groupClipboard;
+	DirectX::XMFLOAT2 groupClipboardCenter = {};
 	int selectedArea = -1;
 	bool showAreas = true;
 	bool showCameraView = true;

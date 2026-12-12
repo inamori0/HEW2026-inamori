@@ -1,10 +1,13 @@
 ﻿#include "EditorUI.h"
 
 #include <algorithm>
+#include <cfloat>
 #include <cmath>
 #include <cstdio>
 #include <format>
+#include <map>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 #include <imgui.h>
@@ -384,6 +387,7 @@ void EditorUI::Draw(SceneManager& sceneManager, Camera2D& camera)
 		// シーンが作り直されるので履歴の対象はすべて無効になる
 		ClearHistory();
 		CancelRectTool();
+		ClearGroupSelection();
 	}
 
 	ImGui::BeginDisabled(isTransitioning);
@@ -402,6 +406,7 @@ void EditorUI::Draw(SceneManager& sceneManager, Camera2D& camera)
 	{
 		HandleHistoryShortcuts(*scene);
 		HandleClipboard(*scene, camera);
+		HandleSelectionKeys(*scene);
 		HandleCamPan(camera);
 		HandleCamZoom();
 		HandleAreaTool(camera);
@@ -431,13 +436,19 @@ void EditorUI::Draw(SceneManager& sceneManager, Camera2D& camera)
 		DrawHiddenBlocks(*scene, camera);
 		DrawColliderOutlines(*scene, camera);
 		DrawRectPreview(camera);
+		DrawMarquee(camera);
 		DrawBrushPreview(camera);
 		DrawHudOverlay();
 	}
 
+	for (GameObject* obj : selectedObjects)
+	{
+		DrawSelectionOutline(*obj, camera);
+	}
+
 	if (selectedObject)
 	{
-		DrawSelectionOutline(camera);
+		DrawSelectionOutline(*selectedObject, camera);
 		DrawObjectHandles(camera);
 		DrawColliderHandles(camera);
 		DrawRollCollider(camera);
@@ -821,11 +832,44 @@ void EditorUI::ValidateSelection(Scene& scene)
 	{
 		lastScene = &scene;
 		selectedObject = nullptr;
+		ClearGroupSelection();
 		isDragging = false;
 		isPanning = false;
 		ClearHistory();
 		CancelRectTool();
 		return;
+	}
+
+	// 範囲選択の中から、消えたもの・消される途中のものを外す。
+	// 全オブジェクトの一覧は選んでいるときだけ作る（毎フレーム数千個を集めると重い）
+	if (!selectedObjects.empty())
+	{
+		std::unordered_set<const GameObject*> alive;
+		alive.reserve(scene.GetObjects().size());
+
+		for (const auto& obj : scene.GetObjects())
+		{
+			alive.insert(obj.get());
+		}
+
+		const size_t before = selectedObjects.size();
+
+		std::erase_if(selectedObjects, [&](GameObject* obj)
+			{
+				return !alive.contains(obj) || scene.IsPendingDestroy(obj);
+			});
+
+		if (selectedObjects.size() != before)
+		{
+			// まとめて動かしている途中で数が変わると、元の位置との対応が崩れる
+			isGroupDragging = false;
+			groupDragAnchor = nullptr;
+
+			if (selectedObjects.size() < 2)
+			{
+				SetSelection(std::move(selectedObjects));
+			}
+		}
 	}
 
 	if (!selectedObject)
@@ -887,9 +931,17 @@ void EditorUI::DrawInspector(Scene& scene)
 
 	ImGui::Separator();
 
+	if (!selectedObject && !selectedObjects.empty())
+	{
+		DrawGroupInspector(scene);
+		ImGui::End();
+		return;
+	}
+
 	if (!selectedObject)
 	{
 		ImGui::TextDisabled("オブジェクト未選択");
+		ImGui::TextDisabled("何もない所からドラッグすると範囲選択");
 		ImGui::End();
 		return;
 	}
@@ -1965,6 +2017,8 @@ void EditorUI::HandleViewportMouse(Scene& scene, Camera2D& camera)
 		isDragging = false;
 		isRectDragging = false;
 		isAreaMoving = false;
+		isMarqueeDragging = false;
+		isGroupDragging = false;
 		return;
 	}
 
@@ -1974,6 +2028,8 @@ void EditorUI::HandleViewportMouse(Scene& scene, Camera2D& camera)
 		isDragging = false;
 		isRectDragging = false;
 		isAreaMoving = false;
+		isMarqueeDragging = false;
+		isGroupDragging = false;
 		return;
 	}
 
@@ -2072,6 +2128,8 @@ void EditorUI::HandleViewportMouse(Scene& scene, Camera2D& camera)
 	if (IsBrushActive())
 	{
 		isDragging = false;
+		isMarqueeDragging = false;
+		isGroupDragging = false;
 		isRectDragging = false;
 		HandleBrush(scene, camera);
 		return;
@@ -2081,6 +2139,8 @@ void EditorUI::HandleViewportMouse(Scene& scene, Camera2D& camera)
 	if (IsRectToolActive())
 	{
 		isDragging = false;
+		isMarqueeDragging = false;
+		isGroupDragging = false;
 		HandleRectTool(scene, camera);
 		return;
 	}
@@ -2090,6 +2150,32 @@ void EditorUI::HandleViewportMouse(Scene& scene, Camera2D& camera)
 	const ImGuiIO& io = ImGui::GetIO();
 	const DirectX::XMFLOAT2 mouse = { io.MousePos.x, io.MousePos.y };
 	const DirectX::XMFLOAT2 cam = camera.GetPosition();
+
+	// 範囲選択の四角を引いている途中・まとめて動かしている途中は、離すまでそれだけを続ける
+	if (isMarqueeDragging)
+	{
+		if (!ImGui::IsMouseDown(ImGuiMouseButton_Left))
+		{
+			FinishMarquee(scene, camera);
+		}
+
+		return;
+	}
+
+	if (isGroupDragging)
+	{
+		if (!ImGui::IsMouseDown(ImGuiMouseButton_Left))
+		{
+			isGroupDragging = false;
+			groupDragAnchor = nullptr;
+		}
+		else
+		{
+			MoveGroup(camera);
+		}
+
+		return;
+	}
 
 	// コライダーの取っ手を先に見る。
 	// つかんでいる間は、オブジェクトの移動も選択もしない
@@ -2177,7 +2263,74 @@ void EditorUI::HandleViewportMouse(Scene& scene, Camera2D& camera)
 
 	if (!io.WantCaptureMouse && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
 	{
-		selectedObject = Pick(scene, camera, mouse);
+		GameObject* picked = Pick(scene, camera, mouse);
+		const bool isPlaced = picked != nullptr && IsRangeSelectable(scene, *picked);
+
+		// Shift+クリック：置いたものを選びに足す／外す
+		if (io.KeyShift && isPlaced)
+		{
+			std::vector<GameObject*> group = selectedObjects;
+
+			if (selectedObject != nullptr && IsRangeSelectable(scene, *selectedObject))
+			{
+				group = { selectedObject };
+			}
+
+			if (const auto it = std::ranges::find(group, picked); it != group.end())
+			{
+				group.erase(it);
+			}
+			else
+			{
+				group.push_back(picked);
+			}
+
+			SetSelection(std::move(group));
+			isDragging = false;
+			return;
+		}
+
+		// 範囲選択したものの 1 つをつかんだ：まとめて動かす
+		if (isPlaced && IsInGroupSelection(picked))
+		{
+			const DirectX::XMFLOAT3 anchorPos = picked->GetTransform()->GetPosition();
+			const DirectX::XMFLOAT2 world = ScreenToWorld(mouse, cam, false);
+
+			isGroupDragging = true;
+			groupDragAnchor = picked;
+			groupDragOffset = { anchorPos.x - world.x, anchorPos.y - world.y };
+
+			groupDragStartPositions.clear();
+
+			for (GameObject* obj : selectedObjects)
+			{
+				groupDragStartPositions.push_back(obj->GetTransform()->GetPosition());
+			}
+
+			isDragging = false;
+			return;
+		}
+
+		// 置いたもののない所（何もない所・背景の上）を押したら、囲む四角を引き始める。
+		// 背景は画面いっぱいにあって、ふつうに押すと必ず背景を拾ってしまうため、
+		// 「ステージに置いたもの（保存されるもの）」かどうかで分ける。
+		// クリックだけで離したときは今までどおりそれを選ぶ。選んでいる背景をもう一度押したときは、つかんで動かす
+		const bool isBackdrop = picked == nullptr || !picked->IsLayoutObject();
+
+		// マウスの位置が分からない（ウィンドウの外から押された）ときは始めない。
+		// 位置がうんと遠い値になり、ステージ全体を囲んでしまうため
+		if (isBackdrop && (picked == nullptr || picked != selectedObject) && ImGui::IsMousePosValid())
+		{
+			isMarqueeDragging = true;
+			marqueeStartWorld = ScreenToWorld(mouse, cam, false);
+			marqueeStartScreen = mouse;
+			marqueeClickTarget = picked;
+			isDragging = false;
+			return;
+		}
+
+		ClearGroupSelection();
+		selectedObject = picked;
 		isDragging = selectedObject != nullptr;
 		if (isDragging)
 		{
@@ -2222,13 +2375,13 @@ void EditorUI::HandleViewportMouse(Scene& scene, Camera2D& camera)
 	WakeObjRb(*selectedObject, true);
 }
 
-void EditorUI::DrawSelectionOutline(Camera2D& camera)
+void EditorUI::DrawSelectionOutline(GameObject& obj, const Camera2D& camera)
 {
 	DirectX::XMFLOAT2 corners[4];
-	GetObjCorners(*selectedObject, corners);
+	GetObjCorners(obj, corners);
 
 	const DirectX::XMFLOAT2 cam = camera.GetPosition();
-	const bool isScreenSpace = IsObjectScreenSpace(*selectedObject);
+	const bool isScreenSpace = IsObjectScreenSpace(obj);
 
 	ImDrawList* drawList = ImGui::GetForegroundDrawList();
 	drawList->AddQuad(WorldToScreen(corners[0], cam, isScreenSpace), WorldToScreen(corners[1], cam, isScreenSpace),
@@ -5402,10 +5555,293 @@ void EditorUI::HandleHistoryShortcuts(Scene& scene)
 // オブジェクトが選ばれていればそれを、
 // 選ばれていなければエリアを対象にする。
 // 貼り付け先はマウスの位置。続けて押せば、押した場所に次々置ける
+// 範囲選択で拾うもの：ステージに置いた（保存される）もので、作り直せるもの。
+// プレイヤーは 1 人しかいないので、まとめて消したり複製したりしないように外す
+bool EditorUI::IsRangeSelectable(Scene& scene, GameObject& obj) const
+{
+	return obj.IsLayoutObject() &&
+		!obj.GetPrefabName().empty() &&
+		obj.GetTag() != ObjectTag::PLAYER &&
+		!scene.IsPendingDestroy(&obj) &&
+		!IsObjectScreenSpace(obj);
+}
+
+bool EditorUI::IsInGroupSelection(const GameObject* obj) const
+{
+	return std::ranges::find(selectedObjects, obj) != selectedObjects.end();
+}
+
+void EditorUI::ClearGroupSelection()
+{
+	selectedObjects.clear();
+	isMarqueeDragging = false;
+	isGroupDragging = false;
+	groupDragAnchor = nullptr;
+	marqueeClickTarget = nullptr;
+}
+
+void EditorUI::SetSelection(std::vector<GameObject*> objects)
+{
+	ClearGroupSelection();
+	isDragging = false;
+
+	if (objects.size() >= 2)
+	{
+		selectedObjects = std::move(objects);
+		selectedObject = nullptr;
+	}
+	else
+	{
+		selectedObject = objects.empty() ? nullptr : objects.front();
+	}
+}
+
+void EditorUI::FinishMarquee(Scene& scene, const Camera2D& camera)
+{
+	isMarqueeDragging = false;
+
+	const ImGuiIO& io = ImGui::GetIO();
+
+	// 離したときにマウスがウィンドウの外へ出ていたら、何も変えずにやめる
+	if (!ImGui::IsMousePosValid())
+	{
+		marqueeClickTarget = nullptr;
+		return;
+	}
+
+	const DirectX::XMFLOAT2 mouse = { io.MousePos.x, io.MousePos.y };
+
+	// ほとんど動かさずに離したら、ただのクリックとして扱う（背景を選ぶ・選びをやめる）。
+	// 4px は手ぶれでクリックが範囲選択にならない程度の幅
+	constexpr float clickTolerance = 4.f;
+
+	if (std::abs(mouse.x - marqueeStartScreen.x) < clickTolerance &&
+		std::abs(mouse.y - marqueeStartScreen.y) < clickTolerance)
+	{
+		if (!io.KeyShift)
+		{
+			ClearGroupSelection();
+			selectedObject = marqueeClickTarget;
+		}
+
+		marqueeClickTarget = nullptr;
+		return;
+	}
+
+	marqueeClickTarget = nullptr;
+
+	const DirectX::XMFLOAT2 end = ScreenToWorld(mouse, camera.GetPosition(), false);
+	const DirectX::XMFLOAT2 rectMin = { (std::min)(marqueeStartWorld.x, end.x), (std::min)(marqueeStartWorld.y, end.y) };
+	const DirectX::XMFLOAT2 rectMax = { (std::max)(marqueeStartWorld.x, end.x), (std::max)(marqueeStartWorld.y, end.y) };
+
+	// Shift を押しながら囲んだときは、今選んでいるものに足す
+	std::vector<GameObject*> result;
+
+	if (io.KeyShift)
+	{
+		result = selectedObjects;
+
+		if (selectedObject != nullptr && IsRangeSelectable(scene, *selectedObject))
+		{
+			result = { selectedObject };
+		}
+	}
+
+	// 範囲消しゴムと同じく、真ん中が四角に入っているものを拾う。
+	// 少しでもかかったものまで拾うと、横長の床などが思わぬところで入ってしまう
+	for (const auto& objPtr : scene.GetObjects())
+	{
+		GameObject& obj = *objPtr;
+
+		if (!IsRangeSelectable(scene, obj))
+		{
+			continue;
+		}
+
+		const DirectX::XMFLOAT3 position = obj.GetTransform()->GetPosition();
+
+		if (position.x < rectMin.x || position.x > rectMax.x ||
+			position.y < rectMin.y || position.y > rectMax.y)
+		{
+			continue;
+		}
+
+		if (std::ranges::find(result, &obj) == result.end())
+		{
+			result.push_back(&obj);
+		}
+	}
+
+	SetSelection(std::move(result));
+}
+
+void EditorUI::MoveGroup(const Camera2D& camera)
+{
+	if (groupDragAnchor == nullptr ||
+		groupDragStartPositions.size() != selectedObjects.size())
+	{
+		isGroupDragging = false;
+		groupDragAnchor = nullptr;
+		return;
+	}
+
+	const auto anchorIt = std::ranges::find(selectedObjects, groupDragAnchor);
+
+	if (anchorIt == selectedObjects.end())
+	{
+		isGroupDragging = false;
+		groupDragAnchor = nullptr;
+		return;
+	}
+
+	const size_t anchorIndex = static_cast<size_t>(anchorIt - selectedObjects.begin());
+	const DirectX::XMFLOAT3 anchorStart = groupDragStartPositions[anchorIndex];
+
+	const ImGuiIO& io = ImGui::GetIO();
+	const DirectX::XMFLOAT2 world = ScreenToWorld({ io.MousePos.x, io.MousePos.y }, camera.GetPosition(), false);
+
+	DirectX::XMFLOAT2 anchorPos = { world.x + groupDragOffset.x, world.y + groupDragOffset.y };
+
+	// つかんだものだけをマス目に合わせ、ほかは同じだけずらす。
+	// 1 つずつ合わせると、大きさの違うもの（1 マスと横長の床など）の並びが崩れる
+	if (isGridEnabled && !io.KeyAlt)
+	{
+		anchorPos = SnapToGrid(anchorPos, groupDragAnchor->GetTransform()->GetScale());
+	}
+
+	const DirectX::XMFLOAT2 delta = { anchorPos.x - anchorStart.x, anchorPos.y - anchorStart.y };
+
+	for (size_t i = 0; i < selectedObjects.size(); ++i)
+	{
+		const DirectX::XMFLOAT3 start = groupDragStartPositions[i];
+		selectedObjects[i]->GetTransform()->SetPosition({ start.x + delta.x, start.y + delta.y, start.z });
+		WakeObjRb(*selectedObjects[i], true);
+	}
+}
+
+void EditorUI::DeleteSelection(Scene& scene)
+{
+	std::vector<GameObject*> targets = selectedObjects;
+
+	// 1 つだけ選んでいるときも Delete で消せるようにする（プレイヤーは消さない）
+	if (targets.empty() && selectedObject != nullptr && IsRangeSelectable(scene, *selectedObject))
+	{
+		targets.push_back(selectedObject);
+	}
+
+	if (targets.empty())
+	{
+		return;
+	}
+
+	// 範囲消しゴムと同じく、Ctrl+Z 1 回でまとめて戻せるようにする
+	BeginHistoryGroup();
+
+	for (GameObject* target : targets)
+	{
+		RecordDestroy(*target);
+		scene.Destroy(target);   // FlushPending で実際に消える
+	}
+
+	EndHistoryGroup();
+
+	SetSelection({});
+}
+
+void EditorUI::HandleSelectionKeys(Scene& scene)
+{
+	if (!IsEditMode() || isDragging || isMarqueeDragging || isGroupDragging)
+	{
+		return;
+	}
+
+	const ImGuiIO& io = ImGui::GetIO();
+
+	if (io.WantTextInput || ImGui::IsAnyItemActive())
+	{
+		return;
+	}
+
+	if (ImGui::IsKeyPressed(ImGuiKey_Delete, false))
+	{
+		DeleteSelection(scene);
+		return;
+	}
+
+	// Esc は、ブラシや矩形ツールを持っているときは「ツールを放す」に使うので、そのときは触らない
+	if (ImGui::IsKeyPressed(ImGuiKey_Escape, false) &&
+		!selectedObjects.empty() &&
+		!IsBrushActive() && !IsRectToolActive() && !isAreaToolActive)
+	{
+		SetSelection({});
+	}
+}
+
+void EditorUI::DrawMarquee(const Camera2D& camera)
+{
+	if (!isMarqueeDragging || !ImGui::IsMousePosValid())
+	{
+		return;
+	}
+
+	const ImGuiIO& io = ImGui::GetIO();
+	const ImVec2 start = WorldToScreen(marqueeStartWorld, camera.GetPosition(), false);
+	const ImVec2 end = io.MousePos;
+
+	const ImVec2 boxMin = { (std::min)(start.x, end.x), (std::min)(start.y, end.y) };
+	const ImVec2 boxMax = { (std::max)(start.x, end.x), (std::max)(start.y, end.y) };
+
+	// 選んだものの枠（黄色）と同じ色にして、「これで選ぶ」と分かるようにする
+	ImDrawList* drawList = ImGui::GetForegroundDrawList();
+	drawList->AddRectFilled(boxMin, boxMax, IM_COL32(255, 200, 0, 40));
+	drawList->AddRect(boxMin, boxMax, IM_COL32(255, 200, 0, 230), 0.f, 0, 1.5f);
+}
+
+void EditorUI::DrawGroupInspector(Scene& scene)
+{
+	ImGui::Text("%zu 個を選択中", selectedObjects.size());
+
+	// 何がいくつ入っているか。思っていないものまで囲んでいないか確かめられるように
+	std::map<std::string, int> counts;
+
+	for (GameObject* obj : selectedObjects)
+	{
+		counts[obj->GetPrefabName()] += 1;
+	}
+
+	for (const auto& [prefabName, count] : counts)
+	{
+		ImGui::BulletText("%s × %d", prefabName.c_str(), count);
+	}
+
+	ImGui::Separator();
+
+	if (ImGui::Button("まとめて消す"))
+	{
+		DeleteSelection(scene);
+		return;
+	}
+
+	ImGui::SameLine();
+
+	if (ImGui::Button("選択をやめる"))
+	{
+		SetSelection({});
+		return;
+	}
+
+	ImGui::Separator();
+	ImGui::TextDisabled("どれかをつかむと、まとめて動く");
+	ImGui::TextDisabled("Delete で消す（Ctrl+Z で戻せる）");
+	ImGui::TextDisabled("Ctrl+C / Ctrl+V で複製");
+	ImGui::TextDisabled("Shift+クリック・Shift+ドラッグで足す");
+	ImGui::TextDisabled("Esc で選択をやめる");
+}
+
 void EditorUI::HandleClipboard(Scene& scene, const Camera2D& camera)
 {
 	if (!IsEditMode() || isDragging || isRectDragging ||
-		isAreaMoving || isAreaResizing)
+		isAreaMoving || isAreaResizing || isMarqueeDragging || isGroupDragging)
 	{
 		return;
 	}
@@ -5431,6 +5867,40 @@ void EditorUI::HandleClipboard(Scene& scene, const Camera2D& camera)
 
 	if (ImGui::IsKeyPressed(ImGuiKey_C))
 	{
+		// 範囲選択しているなら、まとめて覚える。
+		// 貼るときの基準にするため、全体を囲む四角の真ん中も覚えておく
+		if (!selectedObjects.empty())
+		{
+			groupClipboard.clear();
+
+			DirectX::XMFLOAT2 boxMin = { FLT_MAX, FLT_MAX };
+			DirectX::XMFLOAT2 boxMax = { -FLT_MAX, -FLT_MAX };
+
+			for (GameObject* obj : selectedObjects)
+			{
+				if (obj->GetPrefabName().empty())
+				{
+					continue;
+				}
+
+				groupClipboard.push_back(TakeSnapshot(*obj));
+
+				const DirectX::XMFLOAT3 position = obj->GetTransform()->GetPosition();
+				boxMin = { (std::min)(boxMin.x, position.x), (std::min)(boxMin.y, position.y) };
+				boxMax = { (std::max)(boxMax.x, position.x), (std::max)(boxMax.y, position.y) };
+			}
+
+			if (!groupClipboard.empty())
+			{
+				groupClipboardCenter = { (boxMin.x + boxMax.x) * 0.5f, (boxMin.y + boxMax.y) * 0.5f };
+				hasGroupClipboard = true;
+				hasObjectClipboard = false;
+				hasAreaClipboard = false;
+			}
+
+			return;
+		}
+
 		// オブジェクトが選ばれていれば、そちらを優先する。
 		// プレハブ名がないものは作り直せないので覚えない
 		if (selectedObject != nullptr &&
@@ -5439,12 +5909,14 @@ void EditorUI::HandleClipboard(Scene& scene, const Camera2D& camera)
 			objectClipboard = TakeSnapshot(*selectedObject);
 			hasObjectClipboard = true;
 			hasAreaClipboard = false;
+			hasGroupClipboard = false;
 		}
 		else if (selectedArea >= 0 && selectedArea < StageAreas::Count())
 		{
 			areaClipboard = StageAreas::areas[selectedArea];
 			hasAreaClipboard = true;
 			hasObjectClipboard = false;
+			hasGroupClipboard = false;
 		}
 
 		return;
@@ -5452,6 +5924,52 @@ void EditorUI::HandleClipboard(Scene& scene, const Camera2D& camera)
 
 	if (!ImGui::IsKeyPressed(ImGuiKey_V))
 	{
+		return;
+	}
+
+	// ----------------------------------------- 範囲選択したものを貼る
+	if (hasGroupClipboard)
+	{
+		// まとまりの真ん中をマウスの位置へ。パネルの上で押したときは 1 マス右へずらす
+		DirectX::XMFLOAT2 target = { groupClipboardCenter.x + gridSize, groupClipboardCenter.y };
+
+		if (!io.WantCaptureMouse)
+		{
+			target = ScreenToWorld({ io.MousePos.x, io.MousePos.y }, camera.GetPosition(), false);
+		}
+
+		// ずらす量をマス目に合わせる。元がマス目にそろっていれば、貼ったものもそろったままになる
+		const DirectX::XMFLOAT2 delta = {
+			snap(target.x - groupClipboardCenter.x),
+			snap(target.y - groupClipboardCenter.y)
+		};
+
+		std::vector<GameObject*> added;
+
+		BeginHistoryGroup();
+
+		for (const ObjectSnapshot& source : groupClipboard)
+		{
+			ObjectSnapshot paste = source;
+			paste.position.x += delta.x;
+			paste.position.y += delta.y;
+
+			GameObject* obj = Respawn(scene, paste);
+
+			if (obj == nullptr)
+			{
+				continue;
+			}
+
+			WakeObjRb(*obj, true);
+			RecordCreate(*obj);
+			added.push_back(obj);
+		}
+
+		EndHistoryGroup();
+
+		// 貼ったものを選んでおくと、そのままつかんで位置を直せる
+		SetSelection(std::move(added));
 		return;
 	}
 
