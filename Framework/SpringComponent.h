@@ -96,7 +96,7 @@ private:
 			return;
 		}
 
-		player->BounceFromSpring(bounceHeight);
+		player->BounceFromSpring(bounceHeight, owner);
 
 		cooldownTimer = cooldown;
 		bounceAnimTimer = bounceAnimDuration;

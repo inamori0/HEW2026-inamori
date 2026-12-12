@@ -112,8 +112,9 @@ public:
 		return isRolled;
 	}
 
-	// ばねで上へ跳ね上げる。height はその高さ（px）まで上がるように初速を決める
-	void BounceFromSpring(float height);
+	// ばねで上へ跳ね上げる。height はその高さ（px）まで上がるように初速を決める。
+	// spring は踏んだばね。地上に降りずに同じばねをもう一度踏んだら、ダッシュを解除するのに使う
+	void BounceFromSpring(float height, const GameObject* spring);
 
 	// ゴールに触れたときに呼ぶ（GoalComponent）。
 	// クリア演出の間は操作を止め、終わったら暗転して startId のスタート地点へ飛ぶ
@@ -446,6 +447,9 @@ private:
 
 	// ゴールのクリア演出の残り時間と、終わったら飛ぶスタート地点の番号
 	float goalClearTimer = 0.f;
+
+	// 最後に跳ねたばね。地上に降りたら忘れる（BounceFromSpring）
+	const GameObject* lastBouncedSpring = nullptr;
 	int goalTargetStartId = 0;
 
 	// クリア演出が終わったときに、行き先を復帰地点にして暗転を始める

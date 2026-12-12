@@ -1036,6 +1036,12 @@ void PlayerController::Update(float deltaTime)
 		HandleJump(deltaTime);
 	}
 
+	// 地上に降りたら、最後に跳ねたばねを忘れる（BounceFromSpring の「同じばねを 2 回」の数え直し）
+	if (isGrounded)
+	{
+		lastBouncedSpring = nullptr;
+	}
+
 	UpdateSquashAndStretch(deltaTime);
 
 	TryDashStepUp(deltaTime);
@@ -3678,11 +3684,22 @@ void PlayerController::HandleJump(float deltaTime)
 //
 // ジャンプと違い、ボタンを離しても上昇を止めない（isJumpHeld を立てない）。
 // 見た目２のダンゴムシはジャンプできないので、ボタンに関係なく同じ高さまで上がる必要がある
-void PlayerController::BounceFromSpring(const float height)
+void PlayerController::BounceFromSpring(const float height, const GameObject* spring)
 {
 	if (rb == nullptr || isDead)
 	{
 		return;
+	}
+
+	// 地上に降りずに同じばねをもう一度踏んだら、ダッシュを解除する。
+	// 壁ぎわのばねなどで、ダッシュのまま同じばねを跳ね続けて抜けられなくなるのを防ぐ。
+	// 別のばねへ渡っていくのは遊び方として残したいので、「同じばね」のときだけにする
+	const bool isSameSpringAgain = spring != nullptr && spring == lastBouncedSpring;
+	lastBouncedSpring = spring;
+
+	if (isSameSpringAgain && isDashing && !isSliding)
+	{
+		EndDash();
 	}
 
 	// ばねで跳ねた瞬間は「着地した」とみなし、地上と同じようにダッシュを操作できるようにする。
