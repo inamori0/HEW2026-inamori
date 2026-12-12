@@ -3776,10 +3776,40 @@ void PlayerController::BeginGoalClear(const int startId)
 
 	const DirectX::XMFLOAT3 center = owner->GetTransform()->GetPosition();
 
-	// 12 個を、真上を中心に左右 70 度ずつの扇へ広げる。
+	// 足もとから広がる光の輪。死んだときの閃光（break_flash）を大きく・ゆっくり使う。
+	// 大きさと速さの違う 2 つを重ねて、1 回で終わらず「ドーン」と残るようにする
+	for (int ring = 0; ring < 2; ++ring)
+	{
+		GameObject* flash = scene->Add2DObject();
+
+		if (flash == nullptr)
+		{
+			continue;
+		}
+
+		flash->SetName("GoalFlash");
+
+		AnimatorComponent& flashAnim =
+			flash->AddComponent<AnimatorComponent>(flash->GetRenderer());
+
+		flashAnim.SetRenderLayer(RenderLayer::Default);
+		flashAnim.SetSortOrder(11);
+		flashAnim.SetStatic(L"../../assets/break_flash.png");
+
+		flash->GetTransform()->SetScale({ 60.f, 60.f, 1.f });
+		flash->GetTransform()->SetPosition(center);
+
+		BreakEffectComponent& fx = flash->AddComponent<BreakEffectComponent>();
+		fx.velocity = { 0.f, 0.f };
+		fx.SetScaleRange(60.f, ring == 0 ? 560.f : 340.f);
+		fx.life = ring == 0 ? 0.45f : 0.7f;
+		fx.pieceGravity = 0.f;
+	}
+
+	// 24 個を、真上を中心に左右 80 度ずつの扇へ広げる。
 	// 横へ広げすぎると壁に埋まって見えるので、上向きにしぼる
-	constexpr int pieceCount = 12;
-	constexpr float spreadRad = 70.f * 3.14159265f / 180.f;
+	constexpr int pieceCount = 24;
+	constexpr float spreadRad = 80.f * 3.14159265f / 180.f;
 
 	for (int i = 0; i < pieceCount; ++i)
 	{
@@ -3805,13 +3835,18 @@ void PlayerController::BeginGoalClear(const int startId)
 		const float t = static_cast<float>(i) / static_cast<float>(pieceCount - 1);
 		const float angle = 1.5707963f + (t * 2.f - 1.f) * spreadRad;
 
-		// 1 個おきに速さを変えて、輪ではなく散らばって見えるようにする
-		const float speed = (i % 2 == 0) ? 620.f : 460.f;
+		// 3 段階に速さを変えて、輪ではなく散らばって見えるようにする
+		constexpr float speeds[] = { 820.f, 620.f, 440.f };
+		const float speed = speeds[i % 3];
+
+		// 大きさも少しばらす（同じ大きさだと粒がそろいすぎて安っぽい）
+		const float size = (i % 2 == 0) ? 34.f : 24.f;
+		piece->GetTransform()->SetScale({ size, size, 1.f });
 
 		BreakEffectComponent& fx = piece->AddComponent<BreakEffectComponent>();
 		fx.velocity = { std::cos(angle) * speed, std::sin(angle) * speed };
-		fx.SetScaleRange(26.f, 0.f);
-		fx.life = 0.9f;
+		fx.SetScaleRange(size, 0.f);
+		fx.life = 1.1f;
 		fx.pieceGravity = 1400.f;
 	}
 }

@@ -148,8 +148,9 @@ void GameScene::OnDrawUI(TextRenderer& text)
 	// デモ版の行き止まりの「今はデモ版だからいけないよ。」
 	DemoWallComponent::DrawSharedUI(text);
 
-	// ゴールに触れたときの「CLEAR!」
-	GoalComponent::DrawClearMessage(text);
+	// ゴールに触れたときの演出（「CLEAR!」・帯・光の筋）。
+	// 下の暗転の円より先に描いて、円が閉じたら上から隠れるようにする
+	GoalComponent::DrawClearEffect();
 
 	// リトライの暗転もスタミナも、持っているのはプレイヤーだけ（PrefabRegistry の player）。
 	// 以前は全オブジェクトに GetComponent していて、それだけで毎フレーム 1ms ほどかかっていた。
