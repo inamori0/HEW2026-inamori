@@ -1036,8 +1036,10 @@ void PlayerController::Update(float deltaTime)
 		HandleJump(deltaTime);
 	}
 
-	// 地上に降りたら、最後に跳ねたばねを忘れる（BounceFromSpring の「同じばねを 2 回」の数え直し）
-	if (isGrounded)
+	// 地上に降りたら、最後に跳ねたばねを忘れる（BounceFromSpring の「同じばねを 2 回」の数え直し）。
+	// 上へ動いている間は数え直さない。跳ねた直後の数フレームはまだ地面に触れていて接地扱いになり、
+	// 1 回目の記録が消えて「3 回目で解除」になっていたため
+	if (isGrounded && rb != nullptr && rb->GetVelocity().y <= 0.f)
 	{
 		lastBouncedSpring = nullptr;
 	}
