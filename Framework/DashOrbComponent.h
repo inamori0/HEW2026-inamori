@@ -104,7 +104,7 @@ public:
 			{ 0.4f, 1.f, 1.f, alpha }, 3.f, TextAlign::Center);
 
 		text.DrawScreen(
-			"Z / Shift（コントローラーは X / RB）で走る",
+			"左クリック / Shift（コントローラーは X / RB）で走る",
 			{ WIN_WIDTH * 0.5f, WIN_HEIGHT * 0.28f + 70.f },
 			{ 1.f, 1.f, 1.f, alpha }, 1.5f, TextAlign::Center);
 	}

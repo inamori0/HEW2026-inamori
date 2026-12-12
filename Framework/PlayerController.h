@@ -486,6 +486,11 @@ private:
 	// このフレームにダッシュボタンが押されたか
 	bool dashTriggeredThisFrame = false;
 
+	// ダッシュは Shift か、マウスの左クリック（Z はやめた）。
+	// Mouse には「押した瞬間」が無いので、前のフレームの状態と比べて出す
+	bool IsMouseDashHeld() const;
+	bool wasMouseDashHeld = false;
+
 	bool isJumpHeld = false;
 
 	// ジャンプしてからの時間（Celeste の varJumpTimer にあたる）

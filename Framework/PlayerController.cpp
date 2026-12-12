@@ -21,6 +21,7 @@
 #include "BreakEffectComponent.h"
 #include "Camera2D.h"
 #include "SpikeComponent.h"
+#include "Mouse.h"
 
 #include "PlayerAudioComponent.h"
 #include "CheckpointComponent.h"
@@ -1099,6 +1100,14 @@ void PlayerController::HandleInput()//キー入力
 	
 }
 
+// 左クリックを押しているか。
+// エディターの窓の上で押したクリックは Window がマウスへ渡さない（ImGui が使う）ので、
+// 窓を触ってダッシュしてしまうことは無い
+bool PlayerController::IsMouseDashHeld() const
+{
+	return mouse != nullptr && mouse->LeftPressed();
+}
+
 void PlayerController::HandleDash()//ダッシュの入力
 {
 	if (keyboard == nullptr || rb == nullptr)
@@ -1107,14 +1116,18 @@ void PlayerController::HandleDash()//ダッシュの入力
 	}
 	const Gamepad& pad = Gamepad::Get();
 
-	// 仕様書 第2章：Z / Shift。コントローラーは X / RB / RT
+	// 仕様書 第2章は Z / Shift だったが、Z をやめてマウスの左クリックにした。コントローラーは X / RB / RT
+	const bool isMouseDashHeld = IsMouseDashHeld();
+	const bool isMouseDashTriggered = isMouseDashHeld && !wasMouseDashHeld;
+	wasMouseDashHeld = isMouseDashHeld;
+
 	const bool isDashHeld =
-		keyboard->KeyIsPressed('Z') ||
+		isMouseDashHeld ||
 		keyboard->KeyIsPressed(KEY_SHIFT) ||
 		pad.IsDashPressed();
 
 	const bool isDashTriggered =
-		keyboard->KeyIsTriggered('Z') ||
+		isMouseDashTriggered ||
 		keyboard->KeyIsTriggered(KEY_SHIFT) ||
 		pad.IsDashTriggered();
 
@@ -2099,8 +2112,8 @@ void PlayerController::EndSlide()
 
 	// 仕様書 第9章：滑り切ってから、ダッシュを続けるか解除するかを決める
 	const bool isDashHeld =
-		keyboard != nullptr &&
-		(keyboard->KeyIsPressed('Z') || keyboard->KeyIsPressed(KEY_SHIFT));
+		IsMouseDashHeld() ||
+		(keyboard != nullptr && keyboard->KeyIsPressed(KEY_SHIFT));
 
 	const bool isStaminaEmpty = stamina != nullptr && stamina->IsEmpty();
 
@@ -3718,8 +3731,8 @@ void PlayerController::BounceFromSpring(const float height, const GameObject* sp
 	if (isDashing && !isSliding)
 	{
 		const bool isDashHeld =
-			(keyboard != nullptr &&
-				(keyboard->KeyIsPressed('Z') || keyboard->KeyIsPressed(KEY_SHIFT))) ||
+			IsMouseDashHeld() ||
+			(keyboard != nullptr && keyboard->KeyIsPressed(KEY_SHIFT)) ||
 			Gamepad::Get().IsDashPressed();
 
 		if (!isDashHeld)
