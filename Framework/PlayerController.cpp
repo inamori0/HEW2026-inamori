@@ -902,7 +902,8 @@ void PlayerController::Update(float deltaTime)
 
 		// 何かキー・マウスボタン・コントローラーのボタンを押したら、残りを飛ばして暗転へ進む。
 		// 押しっぱなしのまま触れたとき（ダッシュの左クリックなど）で飛ばないよう、押した瞬間だけ見る。
-		// 触れた直後の閃光までは見せたいので、最初の goalSkipLockTime 秒は受け付けない
+		// 触れた直後は少しだけ待つ（goalSkipLockTime）。その間に押した分も捨てずに覚えておき、
+		// 待ちが明けたら飛ばす。以前は待ちの間に押すと無視され、「押したのに飛ばない」ことがあった
 		const bool isMouseHeld = mouse != nullptr && (mouse->LeftPressed() || mouse->RightPressed());
 		const bool isMouseTriggered = isMouseHeld && !wasGoalSkipMouseHeld;
 		wasGoalSkipMouseHeld = isMouseHeld;
@@ -912,8 +913,14 @@ void PlayerController::Update(float deltaTime)
 			isMouseTriggered ||
 			Gamepad::Get().AnyButtonTriggered();
 
-		if (isAnyTriggered && goalClearDuration - goalClearTimer >= goalSkipLockTime)
+		if (isAnyTriggered)
 		{
+			isGoalSkipRequested = true;
+		}
+
+		if (isGoalSkipRequested && goalClearDuration - goalClearTimer >= goalSkipLockTime)
+		{
+			isGoalSkipRequested = false;
 			goalClearTimer = 0.f;
 			GoalComponent::SkipClearEffect();
 		}
@@ -3829,6 +3836,7 @@ void PlayerController::BeginGoalClear(const int startId)
 
 	// 触れた時点で押していたマウスボタンは「押した瞬間」に数えない（早送りの判定用）
 	wasGoalSkipMouseHeld = mouse != nullptr && (mouse->LeftPressed() || mouse->RightPressed());
+	isGoalSkipRequested = false;
 
 	EndDash();
 
