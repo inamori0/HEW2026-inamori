@@ -3025,6 +3025,7 @@ void EditorUI::DrawPrefabPalette(Scene& scene, const Camera2D& camera)
 		{ "falling_floor",       "落ちる床",       L"../../assets/tile_falling.png",   true  },
 		{ "breakable_wall",      "壊れる壁",       L"../../assets/tile_breakable.png", true  },
 		{ "hidden_block",        "隠しブロック",   L"../../assets/tile_hidden.png",    true  },
+		{ "hidden_block_cracked", "隠しブロック（ひび）", L"../../assets/tile_hidden_cracked.png", true },
 		{ "spike",               "針（床）",       L"../../assets/tile_spike.png",       true  },
 		{ "spike_down",          "針（天井）",     L"../../assets/tile_spike_down.png",  true  },
 		{ "spike_right",         "針（右向き）",   L"../../assets/tile_spike_right.png", true  },
@@ -4702,7 +4703,9 @@ void EditorUI::DrawHiddenBlocks(Scene& scene, const Camera2D& camera)
 	for (const auto& objPtr : scene.GetObjects())
 	{
 		// 名前を比べるより先に、画面に入っているかを安く見る（DrawColliderOutlines と同じ理由）
-		if (!IsNearView(*objPtr, cam) || objPtr->GetPrefabName() != "hidden_block")
+		if (!IsNearView(*objPtr, cam) ||
+			(objPtr->GetPrefabName() != "hidden_block" &&
+				objPtr->GetPrefabName() != "hidden_block_cracked"))
 		{
 			continue;
 		}

@@ -498,8 +498,10 @@ void RegisterPrefabs()
 	//
 	// 地形とまったく同じ絵で出す。オートタイルの隣接判定にも参加させるので、
 	// 周りの地形の縁の絵も「ここは地面である」として描かれる。
-	// 参加させないと、ここだけ縁が回り込んでしまって一目で分かってしまう
-	PrefabRegistry::Instance().Register("hidden_block", [](GameObject& object)
+	// 参加させないと、ここだけ縁が回り込んでしまって一目で分かってしまう。
+	//
+	// sheet だけ差し替えて、ひび入りの隠しブロック（下の "hidden_block_cracked"）にも使う
+	const auto setupHiddenBlock = [](GameObject& object, const wchar_t* sheet)
 		{
 			object.SetTag(ObjectTag::GROUND);
 
@@ -509,7 +511,7 @@ void RegisterPrefabs()
 			anim.SetRenderLayer(RenderLayer::Default);
 			anim.SetSortOrder(0);
 			anim.SetSheet(
-				L"../../assets/tile_ground_auto.png",
+				sheet,
 				AutoTileComponent::sheetColumns,
 				AutoTileComponent::sheetRows);
 			anim.SetTileSize({ 0.0f, 0.0f });
@@ -536,6 +538,19 @@ void RegisterPrefabs()
 			hiddenBreak.SetBreakType(
 				BreakableObjectComponent::BreakType::Boost);
 			hiddenBreak.SetPieceTexture(L"../../assets/tile_ground.png");
+		};
+
+	PrefabRegistry::Instance().Register("hidden_block", [setupHiddenBlock](GameObject& object)
+		{
+			setupHiddenBlock(object, L"../../assets/tile_ground_auto.png");
+		});
+
+	// ひび入りの隠しブロック。地形の絵に、外から見える面（隣にブロックが無い面）だけ
+	// うっすらひびを描き足したもの（tools/gen_hidden_cracked.py）。
+	// よく見れば壊せそうと分かる、気づいた人へのごほうび用。並び・当たり判定・壊し方は隠しブロックと同じ
+	PrefabRegistry::Instance().Register("hidden_block_cracked", [setupHiddenBlock](GameObject& object)
+		{
+			setupHiddenBlock(object, L"../../assets/tile_hidden_cracked_auto.png");
 		});
 
 	// 片方向足場
