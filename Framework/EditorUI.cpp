@@ -1588,7 +1588,7 @@ void EditorUI::DrawInspector(Scene& scene)
 		}
 	}
 
-	// チュートリアルの看板：向きと、画面に出すキー・印
+	// チュートリアルの看板：向きと、画面に出すキー
 	if (auto* sign = selectedObjRef.GetComponent<TutorialSignComponent>())
 	{
 		if (ImGui::CollapsingHeader("チュートリアルの看板", ImGuiTreeNodeFlags_DefaultOpen))
@@ -1600,6 +1600,7 @@ void EditorUI::DrawInspector(Scene& scene)
 
 			ImGui::TextDisabled("キーは / で区切ると交互に出る（例：S/↓）");
 			ImGui::TextDisabled("出せるキー：A〜Z、0〜9、↑↓←→、Shift、Space、Enter");
+			ImGui::TextDisabled("そのキーを押している間、看板が光る");
 
 			int removeIndex = -1;
 
@@ -1629,14 +1630,7 @@ void EditorUI::DrawInspector(Scene& scene)
 					}
 				}
 
-				// 「つなぎ」と「説明」は、上に板を出していたころのもの。今は看板に出さないので欄も出さない
-				int mark = static_cast<int>(row.mark);
-				const char* markNames[] = { "押す（押し込みをくり返す）", "押し続ける（押し込んだまま）", "なし" };
-
-				if (ImGui::Combo("押し方", &mark, markNames, IM_ARRAYSIZE(markNames)))
-				{
-					row.mark = static_cast<TutorialSignComponent::Mark>(mark);
-				}
+				// 「つなぎ」「説明」「押し方」は以前のもの。今は看板に出さないので欄も出さない
 
 				// 最後の 1 行は消せない（キーが無いと「?」が出てしまう）
 				if (sign->rows.size() > 1 && ImGui::SmallButton("この行を消す"))
