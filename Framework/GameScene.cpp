@@ -26,6 +26,7 @@
 #include "TutorialSignComponent.h"
 #include "DemoWallComponent.h"
 #include "GoalComponent.h"
+#include "LookSettings.h"
 
 void GameScene::OnEnter()
 {
@@ -172,6 +173,14 @@ void GameScene::OnDrawUI(TextRenderer& text)
 		{
 			retryTransition->Draw();
 		}
+	}
+
+	// 見た目２はスタミナ無し（PlayerController::Start）なので、ゲージも出さない。
+	// 大きさを 0 にしておくと、編集モードでもゲージをつかめなくなる（EditorUI がそれを見ている）
+	if (Look::current == 2)
+	{
+		HudLayout::staminaGaugeSize = { 0.f, 0.f };
+		return;
 	}
 
 	float staminaRatio = 0.0f;

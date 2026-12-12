@@ -79,6 +79,12 @@ public:
 			(previousButtons & button) == 0;
 	}
 
+	// どれかのボタンをこのフレームで押したか（クリア演出の早送りなど「何か押したら」用）
+	bool AnyButtonTriggered() const
+	{
+		return (currentButtons & ~previousButtons) != 0;
+	}
+
 	float GetAxisX() const { return axisX; }
 	float GetAxisY() const { return axisY; }
 	float GetLeftTrigger() const { return leftTrigger; }

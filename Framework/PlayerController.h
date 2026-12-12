@@ -128,6 +128,8 @@ public:
 	// ゴールに触れてから暗転を始めるまでの時間（秒）。
 	// 「CLEAR!」を読んで、クリアした実感を味わえるくらいの長さ
 	static constexpr float goalClearDuration = 1.6f;
+	// クリア演出をキーで飛ばせるようになるまでの時間（秒）。触れた瞬間の閃光（0.3 秒）を見せるため
+	static constexpr float goalSkipLockTime = 0.3f;
 
 	// 立っているときの当たり判定の形。
 	// 丸まり・スライディング・しゃがみの間はコライダーが一時的に別の形なので、
@@ -493,6 +495,8 @@ private:
 	// Mouse には「押した瞬間」が無いので、前のフレームの状態と比べて出す
 	bool IsMouseDashHeld() const;
 	bool wasMouseDashHeld = false;
+	// クリア演出の早送り用。前のフレームでマウスボタンを押していたか
+	bool wasGoalSkipMouseHeld = false;
 
 	bool isJumpHeld = false;
 

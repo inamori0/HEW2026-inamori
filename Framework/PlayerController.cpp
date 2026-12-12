@@ -29,6 +29,7 @@
 #include "StartPointComponent.h"
 #include "StaminaComponent.h"
 #include "LookSettings.h"
+#include "GoalComponent.h"
 
 namespace
 {
@@ -86,8 +87,11 @@ void PlayerController::Awake()
 
 	//加速
 	speedBoost = owner->GetComponent<SpeedBoostComponent>();
-	//スタミナ
-	stamina = owner->GetComponent<StaminaComponent>();
+	//スタミナ。
+	// 見た目２はスタミナ無しで遊ぶ案なので、持っていないことにする。
+	// stamina が nullptr のときは、ダッシュの開始・継続・スライディング・壁キックとも
+	// スタミナを見ずに動くように元から作ってある
+	stamina = Look::current == 2 ? nullptr : owner->GetComponent<StaminaComponent>();
 }
 
 
@@ -895,6 +899,24 @@ void PlayerController::Update(float deltaTime)
 		}
 
 		goalClearTimer -= deltaTime;
+
+		// 何かキー・マウスボタン・コントローラーのボタンを押したら、残りを飛ばして暗転へ進む。
+		// 押しっぱなしのまま触れたとき（ダッシュの左クリックなど）で飛ばないよう、押した瞬間だけ見る。
+		// 触れた直後の閃光までは見せたいので、最初の goalSkipLockTime 秒は受け付けない
+		const bool isMouseHeld = mouse != nullptr && (mouse->LeftPressed() || mouse->RightPressed());
+		const bool isMouseTriggered = isMouseHeld && !wasGoalSkipMouseHeld;
+		wasGoalSkipMouseHeld = isMouseHeld;
+
+		const bool isAnyTriggered =
+			(keyboard != nullptr && keyboard->AnyKeyTriggered()) ||
+			isMouseTriggered ||
+			Gamepad::Get().AnyButtonTriggered();
+
+		if (isAnyTriggered && goalClearDuration - goalClearTimer >= goalSkipLockTime)
+		{
+			goalClearTimer = 0.f;
+			GoalComponent::SkipClearEffect();
+		}
 
 		if (goalClearTimer <= 0.f)
 		{
@@ -3805,6 +3827,9 @@ void PlayerController::BeginGoalClear(const int startId)
 	goalClearTimer = goalClearDuration;
 	goalTargetStartId = startId;
 
+	// 触れた時点で押していたマウスボタンは「押した瞬間」に数えない（早送りの判定用）
+	wasGoalSkipMouseHeld = mouse != nullptr && (mouse->LeftPressed() || mouse->RightPressed());
+
 	EndDash();
 
 	if (isSliding)
@@ -4127,7 +4152,8 @@ bool PlayerController::CanStartStaminaAction() const
 bool PlayerController::TryActivateAccelerationDevice(const GameObject* device)
 {
 	//ダッシュ中でないなら何も起こらない
-	if (!isDashing || IsDead() || device == nullptr || speedBoost == nullptr || stamina == nullptr)
+	// スタミナが無い（見た目２）ときも加速はする。回復の RecoverStamina は nullptr でも安全
+	if (!isDashing || IsDead() || device == nullptr || speedBoost == nullptr)
 	{
 		return false;
 	}

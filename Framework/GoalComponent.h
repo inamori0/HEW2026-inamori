@@ -117,6 +117,13 @@ public:
 		drawList->PopClipRect();
 	}
 
+	// キーで早送りしたとき、演出の時刻をクリア演出の終わりまで進める。
+	// 残りは暗転の閉じる 0.45 秒だけになり、暗転と一緒に薄くなって消える
+	static void SkipClearEffect()
+	{
+		clearStartTime = (std::min)(clearStartTime, Now() - static_cast<double>(PlayerController::goalClearDuration));
+	}
+
 private:
 	// 文字を出しておく時間。暗転が閉じきるまで（クリア演出 + 暗転の閉じる時間 0.45 秒）出しておく
 	static constexpr double messageDuration = PlayerController::goalClearDuration + 0.45;
