@@ -422,8 +422,11 @@ private:
 	// 通常状態で下を押している間のしゃがみ
 	void UpdateCrouch();
 
-	// すり抜け床の上で下（S / ↓ / パッドの下）を押したら、下へすり抜ける
+	// 下（S / ↓ / パッドの下）を押している間は、すり抜け床をすり抜ける
 	void HandleDropThrough(float deltaTime);
+
+	// 下を押してすり抜けている最中か（離した瞬間を知るため）
+	bool isHoldingDropThrough = false;
 
 	// 見た目２：ダッシュ中と空中で丸まり、当たり判定を丸まりの形にする
 	void UpdateRoll(float deltaTime);

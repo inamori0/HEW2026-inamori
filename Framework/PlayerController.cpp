@@ -1740,6 +1740,71 @@ void PlayerController::HandleDropThrough(const float deltaTime)
 		return;
 	}
 
+	// 下を押している間は、すり抜け床をずっとすり抜ける（乗らない）。
+	//
+	// 以前は「押した瞬間」だけ見ていたので、ほかのキーを押していたり空中にいたりして
+	// その瞬間を逃すと、押し続けていても抜けられなかった
+	const bool isDownHeld =
+		keyboard->KeyIsPressed('S') ||
+		keyboard->KeyIsPressed(KEY_DOWN_ARROW) ||
+		Gamepad::Get().IsDownPressed();
+
+	// ダッシュ中の下入力はスライディングに使う（HandleSlideInput が先に処理している）。
+	// 見た目２にはスライディングが無いので、ダッシュ中でも抜けられるようにする
+	const bool isDownUsedForSlide = Look::current != 2 && (isDashing || isSliding);
+
+	const bool wantsDrop =
+		isDownHeld &&
+		!isDownUsedForSlide &&
+		!isDead &&
+		!isWallTopTransitioning &&
+		movementMode == MovementMode::Normal;
+
+	if (wantsDrop)
+	{
+		// すべてのすり抜け床を無視する（上面がこの高さ以上の床を無視するので、十分に低い値にする）
+		constexpr float ignoreAllLine = -1.0e30f;
+		rb->BeginDropThrough(ignoreAllLine);
+		isHoldingDropThrough = true;
+		dropThroughTimer = 0.f;
+
+		// すり抜け床の上に立っていたら、床から離して落とす。
+		// 普通の地面にも足が掛かっているときは、そのまま地面に立っていればいいので何もしない
+		bool isOnOneWay = false;
+		bool isOnSolid = false;
+
+		for (const auto& [ground, normal] : groundContacts)
+		{
+			if (normal.y <= 0.5f || !IsFloorContact(*ground))
+			{
+				continue;
+			}
+
+			(ground->GetTag() == ObjectTag::ONE_WAY_PLATFORM ? isOnOneWay : isOnSolid) = true;
+		}
+
+		if (isGrounded && isOnOneWay && !isOnSolid)
+		{
+			// 床の上で止まっていると休止していることがあるので、起こしてから落とす
+			rb->Wake();
+
+			// 抜けた直後にコヨーテタイムでジャンプできないようにする
+			isGrounded = false;
+			coyoteTimer = 0.f;
+		}
+
+		return;
+	}
+
+	// 離した瞬間。体が床の途中にあるかもしれないので、すぐには乗らない。
+	// 今の足元より上に上面がある床だけを少しの間無視し、下にある床にはまた乗れるようにする
+	if (isHoldingDropThrough)
+	{
+		isHoldingDropThrough = false;
+		rb->BeginDropThrough(playerCollider->GetWorldAABB().min.y);
+		dropThroughTimer = dropThroughDuration;
+	}
+
 	if (dropThroughTimer > 0.f)
 	{
 		dropThroughTimer -= deltaTime;
@@ -1748,66 +1813,7 @@ void PlayerController::HandleDropThrough(const float deltaTime)
 		{
 			rb->EndDropThrough();
 		}
-
-		return;
 	}
-
-	// 押した瞬間だけ。押しっぱなしで床に降りた瞬間に抜けると、
-	// しゃがみながら歩いてきただけで落ちてしまうため
-	const bool isDownTriggered =
-		keyboard->KeyIsTriggered('S') ||
-		keyboard->KeyIsTriggered(KEY_DOWN_ARROW) ||
-		Gamepad::Get().IsDownTriggered();
-
-	// ダッシュ中の下入力はスライディングに使う（HandleSlideInput が先に処理している）。
-	// 見た目２にはスライディングが無いので、ダッシュ中でも抜けられるようにする。
-	// ダッシュは押し続ける操作なので、ここで止めると「ダッシュを押したまま下」で抜けられなかった
-	const bool isDownUsedForSlide = Look::current != 2 && (isDashing || isSliding);
-
-	if (!isDownTriggered ||
-		!isGrounded ||
-		isDownUsedForSlide ||
-		isDead ||
-		isWallTopTransitioning ||
-		movementMode != MovementMode::Normal)
-	{
-		return;
-	}
-
-	// 足元の床が全部すり抜け床のときだけ抜ける。
-	// 普通の地面と両方にまたがって立っているときは、抜けても普通の地面に乗ったままになり、
-	// 床だけ無視された中途半端な状態が残るため
-	bool isOnOneWay = false;
-
-	for (const auto& [ground, normal] : groundContacts)
-	{
-		if (normal.y <= 0.5f || !IsFloorContact(*ground))
-		{
-			continue;
-		}
-
-		if (ground->GetTag() != ObjectTag::ONE_WAY_PLATFORM)
-		{
-			return;
-		}
-
-		isOnOneWay = true;
-	}
-
-	if (!isOnOneWay)
-	{
-		return;
-	}
-
-	rb->BeginDropThrough(playerCollider->GetWorldAABB().min.y);
-	dropThroughTimer = dropThroughDuration;
-
-	// 床の上で止まっていると休止していることがあるので、起こしてから落とす
-	rb->Wake();
-
-	// 抜けた直後にコヨーテタイムでジャンプできないようにする
-	isGrounded = false;
-	coyoteTimer = 0.f;
 }
 
 // 見た目２（ダンゴムシ）：ダッシュ中と空中では丸まる（メトロイドのモーフボールのように）。
