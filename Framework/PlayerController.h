@@ -366,6 +366,16 @@ private:
 	// 死んだ場所で弾ける破片
 	void SpawnDeathExplosion() const;
 
+	// ダッシュの切り返し（慣性で滑っている間）に、足もとから砂ぼこりを 1 つ出す
+	void SpawnTurnDust();
+
+	// 前のフレームで切り返し中だったか。切り返しに入った瞬間に音を鳴らすのに使う
+	bool wasTurningOnGround = false;
+
+	// 次の砂ぼこりまでの時間と、出した数（飛ばし方を 1 つずつ変える種）
+	float turnDustTimer = 0.f;
+	int turnDustCount = 0;
+
 	// 暗転の円の中心を、今のプレイヤーの画面位置に合わせる
 	void UpdateTransitionCenter() const;
 

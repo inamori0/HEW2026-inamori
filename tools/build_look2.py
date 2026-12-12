@@ -247,6 +247,9 @@ if __name__ == '__main__':
         ('tile_spring_left_icon.png', PEACH, TEAL, LINE, 0.35),
         ('fx_ring.png',           PEACH, PEACH, CAP_HI), # 光は白を明るい桃色に
         ('fx_spark.png',          PEACH, PEACH, CAP_HI),
+        # 切り返しの砂ぼこりは青緑。色が 2 つしかないので、ふつうの段階だと暗い方が背景に溶けて見えなくなる。
+        # 明るい 2 段だけを渡す
+        ('fx_dust.png',           TEAL[3:], TEAL[3:], LINE),
         ('break_flash.png',       PEACH, PEACH, CAP_HI),
         ('break_spark.png',       PEACH, PEACH, CAP_HI),
     ]

@@ -1468,6 +1468,63 @@ void PlayerController::UpdateDeathState()
 }
 
 // 死んだ場所で弾ける破片。数は少なめにしてある
+void PlayerController::SpawnTurnDust()
+{
+	Scene* scene = owner->GetContext().gameScene;
+
+	if (scene == nullptr || rb == nullptr || playerCollider == nullptr)
+	{
+		return;
+	}
+
+	const AABB box = playerCollider->GetWorldAABB();
+
+	// 滑っている向き（まだ残っている勢いの向き）の足もとから出す。
+	// 前へつんのめるように、砂ぼこりもその向きへ飛ばす
+	const float slideDirection = rb->GetVelocity().x >= 0.f ? 1.f : -1.f;
+
+	// 1 つずつ少しずつ変える。乱数ではなく数で決めるので、毎回同じ見え方になる
+	const int seed = turnDustCount++;
+	const float spread = static_cast<float>(seed % 4) / 3.f;        // 0〜1
+	const float lift = static_cast<float>((seed * 7) % 5) / 4.f;    // 0〜1
+
+	GameObject* dust = scene->Add2DObject();
+
+	if (dust == nullptr)
+	{
+		return;
+	}
+
+	dust->SetName("TurnDust");
+
+	AnimatorComponent& dustAnim =
+		dust->AddComponent<AnimatorComponent>(dust->GetRenderer());
+
+	// 残像（AfterImageComponent の 9）より手前に出す。
+	// 後ろに置くと、切り返しの瞬間は残像と体に隠れてほとんど見えなかった
+	dustAnim.SetRenderLayer(RenderLayer::Default);
+	dustAnim.SetSortOrder(10);
+	dustAnim.SetStatic(L"../../assets/fx_dust.png");
+
+	// 大きさは 1 マスの半分強（34〜46px）。
+	// 20px 台では、カメラが引いている見た目２だと数ドットの粒にしか見えなかった
+	const float size = 34.f + 12.f * lift;
+
+	const float frontX = slideDirection > 0.f ? box.max.x : box.min.x;
+	dust->GetTransform()->SetPosition({
+		frontX - slideDirection * 10.f * spread,
+		box.min.y + size * 0.3f,
+		owner->GetTransform()->GetPosition().z });
+	dust->GetTransform()->SetScale({ size, size, 1.f });
+
+	BreakEffectComponent& fx = dust->AddComponent<BreakEffectComponent>();
+	fx.velocity = { slideDirection * (60.f + 120.f * spread), 70.f + 110.f * lift };
+	fx.SetScaleRange(size, 8.f);
+	fx.life = 0.36f + 0.1f * spread;
+	// ふわっと浮いてから止まる程度。重いと砂ではなく石に見える
+	fx.pieceGravity = 260.f;
+}
+
 void PlayerController::SpawnDeathExplosion() const
 {
 	Scene* scene = owner->GetContext().gameScene;
@@ -2878,6 +2935,8 @@ void PlayerController::HandleNormalMovement(float deltaTime)
 	// 押し戻される感触を残すため
 	if (wallHitLockTimer > 0.f)
 	{
+		// 切り返しの途中で弾かれたときに「切り返し中」が残ると、次の切り返しで音が鳴らない
+		wasTurningOnGround = false;
 		return;
 	}
 
@@ -2953,6 +3012,46 @@ void PlayerController::HandleNormalMovement(float deltaTime)
 	{
 		inertia = dashTurnInertia;
 	}
+
+	// 切り返しの慣性を、音と砂ぼこりで分かるようにする。
+	// 入った瞬間に「ズザッ」と鳴らし、滑っている間は足もとから砂ぼこりを出し続ける。
+	// 慣性が働いている（すぐには向きが変わらない）ことを、目と耳で感じられるようにするため
+	if (isTurningOnGround)
+	{
+		if (!wasTurningOnGround)
+		{
+			if (playerAudio != nullptr)
+			{
+				playerAudio->PlaySkid();
+			}
+
+			// 入った瞬間はまとめて出して、急ブレーキをかけたことを強く見せる
+			for (int i = 0; i < 3; ++i)
+			{
+				SpawnTurnDust();
+			}
+
+			turnDustTimer = 0.f;
+		}
+
+		// 滑っている間は一定の間隔で出す。速く滑っているほど多く出す
+		// （止まりかけでも同じ量だと、もう止まっているのに煙だけ出て見える）
+		const float speedRatio = currentMoveSpeed > 0.f
+			? std::clamp(std::abs(rb->GetVelocity().x) / currentMoveSpeed, 0.f, 1.f)
+			: 0.f;
+
+		turnDustTimer += deltaTime * speedRatio;
+
+		constexpr float turnDustInterval = 0.03f;
+
+		while (turnDustTimer >= turnDustInterval)
+		{
+			turnDustTimer -= turnDustInterval;
+			SpawnTurnDust();
+		}
+	}
+
+	wasTurningOnGround = isTurningOnGround;
 
 	// 慣性が0なら従来どおり即座に速度を変更
 	float newVelocityX = targetVelocityX;

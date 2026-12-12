@@ -22,11 +22,15 @@ public:
 	//歩行音
 	void UpdateWalk(float deltaTime, bool isWalking);
 
+	// ダッシュの切り返しで滑る音（tools/gen_skid_sound.py で作った Skid.wav）
+	void PlaySkid();
+
 private:
 	//読み込んだジャンプ音保持
 	std::shared_ptr<WaveData> jumpSound;
 	std::shared_ptr<WaveData> landSound;
 	std::shared_ptr<WaveData> walkSound;
+	std::shared_ptr<WaveData> skidSound;
 
 	//次の足音までの経過時間
 	float walkSoundTimer = 0.0f;

@@ -44,6 +44,27 @@ void PlayerAudioComponent::Awake()
 
 		walkSound.reset();
 	}
+
+	// 切り返しの滑る音の読み込み
+	skidSound = std::make_shared<WaveData>();
+	if (!skidSound->Load(L"../../assets/sounds/Skid.wav", errorMessage))
+	{
+		OutputDebugStringA("Skid.wavの読み込みに失敗しました\n");
+		OutputDebugStringA(errorMessage.c_str());
+		OutputDebugStringA("\n");
+
+		skidSound.reset();
+	}
+}
+
+void PlayerAudioComponent::PlaySkid()
+{
+	if (skidSound == nullptr || !skidSound->IsLoaded())
+	{
+		return;
+	}
+
+	owner->GetContext().soundManager.PlaySE(skidSound, 0.8f);
 }
 
 void PlayerAudioComponent::PlayJump()
