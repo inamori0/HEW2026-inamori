@@ -787,22 +787,22 @@ void RegisterPrefabs()
 			object.GetTransform()->SetScale({ 64.0f, 64.0f, 1.0f });
 		});
 
-	// チュートリアルの看板（1 マス）。触れると上に「このボタンを押してみて」の板を出す（TutorialSignComponent）
+	// チュートリアルの看板（1 マス）。画面にキー（Z など）を大きく出し、触れると光る（TutorialSignComponent）
 	PrefabRegistry::Instance().Register("tutorial_sign", [](GameObject& object)
 		{
 			object.SetName("TutorialSign");
 
-			// 2 コマ：0 消えている、1 点いている（tools/gen_tutorial.py）
+			// 横にキーの文字、縦に状態を並べた絵（tools/gen_tutorial.py）。
+			// どのコマを出すかは TutorialSignComponent::UpdateScreen が決める
 			auto& anim =
 				object.AddComponent<AnimatorComponent>(object.GetRenderer());
 			anim.SetRenderLayer(RenderLayer::Default);
 			// プレイヤーより奥（前を通り過ぎる）
 			anim.SetSortOrder(-1);
-			anim.AddAnimation("Off", L"../../assets/tile_tutorial.png", L"../../assets/tile_tutorial.json");
-			anim.SetAnimationRange("Off", 0, 0, 1.0f, true);
-			anim.AddAnimation("On", L"../../assets/tile_tutorial.png", L"../../assets/tile_tutorial.json");
-			anim.SetAnimationRange("On", 1, 1, 1.0f, true);
-			anim.SetCurrAnimation("Off");
+			anim.SetSheet(
+				L"../../assets/tile_tutorial.png",
+				TutorialSignComponent::glyphCount,
+				TutorialSignComponent::sheetRows);
 			object.GetTransform()->SetScale({ 64.0f, 64.0f, 1.0f });
 
 			auto& signRb = object.AddComponent<Rigidbody2DComponent>(*object.GetTransform(), 1.0f);

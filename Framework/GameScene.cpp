@@ -139,10 +139,10 @@ void GameScene::OnDrawUI(TextRenderer& text)
 	// ダッシュのオーブを取ったときの「ダッシュを手に入れた！」
 	DashOrbComponent::DrawPickupMessage(text);
 
-	// チュートリアルの看板の板の上の文字
+	// チュートリアルの看板の画面（出すキーと光り方）
 	for (TutorialSignComponent* sign : TutorialSignComponent::All())
 	{
-		sign->DrawUI(text);
+		sign->UpdateScreen();
 	}
 
 	// デモ版の行き止まりの「今はデモ版だからいけないよ。」

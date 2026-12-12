@@ -1588,7 +1588,7 @@ void EditorUI::DrawInspector(Scene& scene)
 		}
 	}
 
-	// チュートリアルの看板：向きと、触れたときに出す行（キー・つなぎ・印・説明）
+	// チュートリアルの看板：向きと、画面に出すキー・印
 	if (auto* sign = selectedObjRef.GetComponent<TutorialSignComponent>())
 	{
 		if (ImGui::CollapsingHeader("チュートリアルの看板", ImGuiTreeNodeFlags_DefaultOpen))
@@ -1598,7 +1598,8 @@ void EditorUI::DrawInspector(Scene& scene)
 				sign->SetFlipX(flip);
 			}
 
-			ImGui::TextDisabled("キーは / で区切ると別々のキーになる（例：S/↓）");
+			ImGui::TextDisabled("キーは / で区切ると交互に出る（例：S/↓）");
+			ImGui::TextDisabled("出せるキー：A〜Z、0〜9、↑↓←→、Shift、Space、Enter");
 
 			int removeIndex = -1;
 
@@ -1628,31 +1629,16 @@ void EditorUI::DrawInspector(Scene& scene)
 					}
 				}
 
-				char joinerBuffer[32] = {};
-				std::snprintf(joinerBuffer, sizeof(joinerBuffer), "%s", row.joiner.c_str());
-
-				if (ImGui::InputText("つなぎ", joinerBuffer, sizeof(joinerBuffer)))
-				{
-					row.joiner = joinerBuffer;
-				}
-
+				// 「つなぎ」と「説明」は、上に板を出していたころのもの。今は看板に出さないので欄も出さない
 				int mark = static_cast<int>(row.mark);
-				const char* markNames[] = { "点（押す）", "棒（押し続ける）", "なし" };
+				const char* markNames[] = { "押す（押し込みをくり返す）", "押し続ける（押し込んだまま）", "なし" };
 
-				if (ImGui::Combo("印", &mark, markNames, IM_ARRAYSIZE(markNames)))
+				if (ImGui::Combo("押し方", &mark, markNames, IM_ARRAYSIZE(markNames)))
 				{
 					row.mark = static_cast<TutorialSignComponent::Mark>(mark);
 				}
 
-				char labelBuffer[128] = {};
-				std::snprintf(labelBuffer, sizeof(labelBuffer), "%s", row.label.c_str());
-
-				if (ImGui::InputText("説明", labelBuffer, sizeof(labelBuffer)))
-				{
-					row.label = labelBuffer;
-				}
-
-				// 最後の 1 行は消せない（空の板が出てしまう）
+				// 最後の 1 行は消せない（キーが無いと「?」が出てしまう）
 				if (sign->rows.size() > 1 && ImGui::SmallButton("この行を消す"))
 				{
 					removeIndex = i;
