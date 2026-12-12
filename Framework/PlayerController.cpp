@@ -1759,11 +1759,14 @@ void PlayerController::HandleDropThrough(const float deltaTime)
 		keyboard->KeyIsTriggered(KEY_DOWN_ARROW) ||
 		Gamepad::Get().IsDownTriggered();
 
-	// ダッシュ中の下入力はスライディングに使う（HandleSlideInput が先に処理している）
+	// ダッシュ中の下入力はスライディングに使う（HandleSlideInput が先に処理している）。
+	// 見た目２にはスライディングが無いので、ダッシュ中でも抜けられるようにする。
+	// ダッシュは押し続ける操作なので、ここで止めると「ダッシュを押したまま下」で抜けられなかった
+	const bool isDownUsedForSlide = Look::current != 2 && (isDashing || isSliding);
+
 	if (!isDownTriggered ||
 		!isGrounded ||
-		isDashing ||
-		isSliding ||
+		isDownUsedForSlide ||
 		isDead ||
 		isWallTopTransitioning ||
 		movementMode != MovementMode::Normal)
