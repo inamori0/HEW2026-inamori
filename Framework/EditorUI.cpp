@@ -1497,6 +1497,12 @@ void EditorUI::DrawInspector(Scene& scene)
 			ImGui::TextDisabled(
 				"%.1f マス ／ 置いてあるばね全部に効く",
 				SpringComponent::bounceHeight / 64.f);
+
+			ImGui::DragFloat(
+				"横向きのばねの速さ（px/秒）",
+				&SpringComponent::sideBounceSpeed, 5.f, 0.f, 5000.f);
+
+			ImGui::TextDisabled("横向きのばね全部に効く");
 		}
 	}
 
@@ -3059,6 +3065,8 @@ void EditorUI::DrawPrefabPalette(Scene& scene, const Camera2D& camera)
 		{ "acceleration_device", "加速装置",       L"../../assets/tile_boost.png",     false },
 		// アイコンは待機の 1 コマ（tile_spring.png は 3 コマ横並びなので、そのままだと潰れて見える）
 		{ "spring",              "ばね",           L"../../assets/tile_spring_icon.png", false },
+		{ "spring_right",        "ばね（右へ）",   L"../../assets/tile_spring_right_icon.png", false },
+		{ "spring_left",         "ばね（左へ）",   L"../../assets/tile_spring_left_icon.png", false },
 		// アイコンは 1 コマ目（tile_dash_orb.png は 4 コマ横並び）
 		{ "dash_orb",            "ダッシュのオーブ", L"../../assets/tile_dash_orb_icon.png", false },
 		{ "dash_shrine",         "オーブの台座",   L"../../assets/tile_dash_shrine.png", false },

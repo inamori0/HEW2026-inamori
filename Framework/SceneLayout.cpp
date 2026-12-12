@@ -304,6 +304,7 @@ namespace
 		{
 			nlohmann::ordered_json springSettings;
 			springSettings["bounceHeight"] = Round3(SpringComponent::bounceHeight);
+			springSettings["sideBounceSpeed"] = Round3(SpringComponent::sideBounceSpeed);
 			entry["springSettings"] = std::move(springSettings);
 		}
 
@@ -779,6 +780,12 @@ namespace
 				it != springIt->end() && it->is_number())
 			{
 				SpringComponent::bounceHeight = it->get<float>();
+			}
+
+			if (const auto it = springIt->find("sideBounceSpeed");
+				it != springIt->end() && it->is_number())
+			{
+				SpringComponent::sideBounceSpeed = it->get<float>();
 			}
 		}
 

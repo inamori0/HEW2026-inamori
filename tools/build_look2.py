@@ -241,6 +241,10 @@ if __name__ == '__main__':
         # ばねの灰青は少し色味があり、ふつうの境目（0.18）では「色付き」に数えられて桃色と混ざったので 0.35 に上げる
         ('tile_spring.png',       PEACH, TEAL, LINE, 0.35),
         ('tile_spring_icon.png',  PEACH, TEAL, LINE, 0.35),
+        ('tile_spring_right.png', PEACH, TEAL, LINE, 0.35),
+        ('tile_spring_right_icon.png', PEACH, TEAL, LINE, 0.35),
+        ('tile_spring_left.png',  PEACH, TEAL, LINE, 0.35),
+        ('tile_spring_left_icon.png', PEACH, TEAL, LINE, 0.35),
         ('fx_ring.png',           PEACH, PEACH, CAP_HI), # 光は白を明るい桃色に
         ('fx_spark.png',          PEACH, PEACH, CAP_HI),
         ('break_flash.png',       PEACH, PEACH, CAP_HI),

@@ -17,7 +17,7 @@ pip install pillow
 python tools/build_fox.py        # プレイヤー（キツネ）
 python tools/gen_grass.py        # 地形・壊せるブロック・隠しブロック
 python tools/gen_spike.py        # 針（上下左右）
-python tools/gen_spring.py       # ばね（3 コマとパレット用アイコン）
+python tools/gen_spring.py       # ばね（3 コマとパレット用アイコン。横向きも）
 python tools/gen_dash_orb.py     # ダッシュのオーブ（4 コマ）と台座
 python tools/gen_tutorial.py     # チュートリアルの看板と、触れたときに出す板（伸ばせるよう切ってある）
 python tools/gen_ghost_cyan.py   # ダッシュの水色の残像（キツネ・ダンゴムシ）。加速中は虹色
@@ -45,7 +45,7 @@ python tools/gen_hidden_cracked.py  # ひび入りの隠しブロック（見た
 | `build_fox.py` | `assets/player/` のスプライトシート17枚と JSON（待機・歩き・ダッシュ・ジャンプ・スライディング・残像） |
 | `gen_grass.py` | `tile_ground_auto.png`（オートタイル47枚）、`tile_breakable.png`、`tile_hidden.png` |
 | `gen_spike.py` | `tile_spike.png` と上下左右の4方向 |
-| `gen_spring.py` | `tile_spring.png`（3 コマ：待機・伸びきり・戻りかけ）と JSON、パレット用の `tile_spring_icon.png` |
+| `gen_spring.py` | `tile_spring.png`（3 コマ：待機・伸びきり・戻りかけ）と JSON、パレット用の `tile_spring_icon.png`。横向きの `tile_spring_right.png` / `tile_spring_left.png`（上向きを回したもの、JSON は共通）とそのアイコン |
 | `gen_dash_orb.py` | `tile_dash_orb.png`（4 コマ：光が脈打つ）と JSON、パレット用の `tile_dash_orb_icon.png`、台座の `tile_dash_shrine.png` |
 | `gen_tutorial.py` | 看板 `tile_tutorial.png`（横：キーの文字 45 種、縦：消えている／点いている／押し込み × 左右反転）とアイコン、板を 9 つに切った `ui_tutorial_panel_*.png`、キーを 3 つに切った `ui_keycap_l/m/r.png`、点と棒 `ui_mark_tap/hold.png` |
 | `gen_ghost_cyan.py` | `player/player_ghost_c.png`、`look2/player/dango_ghost_c.png`（白い残像の 4 段階を水色の 4 段階に置き換える。`build_fox.py` を走らせ直すとキツネの絵が全部変わってしまうので、別にしてある） |

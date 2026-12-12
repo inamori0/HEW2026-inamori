@@ -10,6 +10,7 @@
 #include "Rigidbody2DComponent.h"
 
 // ばね（1 マス）。プレイヤーが触れると上へ跳ね上げる。
+// directionX を ±1 にすると横向きのばねになり、その向きへ弾き飛ばす（プレハブ spring_right / spring_left）。
 //
 // 上から踏んだときだけでなく、横から触れても跳ねる。
 // 見た目２のダンゴムシはジャンプできないので、上からしか効かないと
@@ -23,6 +24,13 @@ public:
 	// 跳ね上げる高さ（px）。全てのばねで共有する（落ちる床と同じ考え方）。
 	// 4 マス：ジャンプ（最大 200px 前後）では届かない高さへ行けるようにする
 	static inline float bounceHeight = 256.0f;
+
+	// 横向きのばねで弾き飛ばす横の速さ（px/秒）。これも全ての横向きのばねで共有する。
+	// ダッシュの速さ（300 × 2.3 ≒ 690）より速くして、弾かれたと分かるようにする
+	static inline float sideBounceSpeed = 1100.0f;
+
+	// 弾く向き。0 は上向きのばね、+1 は右へ、-1 は左へ。プレハブが決める
+	float directionX = 0.f;
 
 	// 跳ねたときの絵（伸びきり → 戻りかけ）を出している時間。
 	// PrefabRegistry.cpp の Bounce（2 コマ / 15fps）と同じ長さ
@@ -87,6 +95,19 @@ private:
 			return;
 		}
 
+		if (directionX != 0.f)
+		{
+			// 横向き：すでにその向きへ十分速く飛んでいるとき（弾いた直後など）は何もしない
+			if (rb->GetVelocity().x * directionX > sideBounceSpeed * 0.8f)
+			{
+				return;
+			}
+
+			player->LaunchFromSideSpring(directionX, sideBounceSpeed);
+			StartBounceAnim();
+			return;
+		}
+
 		// すでに上へ動いているとき（跳ね上げた直後など）は何もしない。
 		// 少しの上向き速度（坂や段差の持ち上げ）では止めないよう、ゆとりを持たせる
 		constexpr float risingSpeed = 50.0f;
@@ -97,7 +118,11 @@ private:
 		}
 
 		player->BounceFromSpring(bounceHeight, owner);
+		StartBounceAnim();
+	}
 
+	void StartBounceAnim()
+	{
 		cooldownTimer = cooldown;
 		bounceAnimTimer = bounceAnimDuration;
 

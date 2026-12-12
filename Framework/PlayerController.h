@@ -116,6 +116,13 @@ public:
 	// spring は踏んだばね。地上に降りずに同じばねをもう一度踏んだら、ダッシュを解除するのに使う
 	void BounceFromSpring(float height, const GameObject* spring);
 
+	// 横向きのばねで弾き飛ばす。directionX は ±1、speed は横の速さ（px/秒）
+	void LaunchFromSideSpring(float directionX, float speed);
+
+	// 横向きのばねで弾かれてから、横の入力を受け付けない時間（秒）。
+	// これが無いと次のフレームで移動の処理が横の速度を入力で上書きし、弾いた勢いが消える
+	static constexpr float sideSpringLockDuration = 0.3f;
+
 	// ゴールに触れたときに呼ぶ（GoalComponent）。
 	// クリア演出の間は操作を止め、終わったら暗転して startId のスタート地点へ飛ぶ
 	void BeginGoalClear(int startId);

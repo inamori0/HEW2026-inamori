@@ -757,6 +757,44 @@ void RegisterPrefabs()
 			object.AddComponent<SpringComponent>();
 		});
 
+	// 横向きのばね（1 マス）。壁に付けて置き、触れると横へ弾き飛ばす。
+	// 絵は上向きのばねを回したもの（gen_spring.py）で、コマの並びは同じなので JSON も同じものを使う。
+	// directionX：+1 は右へ弾く（土台が左＝壁が左）、-1 は左へ弾く
+	auto registerSideSpring = [](const char* prefabName, const wchar_t* sheet, const float directionX)
+		{
+			PrefabRegistry::Instance().Register(prefabName, [sheet, directionX](GameObject& object)
+				{
+					object.SetName("Spring");
+
+					auto& anim =
+						object.AddComponent<AnimatorComponent>(object.GetRenderer());
+					anim.SetRenderLayer(RenderLayer::Default);
+					anim.SetSortOrder(0);
+					anim.AddAnimation("Idle", sheet, L"../../assets/tile_spring.json");
+					anim.SetAnimationRange("Idle", 0, 0, 1.0f, true);
+					anim.AddAnimation("Bounce", sheet, L"../../assets/tile_spring.json");
+					anim.SetAnimationRange("Bounce", 1, 2, 15.0f, false);
+					anim.SetCurrAnimation("Idle");
+					object.GetTransform()->SetScale({ 64.0f, 64.0f, 1.0f });
+
+					auto& springRb = object.AddComponent<Rigidbody2DComponent>(*object.GetTransform(), 1.0f);
+					springRb.SetGravity(0.0f);
+					springRb.SetIsStatic(true);
+
+					// 上向きのばねの当たり判定を 90 度回したもの（縦と横を入れ替え、土台の側へ寄せる）
+					object.AddComponent<BoxCollider2D>(
+						DirectX::XMFLOAT2(18.0f / 64.0f, 0.40625f),
+						DirectX::XMFLOAT2(-directionX * 14.0f / 64.0f, 0.0f),
+						true,	// トリガー
+						*object.GetTransform());
+
+					object.AddComponent<SpringComponent>().directionX = directionX;
+				});
+		};
+
+	registerSideSpring("spring_right", L"../../assets/tile_spring_right.png", 1.0f);
+	registerSideSpring("spring_left", L"../../assets/tile_spring_left.png", -1.0f);
+
 	// ダッシュのオーブ（1 マス）。取るとダッシュが使えるようになる（DashOrbComponent）
 	PrefabRegistry::Instance().Register("dash_orb", [](GameObject& object)
 		{

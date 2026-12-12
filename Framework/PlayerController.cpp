@@ -2317,7 +2317,18 @@ void PlayerController::HandleMovement(float deltaTime)
 				}
 			}
 
-			if (isWallFace && wallCollider != nullptr)
+			// 上に別のタイルが積んであるなら、その上端は壁の頂上ではなく、ただのつなぎ目。
+			// 縦に積んだ壁の横をばねで上がるとき、下のタイルの上端を頂上と思い込んで
+			// 上端へ乗る移動（isWallTopTransitioning）に入り、上昇の速度が消えて壁の途中で止まっていた
+			const bool isRealWallTop =
+				wallCollider != nullptr &&
+				IsAreaFree(
+					wallCollider->GetWorldAABB().min.x + 2.f,
+					wallCollider->GetWorldAABB().max.x - 2.f,
+					wallCollider->GetWorldAABB().max.y + 1.f,
+					wallCollider->GetWorldAABB().max.y + 4.f);
+
+			if (isWallFace && isRealWallTop)
 			{
 				const AABB wallAABB = wallCollider->GetWorldAABB();
 
@@ -3810,6 +3821,51 @@ void PlayerController::BounceFromSpring(const float height, const GameObject* sp
 	stepUpRemaining = 0.f;
 
 	ApplyJumpStretch();
+
+	if (playerAudio != nullptr)
+	{
+		playerAudio->PlayJump();
+	}
+}
+
+void PlayerController::LaunchFromSideSpring(const float directionX, const float speed)
+{
+	if (rb == nullptr || isDead || directionX == 0.f)
+	{
+		return;
+	}
+
+	if (isSliding)
+	{
+		EndSlide();
+	}
+
+	// ダッシュ中なら、弾かれた向きへダッシュを続ける（空中では向きを変えられないため、ここで変える）
+	if (isDashing)
+	{
+		dashDirection = directionX;
+	}
+
+	// 横に飛ばすだけだと、床の上では摩擦と接地ですぐ止まって見える。
+	// 少しだけ浮かせて（半マス = 32px 届く初速）、空中を飛んでいく形にする。
+	// すでに上へ速いとき（上向きのばねの直後など）は、それを減らさない
+	const float gravity = normalGravity * riseGravityMultiplier;
+	const float hopSpeed = gravity > 0.f ? std::sqrt(2.f * gravity * 32.f) : 0.f;
+
+	DirectX::XMFLOAT2 velocity = rb->GetVelocity();
+	velocity.x = directionX * speed;
+	velocity.y = (std::max)(velocity.y, hopSpeed);
+	rb->SetVelocity(velocity);
+
+	// 横の入力を少しの間止める。壁にぶつかったときのノックバックと同じ仕組み（HandleNormalMovement が見る）
+	wallHitLockTimer = sideSpringLockDuration;
+	wallMemoryTimer = 0.f;
+	wallMemoryNormalX = 0.f;
+
+	isGrounded = false;
+	coyoteTimer = 0.f;
+	jumpBufferTimer = 0.f;
+	stepUpRemaining = 0.f;
 
 	if (playerAudio != nullptr)
 	{

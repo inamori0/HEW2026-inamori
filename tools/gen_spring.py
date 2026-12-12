@@ -5,6 +5,8 @@
 # 出力（assets/）：
 #   tile_spring.png / tile_spring.json  3 コマ横並び（0：縮んだ待機、1：伸びきり、2：戻りかけ）
 #   tile_spring_icon.png                 エディタのパレット用（待機の 1 コマ）
+#   tile_spring_right.png / _left.png    横向きのばね（右へ・左へ弾く）。上向きの絵を回しただけで、コマの並びは同じ
+#   tile_spring_right_icon.png / _left_icon.png  そのパレット用
 #   preview_spring.png                   確認用（主人公と並べたもの。ゲームでは使わない）
 #
 # 跳ねたときは 1 → 2 → 0 と流す（ゲーム側 SpringComponent）。
@@ -104,6 +106,18 @@ if __name__ == '__main__':
     pixel.save(sheet, 'tile_spring.png')
     write_json('tile_spring', len(frames))
     pixel.save(frames[0], 'tile_spring_icon.png')
+
+    # 横向き：上向きの絵を回す。右へ弾くばねは、土台が左（壁側）・板が右。
+    # コマの並びは上向きと同じなので、JSON は tile_spring.json をそのまま使う
+    from PIL import Image
+    for name, turn in (('tile_spring_right', Image.Transpose.ROTATE_270),
+                       ('tile_spring_left', Image.Transpose.ROTATE_90)):
+        side = [f.transpose(turn) for f in frames]
+        side_sheet = pixel.new(S * len(side), S)
+        for i, f in enumerate(side):
+            side_sheet.paste(f, (i * S, 0))
+        pixel.save(side_sheet, name + '.png')
+        pixel.save(side[0], name + '_icon.png')
 
     # 主人公と並べて、情報量が多すぎないか確かめる
     pixel.preview(frames, 'preview_spring.png')
