@@ -3002,9 +3002,12 @@ void PlayerController::HandleNormalMovement(float deltaTime)
 	// 向きが変わるので、急停止して見えなくなる
 	float inertia = horizontalInertia;
 
+	// 接地はコヨーテタイムの残りも見る。
+	// タイルの継ぎ目では isGrounded が 1 フレームだけ落ちることがあり、
+	// そのフレームだけ慣性が外れて、滑っている途中で一瞬で向きが変わっていた（「時々慣性が効かない」）
 	const bool isTurningOnGround =
 		isDashing &&
-		isGrounded &&
+		(isGrounded || coyoteTimer > 0.f) &&
 		dashTurnInertia > 0.f &&
 		rb->GetVelocity().x * moveDirection < 0.f;
 

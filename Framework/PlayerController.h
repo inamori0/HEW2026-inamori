@@ -69,6 +69,12 @@ public:
 	// 今の加速段階（残像の濃さなどに使う）
 	int GetBoostStack() const;
 
+	// ダッシュの切り返しで、慣性で滑っている最中か（ドリフト）。残像の色を変えるのに使う（AfterImageComponent）
+	bool IsDrifting() const
+	{
+		return isDashing && wasTurningOnGround;
+	}
+
 	// 仕様書 第7章：壁のぼりの速さ（ダッシュ速度にさらに掛ける倍率）
 	float wallClimbSpeedMultiplier = 1.0f;
 

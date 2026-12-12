@@ -47,6 +47,17 @@ public:
 				-1);
 		}
 
+		// ドリフト（切り返しの慣性で滑っている間）の残像は紫。
+		// 水色のふつうのダッシュ・虹色の加速と見分けて、「今は滑っている」と分かるようにする。
+		// 絵は虹色の紫（_p）と同じものを使い、ドリフト専用の枠（driftColorIndex）として別に持つ
+		for (int i = 0; i < normalGhostCount; ++i)
+		{
+			CreateGhost(
+				*scene,
+				isLook2 ? L"../../assets/look2/player/dango_ghost_p.png" : L"../../assets/player/player_ghost_p.png",
+				driftColorIndex);
+		}
+
 		// 虹色の残像。色ごとに2体ずつ用意する
 		const wchar_t* foxRainbowPaths[rainbowColorCount] =
 		{
@@ -124,7 +135,7 @@ public:
 
 		spawnTimer = interval / density;
 
-		Spawn(1.f + static_cast<float>(stack) * 0.35f, stack >= 1);
+		Spawn(1.f + static_cast<float>(stack) * 0.35f, stack >= 1, player != nullptr && player->IsDrifting());
 	}
 
 private:
@@ -140,6 +151,9 @@ private:
 	static constexpr int normalGhostCount = 6;
 	static constexpr int rainbowColorCount = 6;
 	static constexpr int rainbowGhostPerColor = 3;
+
+	// ドリフトの紫の残像の枠を表す番号。虹色の番号（0〜5）・水色（-1）と重ならない値
+	static constexpr int driftColorIndex = 100;
 
 	void CreateGhost(Scene& scene, const wchar_t* path, int colorIndex)
 	{
@@ -180,13 +194,15 @@ private:
 		}
 	}
 
-	void Spawn(float lifeScale, bool useRainbow)
+	void Spawn(float lifeScale, bool useRainbow, bool isDrifting)
 	{
+		// ドリフト中は加速中でも紫にする（滑っていることを優先して見せる）。
 		// 虹色のときは色を順番に送る
 		const int wantedColor =
+			isDrifting ? driftColorIndex :
 			useRainbow ? nextColor % rainbowColorCount : -1;
 
-		if (useRainbow)
+		if (useRainbow && !isDrifting)
 		{
 			nextColor = (nextColor + 1) % rainbowColorCount;
 		}
