@@ -11,6 +11,7 @@
 #include "GameObject.h"
 #include "Keyboard.h"
 #include "MonoBehavior.h"
+#include "Mouse.h"
 #include "RenderLayer.h"
 
 // チュートリアルの看板（1 マス）。画面にキー（Z など）を大きく出す。
@@ -50,11 +51,11 @@ public:
 	static constexpr int maxRows = 3;
 
 	// 絵の並び。tools/gen_tutorial.py の GLYPH_ORDER（横）と SIGN_ROWS（縦）に合わせる
-	static constexpr int glyphCount = 44;
+	static constexpr int glyphCount = 45;
 	static constexpr int sheetRows = 6;
 
-	// 初めて置いたときの中身。ダッシュの説明（Z を押し続ける）
-	std::vector<Row> rows = { Row{ "Z", "or", Mark::Hold, "ダッシュ" } };
+	// 初めて置いたときの中身。ダッシュの説明（左クリックを押し続ける。以前は Z だった）
+	std::vector<Row> rows = { Row{ "Click", "or", Mark::Hold, "ダッシュ" } };
 
 	// キーを離してから光を消すまでの時間（秒）。
 	// 押してすぐ離すと 1 フレームほどしか光らず、光ったと分からないため
@@ -138,11 +139,24 @@ public:
 		// 「S/↓」の看板で S が出ているときに ↓ を押したら、↓ に切り替えて光らせる
 		int pressedGlyph = -1;
 		const Keyboard* input = owner != nullptr ? &owner->GetContext().keyboard : nullptr;
+		const Mouse* mouse = owner != nullptr ? &owner->GetContext().mouse : nullptr;
 
 		if (input != nullptr)
 		{
 			for (const int glyph : glyphs)
 			{
+				// 左クリックはキーボードではないので別に見る
+				if (glyph == clickGlyph)
+				{
+					if (mouse != nullptr && mouse->LeftPressed())
+					{
+						pressedGlyph = glyph;
+						break;
+					}
+
+					continue;
+				}
+
 				const int keyCode = KeyCodeOf(glyph);
 
 				if (keyCode >= 0 && input->KeyIsPressed(static_cast<unsigned char>(keyCode)))
@@ -192,7 +206,7 @@ private:
 	static constexpr int rowPressed = 2;
 	static constexpr int rowFlipOffset = 3;
 
-	// 横の並び（gen_tutorial.py の GLYPH_ORDER）：A〜Z、0〜9、↑↓←→、Shift、Space、Enter、?
+	// 横の並び（gen_tutorial.py の GLYPH_ORDER）：A〜Z、0〜9、↑↓←→、Shift、Space、Enter、左クリック、?
 	static constexpr int digitGlyph = 26;
 	static constexpr int upGlyph = 36;
 	static constexpr int downGlyph = 37;
@@ -201,7 +215,8 @@ private:
 	static constexpr int shiftGlyph = 40;
 	static constexpr int spaceGlyph = 41;
 	static constexpr int enterGlyph = 42;
-	static constexpr int unknownGlyph = 43;
+	static constexpr int clickGlyph = 43;
+	static constexpr int unknownGlyph = 44;
 
 	// キーの名前から、絵の横の番号を出す。大文字小文字は区別しない
 	static int GlyphIndex(const std::string& key)
@@ -238,6 +253,8 @@ private:
 		if (upper == "SHIFT" || upper == "シフト") { return shiftGlyph; }
 		if (upper == "SPACE" || upper == "スペース") { return spaceGlyph; }
 		if (upper == "ENTER" || upper == "RETURN" || upper == "エンター") { return enterGlyph; }
+		if (upper == "CLICK" || upper == "LCLICK" || upper == "MOUSE" ||
+			upper == "クリック" || upper == "左クリック") { return clickGlyph; }
 
 		return unknownGlyph;
 	}

@@ -160,15 +160,66 @@ GLYPHS = {
     'DOWN':  ['..#..', '..#..', '..#..', '..#..', '#.#.#', '.###.', '..#..'],
     'LEFT':  ['.....', '..#..', '.#...', '#####', '.#...', '..#..', '.....'],
     'RIGHT': ['.....', '..#..', '...#.', '#####', '...#.', '..#..', '.....'],
-    # Shift は中の抜けた上向きの矢印、Space は下の受け皿、Enter は折れた矢印（キーボードの刻印と同じ形）
-    'SHIFT': ['..#..', '.#.#.', '#...#', '##.##', '.#.#.', '.#.#.', '.###.'],
+    # Shift は下の FINE_GLYPHS で描く（ここに置くのは並び順を決めるため）。
+    # Space は下の受け皿、Enter は折れた矢印（キーボードの刻印と同じ形）
+    'SHIFT': None,
     'SPACE': ['.....', '.....', '.....', '.....', '#...#', '#...#', '#####'],
     'ENTER': ['....#', '....#', '..#.#', '.#..#', '#####', '.#...', '..#..'],
+    # マウスの左クリック。中身は FINE_GLYPHS
+    'CLICK': None,
     # 知らないキーの名前を書いたとき
     '?':     ['.###.', '#...#', '....#', '...#.', '..#..', '.....', '..#..'],
 }
 GLYPH_ORDER = list(GLYPHS.keys())
 GLYPH_SCALE = 2
+
+# 2 倍では入りきらない絵は、1 倍で細かく描く。
+#
+# Shift は最初、中の抜けた上向きの矢印（キーボードの刻印）だけにしていたが、
+# ↑ と見分けがつかず分かりにくかったので、小さな矢印の下に「SHIFT」と字を入れる。
+# 字は 3 × 5 ドット（I だけ 1 列）で、5 文字並べて 17 ドット。画面（22 ドット）に収まる
+SMALL_FONT = {
+    'S': ['###', '#..', '###', '..#', '###'],
+    'H': ['#.#', '#.#', '###', '#.#', '#.#'],
+    'I': ['#', '#', '#', '#', '#'],
+    'F': ['###', '#..', '##.', '#..', '#..'],
+    'T': ['###', '.#.', '.#.', '.#.', '.#.'],
+}
+
+def small_word(word):
+    rows = []
+    for y in range(5):
+        rows.append('.'.join(SMALL_FONT[ch][y] for ch in word))
+    return rows
+
+def centered(rows, width):
+    out = []
+    for r in rows:
+        left = (width - len(r)) // 2
+        out.append('.' * left + r + '.' * (width - len(r) - left))
+    return out
+
+_shift_word = small_word('SHIFT')
+_shift_arrow = ['...#...', '..#.#..', '.#...#.', '###.###', '..#.#..', '..###..']
+
+FINE_GLYPHS = {
+    'SHIFT': centered(_shift_arrow, len(_shift_word[0])) + ['.' * len(_shift_word[0])] * 2 + _shift_word,
+    # マウス。左のボタンだけ塗りつぶして「左クリック」と分かるようにする
+    'CLICK': [
+        '..###.###..',
+        '.####.#..#.',
+        '#####.#...#',
+        '#####.#...#',
+        '#####.#...#',
+        '###########',
+        '#.........#',
+        '#.........#',
+        '#.........#',
+        '#.........#',
+        '.#.......#.',
+        '..#######..',
+    ],
+}
 
 # ------------------------------------------------------------ 看板（ステージに置く物）
 #
@@ -231,17 +282,20 @@ def sign(lit, glyph='Z', pressed=False, flip=False):
         px = im.load()
         screen_x = S - SCREEN_X - SCREEN_W
 
-    rows = GLYPHS[glyph]
-    gw, gh = len(rows[0]) * GLYPH_SCALE, len(rows) * GLYPH_SCALE
+    if glyph in FINE_GLYPHS:
+        rows, scale = FINE_GLYPHS[glyph], 1
+    else:
+        rows, scale = GLYPHS[glyph], GLYPH_SCALE
+    gw, gh = len(rows[0]) * scale, len(rows) * scale
     ox = screen_x + (SCREEN_W - gw) // 2
     oy = SCREEN_Y + (SCREEN_H - gh) // 2 + (1 if pressed else 0)
     for gy, line in enumerate(rows):
         for gx, ch in enumerate(line):
             if ch != '#':
                 continue
-            for dy in range(GLYPH_SCALE):
-                for dx in range(GLYPH_SCALE):
-                    px[ox + gx * GLYPH_SCALE + dx, oy + gy * GLYPH_SCALE + dy] = c['ink'] + (255,)
+            for dy in range(scale):
+                for dx in range(scale):
+                    px[ox + gx * scale + dx, oy + gy * scale + dy] = c['ink'] + (255,)
 
     return pixel.add_outline(im)
 
@@ -251,8 +305,9 @@ if __name__ == '__main__':
         for col, glyph in enumerate(GLYPH_ORDER):
             sheet.paste(sign(lit, glyph, pressed, flip), (col * S, row * S))
     pixel.save(sheet, 'tile_tutorial.png')
-    pixel.save(sign(True, 'Z'), 'tile_tutorial_icon.png')
-    frames = [sign(False, 'Z'), sign(True, 'Z'), sign(True, 'X'), sign(True, 'DOWN', flip=True), sign(True, 'SHIFT')]
+    # パレットのアイコンは、置いたときの中身（ダッシュ＝左クリック）と同じにする
+    pixel.save(sign(True, 'CLICK'), 'tile_tutorial_icon.png')
+    frames = [sign(False, 'Z'), sign(True, 'Z'), sign(True, 'X'), sign(True, 'DOWN', flip=True), sign(True, 'SHIFT'), sign(False, 'SHIFT'), sign(True, 'CLICK'), sign(False, 'CLICK')]
 
     # 板：デモ版の行き止まり（DemoWallComponent）の吹き出しで使う。
     # 角を 3 ドット落とした 9 × 9 を作り、角 4 × 4・辺・真ん中 1 ドットに切る

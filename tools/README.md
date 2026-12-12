@@ -47,7 +47,7 @@ python tools/gen_hidden_cracked.py  # ひび入りの隠しブロック（見た
 | `gen_spike.py` | `tile_spike.png` と上下左右の4方向 |
 | `gen_spring.py` | `tile_spring.png`（3 コマ：待機・伸びきり・戻りかけ）と JSON、パレット用の `tile_spring_icon.png` |
 | `gen_dash_orb.py` | `tile_dash_orb.png`（4 コマ：光が脈打つ）と JSON、パレット用の `tile_dash_orb_icon.png`、台座の `tile_dash_shrine.png` |
-| `gen_tutorial.py` | 看板 `tile_tutorial.png`（横：キーの文字 44 種、縦：消えている／点いている／押し込み × 左右反転）とアイコン、板を 9 つに切った `ui_tutorial_panel_*.png`、キーを 3 つに切った `ui_keycap_l/m/r.png`、点と棒 `ui_mark_tap/hold.png` |
+| `gen_tutorial.py` | 看板 `tile_tutorial.png`（横：キーの文字 45 種、縦：消えている／点いている／押し込み × 左右反転）とアイコン、板を 9 つに切った `ui_tutorial_panel_*.png`、キーを 3 つに切った `ui_keycap_l/m/r.png`、点と棒 `ui_mark_tap/hold.png` |
 | `gen_ghost_cyan.py` | `player/player_ghost_c.png`、`look2/player/dango_ghost_c.png`（白い残像の 4 段階を水色の 4 段階に置き換える。`build_fox.py` を走らせ直すとキツネの絵が全部変わってしまうので、別にしてある） |
 | `gen_objects.py` | `flag.png`、`flag_wave.png`、`tile_goal.png`、`tile_boost.png` |
 | `gen_platform2.py` | `tile_falling.png`、`tile_oneway.png`、`flag_wave_dark.png`、`fx_ring.png`、`fx_spark.png` |
