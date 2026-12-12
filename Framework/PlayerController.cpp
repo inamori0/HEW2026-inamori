@@ -1665,7 +1665,10 @@ void PlayerController::UpdateCrouch()
 		keyboard->KeyIsPressed(KEY_DOWN_ARROW) ||
 		Gamepad::Get().IsDownPressed();
 
+	// 見た目２にはしゃがみが無い（スライディングと合わせて外した）。
+	// しゃがんでいる途中で見た目２に切り替わっても、下の「立ち上がる」側で元に戻る
 	const bool canCrouch =
+		Look::current != 2 &&
 		isDownPressed &&
 		isGrounded &&
 		!isDashing &&
@@ -1967,7 +1970,9 @@ void PlayerController::HandleSlideInput()
 	// 仕様書 第9章：地上でダッシュ中のときだけ出せる
 	// 丸まっている間はスライディングしない。
 	// どちらも当たり判定を差し替えるので、重なると「戻す形」が食い違う
-	if (!isSlideTriggered ||
+	// 見た目２にはスライディングが無い（しゃがみと合わせて外した）
+	if (Look::current == 2 ||
+		!isSlideTriggered ||
 		isSliding || !isDashing || !isGrounded || isDead || isRolled)
 	{
 		return;
