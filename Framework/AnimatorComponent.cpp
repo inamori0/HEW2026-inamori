@@ -226,6 +226,14 @@ void AnimatorComponent::SetFlipX(const bool inFlip) const
 	}
 }
 
+void AnimatorComponent::SetTint(const DirectX::XMFLOAT4& color) const
+{
+	for (auto& entry : animations)
+	{
+		entry.second.spriteRenderer->tint = color;
+	}
+}
+
 void AnimatorComponent::SetFlipY(const bool inFlip) const
 {
 	for (auto& entry : animations)

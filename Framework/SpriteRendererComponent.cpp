@@ -40,7 +40,7 @@ void SpriteRendererComponent::Render() const
 {
     MaterialComponent* comp = owner->GetComponent<MaterialComponent>();
     comp->Bind(renderer);
-    renderer.SetSpriteFlip(flipX, flipY);
+    renderer.SetSpriteFlip(flipX, flipY, tint);
     renderer.SetEnableScreenSpace(isInScreenSpace);
 
     for (auto& mesh : owner->GetMeshes())

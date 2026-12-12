@@ -66,6 +66,9 @@ public:
 	void SetFlipX(bool inFlip) const;
 	void SetFlipY(bool inFlip) const;
 
+	// 全部のアニメーションの絵の色を、color（xyz）へ強さ w だけ寄せる。w が 0 で元の色
+	void SetTint(const DirectX::XMFLOAT4& color) const;
+
 	void SetEnableScreenSpace(const bool enabled);
 	bool IsScreenSpaceEnabled() const
 	{

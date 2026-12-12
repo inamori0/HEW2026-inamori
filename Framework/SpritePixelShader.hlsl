@@ -12,6 +12,9 @@ cbuffer SpriteData : register(b3)
     int flipX;
     int flipY;
     float2 padding;
+    // 色を寄せる先（rgb）と、寄せる強さ（a、0 で元の色のまま）。
+    // ダッシュ中のプレイヤーを青っぽく・ドリフト中を紫っぽくするのに使う（PlayerController::UpdateDashTint）
+    float4 tint;
 }
 
 float4 main(float2 uv : TEXCOORD) : SV_TARGET
@@ -31,5 +34,6 @@ float4 main(float2 uv : TEXCOORD) : SV_TARGET
 
     float4 result = tex.Sample(sam, finalUV);
     clip(result.a - 0.1f);
+    result.rgb = lerp(result.rgb, tint.rgb, tint.a);
     return result;
 } 

@@ -19,6 +19,8 @@ struct SpriteData
 	int flipX;
 	int flipY;
 	float padding[2];
+	// 色を寄せる先と強さ（SpritePixelShader.hlsl の tint と同じ並び）
+	DirectX::XMFLOAT4 tint;
 };
 
 class Renderer
@@ -62,7 +64,8 @@ public:
 
 	void SetDepthEnabled(bool enabled);
 	void SetAlphaEnabled(bool enabled);
-	void SetSpriteFlip(bool flipX, bool flipY);
+	// tint は色を寄せる先（xyz）と強さ（w）。描くたびに毎回渡すので、前の絵の色が残ることはない
+	void SetSpriteFlip(bool flipX, bool flipY, const DirectX::XMFLOAT4& tint = { 0.f, 0.f, 0.f, 0.f });
 	void SetView(DirectX::XMMATRIX inView);
 
 	void Set3DMode();

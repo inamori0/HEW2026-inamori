@@ -375,6 +375,10 @@ private:
 	// ダッシュの切り返し（慣性で滑っている間）に、足もとから砂ぼこりを 1 つ出す
 	void SpawnTurnDust();
 
+	// ダッシュ中・ドリフト中の体の色（UpdateDashTint）。xyz が寄せる色、w が強さ
+	void UpdateDashTint(float deltaTime);
+	DirectX::XMFLOAT4 dashTint = { 0.f, 0.f, 0.f, 0.f };
+
 	// 前のフレームで切り返し中だったか。切り返しに入った瞬間に音を鳴らすのに使う
 	bool wasTurningOnGround = false;
 

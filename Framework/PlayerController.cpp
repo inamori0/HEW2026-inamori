@@ -851,6 +851,9 @@ void PlayerController::Update(float deltaTime)
 		rb->Wake();
 	}
 
+	// 下の処理には途中で抜ける所が多い（死亡中・クリア演出中など）ので、色はいちばん先に決める
+	UpdateDashTint(deltaTime);
+
 	//プレイヤーの足元を記録
 	auto* playerCollider = owner->GetComponent<BoxCollider2D>();
 	if (playerCollider != nullptr)
@@ -1468,6 +1471,46 @@ void PlayerController::UpdateDeathState()
 }
 
 // 死んだ場所で弾ける破片。数は少なめにしてある
+// ダッシュ中は体を少し青っぽく、ドリフト中は紫っぽくする。残像（AfterImageComponent）の色に合わせ、
+// 本体を見ているだけでも「今ダッシュしている／滑っている」と分かるようにする。
+// ぱっと切り替えるとちらつくので、0.06 秒ほどかけて寄せる
+void PlayerController::UpdateDashTint(const float deltaTime)
+{
+	if (anim == nullptr)
+	{
+		return;
+	}
+
+	// 残像の水色（gen_ghost_cyan.py の CYAN_RAMP）と紫に近い色。強さは「ちょっと」色が乗る程度
+	DirectX::XMFLOAT4 target = { 0.f, 0.f, 0.f, 0.f };
+
+	if (!isDead && IsDrifting())
+	{
+		target = { 0.62f, 0.36f, 0.95f, 0.38f };
+	}
+	else if (!isDead && isDashing)
+	{
+		target = { 0.30f, 0.70f, 0.95f, 0.30f };
+	}
+
+	// 色が消えていく間は色そのものは保ち、強さだけを下げる（黒に寄って見えないように）
+	if (target.w <= 0.f)
+	{
+		target.x = dashTint.x;
+		target.y = dashTint.y;
+		target.z = dashTint.z;
+	}
+
+	const float rate = 1.f - std::exp(-(std::max)(deltaTime, 0.f) / 0.06f);
+
+	dashTint.x += (target.x - dashTint.x) * rate;
+	dashTint.y += (target.y - dashTint.y) * rate;
+	dashTint.z += (target.z - dashTint.z) * rate;
+	dashTint.w += (target.w - dashTint.w) * rate;
+
+	anim->SetTint(dashTint);
+}
+
 void PlayerController::SpawnTurnDust()
 {
 	Scene* scene = owner->GetContext().gameScene;

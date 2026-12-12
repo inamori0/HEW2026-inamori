@@ -38,6 +38,9 @@ public:
 	bool flipX = false;
 	bool flipY = false;
 
+	// 色を寄せる先（xyz）と強さ（w）。w が 0 なら元の色のまま
+	DirectX::XMFLOAT4 tint = { 0.f, 0.f, 0.f, 0.f };
+
 	bool isInScreenSpace = false;
 
 	DirectX::XMFLOAT2 tiling = { 1.f, 1.f };

@@ -202,13 +202,14 @@ void Renderer::SetAlphaEnabled(bool enabled)
 	pContext->OMSetBlendState(enabled ? pBlendAlpha.Get() : pBlendOff.Get(), nullptr, 0xFFFFFFFF);
 }
 
-void Renderer::SetSpriteFlip(bool flipX, bool flipY)
+void Renderer::SetSpriteFlip(bool flipX, bool flipY, const DirectX::XMFLOAT4& tint)
 {
 	D3D11_MAPPED_SUBRESOURCE msr;
 	pContext->Map(pCBSpriteData.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &msr);
 	SpriteData* data = reinterpret_cast<SpriteData*>(msr.pData);
 	data->flipX = flipX ? 1 : 0;
 	data->flipY = flipY ? 1 : 0;
+	data->tint = tint;
 
 	pContext->Unmap(pCBSpriteData.Get(), 0);
 }
