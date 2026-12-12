@@ -3041,6 +3041,9 @@ void EditorUI::DrawPrefabPalette(Scene& scene, const Camera2D& camera)
 		{ "goal",                "ゴール",         L"../../assets/tile_goal.png",      false },
 		{ "start_point",         "スタート地点",   L"../../assets/tile_start.png",     false },
 		{ "demo_wall",           "デモ版の行き止まり", L"../../assets/tile_demo_wall.png", true },
+		{ "key",                 "鍵",             L"../../assets/tile_key.png",       false },
+		// 扉は縦に積んで使うので、ドラッグで並べられるようにする
+		{ "door",                "扉（鍵で開く）", L"../../assets/tile_door.png",      true },
 	};
 
 	// 絵を読み込むための Renderer を、シーンの中のオブジェクトから借りる

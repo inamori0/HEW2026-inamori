@@ -26,6 +26,8 @@
 #include "WarpComponent.h"
 #include "GoalComponent.h"
 #include "StartPointComponent.h"
+#include "KeyComponent.h"
+#include "DoorComponent.h"
 #include "StaminaComponent.h"
 #include "AccelerationDeviceComponent.h"
 #include "SpringComponent.h"
@@ -866,6 +868,73 @@ void RegisterPrefabs()
 				*object.GetTransform());
 
 			object.AddComponent<DemoWallComponent>();
+		});
+
+	// 鍵（1 マス）。触れると拾い、プレイヤーについてくる（KeyComponent）
+	PrefabRegistry::Instance().Register("key", [](GameObject& object)
+		{
+			object.SetName("Key");
+
+			auto& anim =
+				object.AddComponent<AnimatorComponent>(object.GetRenderer());
+			anim.SetRenderLayer(RenderLayer::Default);
+			// ついてくるときにプレイヤーの後ろに見えるよう、プレイヤー（0）より奥
+			anim.SetSortOrder(-1);
+			anim.SetStatic(L"../../assets/tile_key.png");
+			object.GetTransform()->SetScale({ 64.0f, 64.0f, 1.0f });
+
+			auto& keyRb = object.AddComponent<Rigidbody2DComponent>(*object.GetTransform(), 1.0f);
+			keyRb.SetGravity(0.0f);
+			keyRb.SetIsStatic(true);
+
+			// 当たり判定は鍵の絵のあたり（トリガー）。絵は横 22 ドット・縦 14 ドットほど（32 ドット中）。
+			// 触れたつもりで拾えないことが無いよう、横 0.35・縦 0.3 マスと絵より少し広め
+			object.AddComponent<BoxCollider2D>(
+				DirectX::XMFLOAT2(0.35f, 0.3f),
+				DirectX::XMFLOAT2(0.0f, 0.0f),
+				true,	// トリガー
+				*object.GetTransform());
+
+			object.AddComponent<KeyComponent>();
+		});
+
+	// 鍵で開く扉（1 マス、通れない）。鍵を持って触れると、つながった扉ごと消える（DoorComponent）。
+	// 縦に積んで使う
+	PrefabRegistry::Instance().Register("door", [](GameObject& object)
+		{
+			object.SetName("Door");
+
+			// 壁として扱う（地形と同じく、乗ったり壁に張り付いたりできる）
+			object.SetTag(ObjectTag::GROUND);
+
+			auto& anim =
+				object.AddComponent<AnimatorComponent>(object.GetRenderer());
+			anim.SetRenderLayer(RenderLayer::Default);
+			anim.SetSortOrder(0);
+			anim.SetStatic(L"../../assets/tile_door.png");
+
+			// 1 マスで完結する絵なので、繰り返しは使わない（壊れる壁と同じ）
+			anim.SetTileSize({ 0.0f, 0.0f });
+
+			object.GetTransform()->SetScale({ 64.0f, 64.0f, 1.0f });
+
+			auto& doorRb = object.AddComponent<Rigidbody2DComponent>(*object.GetTransform(), 1.0f);
+			doorRb.SetGravity(0.0f);
+			doorRb.SetIsStatic(true);
+
+			// 1 マスちょうどの、通れない当たり判定
+			object.AddComponent<BoxCollider2D>(
+				DirectX::XMFLOAT2(0.5f, 0.5f),
+				DirectX::XMFLOAT2(0.0f, 0.0f),
+				false,
+				*object.GetTransform());
+
+			// 消え方は壊れる壁と同じ。プレイヤーの動きでは壊れないようにする
+			auto& doorBreak = object.AddComponent<BreakableObjectComponent>();
+			doorBreak.SetBreakType(BreakableObjectComponent::BreakType::None);
+			doorBreak.SetPieceTexture(L"../../assets/tile_door.png");
+
+			object.AddComponent<DoorComponent>();
 		});
 
 	//加速装置

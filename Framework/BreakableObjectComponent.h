@@ -20,7 +20,8 @@ public:
     enum class BreakType
     {
         Dive,   // 急降下で壊す
-        Boost   // 加速で壊す
+        Boost,  // 加速で壊す
+        None    // プレイヤーの動きでは壊れない。ほかの仕組みから Break() を呼んで消す（鍵の扉）
     };
 
     void SetBreakType(BreakType type)

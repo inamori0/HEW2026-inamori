@@ -550,6 +550,12 @@
     <ClInclude Include="StartPointComponent.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="KeyComponent.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="DoorComponent.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <FxCompile Include="PixelShader.hlsl">

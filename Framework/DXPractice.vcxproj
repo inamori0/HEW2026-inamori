@@ -220,6 +220,8 @@
     <ClInclude Include="TutorialSignComponent.h" />
     <ClInclude Include="DemoWallComponent.h" />
     <ClInclude Include="StartPointComponent.h" />
+    <ClInclude Include="KeyComponent.h" />
+    <ClInclude Include="DoorComponent.h" />
     <ClInclude Include="AnimationSystem.h" />
     <ClInclude Include="AnimatorComponent.h" />
     <ClInclude Include="App.h" />

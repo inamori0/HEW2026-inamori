@@ -235,6 +235,8 @@ if __name__ == '__main__':
         ('tile_goal.png',         WARM,  TEAL, CAP_HI),  # 市松の白い所は白のまま明るく残す
         ('tile_start.png',        TEAL,  TEAL, LINE),    # スタート地点は青緑。桃色のチェックポイント・橙のゴールと見分ける
         ('tile_boost.png',        PEACH, TEAL, LINE),
+        ('tile_key.png',          WARM,  TEAL, LINE),    # 鍵は橙。拾う物なので明るい色にする
+        ('tile_door.png',         PEACH, TEAL, LINE),    # 扉は桃色。壊れる壁（さび色）と見分ける
         # 板（乗る所）は桃色、ばねと土台は青緑。
         # ばねの灰青は少し色味があり、ふつうの境目（0.18）では「色付き」に数えられて桃色と混ざったので 0.35 に上げる
         ('tile_spring.png',       PEACH, TEAL, LINE, 0.35),
