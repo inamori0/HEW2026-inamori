@@ -25,6 +25,7 @@
 #include "DashOrbComponent.h"
 #include "TutorialSignComponent.h"
 #include "DemoWallComponent.h"
+#include "GoalComponent.h"
 
 void GameScene::OnEnter()
 {
@@ -146,6 +147,9 @@ void GameScene::OnDrawUI(TextRenderer& text)
 
 	// デモ版の行き止まりの「今はデモ版だからいけないよ。」
 	DemoWallComponent::DrawSharedUI(text);
+
+	// ゴールに触れたときの「CLEAR!」
+	GoalComponent::DrawClearMessage(text);
 
 	// リトライの暗転もスタミナも、持っているのはプレイヤーだけ（PrefabRegistry の player）。
 	// 以前は全オブジェクトに GetComponent していて、それだけで毎フレーム 1ms ほどかかっていた。

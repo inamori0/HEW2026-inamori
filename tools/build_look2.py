@@ -233,6 +233,7 @@ if __name__ == '__main__':
         ('flag_wave.png',         PEACH, TEAL, LINE),
         ('flag_wave_dark.png',    PEACH, TEAL, LINE),
         ('tile_goal.png',         WARM,  TEAL, CAP_HI),  # 市松の白い所は白のまま明るく残す
+        ('tile_start.png',        TEAL,  TEAL, LINE),    # スタート地点は青緑。桃色のチェックポイント・橙のゴールと見分ける
         ('tile_boost.png',        PEACH, TEAL, LINE),
         # 板（乗る所）は桃色、ばねと土台は青緑。
         # ばねの灰青は少し色味があり、ふつうの境目（0.18）では「色付き」に数えられて桃色と混ざったので 0.35 に上げる

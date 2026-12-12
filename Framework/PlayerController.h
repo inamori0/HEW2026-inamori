@@ -115,6 +115,19 @@ public:
 	// ばねで上へ跳ね上げる。height はその高さ（px）まで上がるように初速を決める
 	void BounceFromSpring(float height);
 
+	// ゴールに触れたときに呼ぶ（GoalComponent）。
+	// クリア演出の間は操作を止め、終わったら暗転して startId のスタート地点へ飛ぶ
+	void BeginGoalClear(int startId);
+
+	bool IsGoalClearing() const
+	{
+		return goalClearTimer > 0.f;
+	}
+
+	// ゴールに触れてから暗転を始めるまでの時間（秒）。
+	// 「CLEAR!」を読んで、クリアした実感を味わえるくらいの長さ
+	static constexpr float goalClearDuration = 1.6f;
+
 	// 立っているときの当たり判定の形。
 	// 丸まり・スライディング・しゃがみの間はコライダーが一時的に別の形なので、
 	// 保存するときはこちらを使う（でないと縮んだ形が保存されてしまう）。
@@ -430,6 +443,13 @@ private:
 	bool HasRoomToUnroll(float& shiftX) const;
 
 	bool isRolled = false;
+
+	// ゴールのクリア演出の残り時間と、終わったら飛ぶスタート地点の番号
+	float goalClearTimer = 0.f;
+	int goalTargetStartId = 0;
+
+	// クリア演出が終わったときに、行き先を復帰地点にして暗転を始める
+	void FinishGoalClear();
 	void HandleSlideMovement(float deltaTime);
 	void EndSlide();
 

@@ -25,6 +25,7 @@
 #include "PlayerAudioComponent.h"
 #include "CheckpointComponent.h"
 #include "WarpComponent.h"
+#include "StartPointComponent.h"
 #include "StaminaComponent.h"
 #include "LookSettings.h"
 
@@ -881,6 +882,26 @@ void PlayerController::Update(float deltaTime)
 	if (retryTransition != nullptr && retryTransition->ConsumeRespawnRequest())
 	{
 		RespawnAtCheckPoint();
+	}
+
+	// ゴールのクリア演出中は操作を受け付けない。
+	// 横には止めるが、縦の速度は残して、空中で触れても床まで落ちるようにする
+	if (goalClearTimer > 0.f)
+	{
+		if (rb != nullptr)
+		{
+			rb->SetVelocity({ 0.f, rb->GetVelocity().y });
+		}
+
+		goalClearTimer -= deltaTime;
+
+		if (goalClearTimer <= 0.f)
+		{
+			goalClearTimer = 0.f;
+			FinishGoalClear();
+		}
+
+		return;
 	}
 
 	//死亡中はspace入力を待つ
@@ -3150,7 +3171,8 @@ void PlayerController::OnCollisionEnter2D(const GameObject& other)
 	// 以前は「とがっている側から入ってきたときだけ」刺さるようにしていた
 	//（横から当たる・裏から乗るのは平気）。分かりにくいので、触れたら死ぬに統一した。
 	// 当たり判定は絵に合わせてあるので（CLAUDE.md の寸法の約束：21/64）、見た目どおりに当たる
-	if (other.GetTag() == ObjectTag::SPIKE)
+	// ゴールのクリア演出中は死なない（演出の途中で針に落ちても、そのまま飛ばす）
+	if (other.GetTag() == ObjectTag::SPIKE && goalClearTimer <= 0.f)
 	{
 		if (rb != nullptr)
 		{
@@ -3717,6 +3739,109 @@ void PlayerController::BounceFromSpring(const float height)
 	if (playerAudio != nullptr)
 	{
 		playerAudio->PlayJump();
+	}
+}
+
+void PlayerController::BeginGoalClear(const int startId)
+{
+	if (isDead || goalClearTimer > 0.f || owner == nullptr)
+	{
+		return;
+	}
+
+	// 復帰の暗転中（死んで戻る途中など）に触れても、二重に始めない
+	if (const auto* retryTransition = owner->GetComponent<RetryTransitionComponent>();
+		retryTransition != nullptr && retryTransition->IsRunning())
+	{
+		return;
+	}
+
+	goalClearTimer = goalClearDuration;
+	goalTargetStartId = startId;
+
+	EndDash();
+
+	if (isSliding)
+	{
+		EndSlide();
+	}
+
+	// クリアの紙吹雪。死んだときの破片（SpawnDeathExplosion）と同じ部品を、上へ噴き上げる向きで使う
+	Scene* scene = owner->GetContext().gameScene;
+
+	if (scene == nullptr)
+	{
+		return;
+	}
+
+	const DirectX::XMFLOAT3 center = owner->GetTransform()->GetPosition();
+
+	// 12 個を、真上を中心に左右 70 度ずつの扇へ広げる。
+	// 横へ広げすぎると壁に埋まって見えるので、上向きにしぼる
+	constexpr int pieceCount = 12;
+	constexpr float spreadRad = 70.f * 3.14159265f / 180.f;
+
+	for (int i = 0; i < pieceCount; ++i)
+	{
+		GameObject* piece = scene->Add2DObject();
+
+		if (piece == nullptr)
+		{
+			continue;
+		}
+
+		piece->SetName("GoalSparkle");
+
+		AnimatorComponent& effectAnim =
+			piece->AddComponent<AnimatorComponent>(piece->GetRenderer());
+
+		effectAnim.SetRenderLayer(RenderLayer::Default);
+		effectAnim.SetSortOrder(12);
+		effectAnim.SetStatic(L"../../assets/break_spark.png");
+
+		piece->GetTransform()->SetScale({ 26.f, 26.f, 1.f });
+		piece->GetTransform()->SetPosition(center);
+
+		const float t = static_cast<float>(i) / static_cast<float>(pieceCount - 1);
+		const float angle = 1.5707963f + (t * 2.f - 1.f) * spreadRad;
+
+		// 1 個おきに速さを変えて、輪ではなく散らばって見えるようにする
+		const float speed = (i % 2 == 0) ? 620.f : 460.f;
+
+		BreakEffectComponent& fx = piece->AddComponent<BreakEffectComponent>();
+		fx.velocity = { std::cos(angle) * speed, std::sin(angle) * speed };
+		fx.SetScaleRange(26.f, 0.f);
+		fx.life = 0.9f;
+		fx.pieceGravity = 1400.f;
+	}
+}
+
+void PlayerController::FinishGoalClear()
+{
+	// 行き先の旗を復帰地点にして、死んだときと同じ暗転で飛ばす。
+	// 暗転が閉じきった瞬間に RespawnAtCheckPoint が呼ばれ、開くときにはもう旗の前にいる。
+	// 旗が見つからない（消した・番号違い）ときは、ゲームの開始位置へ戻す
+	if (const StartPointComponent* start = StartPointComponent::Find(goalTargetStartId))
+	{
+		SetCheckpoint(start->GetSpawnPosition(), start->GetOwner());
+	}
+	else
+	{
+		SetCheckpoint(initialPosition, nullptr);
+	}
+
+	if (speedBoost != nullptr)
+	{
+		speedBoost->ResetBoost();
+	}
+
+	if (auto* retryTransition = owner->GetComponent<RetryTransitionComponent>())
+	{
+		retryTransition->Begin();
+	}
+	else
+	{
+		RespawnAtCheckPoint();
 	}
 }
 

@@ -3,7 +3,9 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <format>
 #include <string>
+#include <vector>
 
 #include <imgui.h>
 
@@ -33,6 +35,8 @@
 #include "DashOrbComponent.h"
 #include "SceneLayout.h"
 #include "TutorialSignComponent.h"
+#include "GoalComponent.h"
+#include "StartPointComponent.h"
 
 namespace
 {
@@ -1444,6 +1448,94 @@ void EditorUI::DrawInspector(Scene& scene)
 		}
 	}
 
+	// スタート地点の旗：番号。ゴールの「行き先」とこの番号で対応づける
+	if (auto* start = selectedObjRef.GetComponent<StartPointComponent>())
+	{
+		if (ImGui::CollapsingHeader("スタート地点", ImGuiTreeNodeFlags_DefaultOpen))
+		{
+			ImGui::DragInt("番号", &start->id, 0.1f, 1, 99);
+
+			// 同じ番号の旗が 2 本あると、ゴールがどちらへ飛ぶか分からなくなるので知らせる
+			int sameCount = 0;
+
+			for (const StartPointComponent* other : StartPointComponent::All())
+			{
+				if (other->id == start->id)
+				{
+					++sameCount;
+				}
+			}
+
+			if (sameCount > 1)
+			{
+				ImGui::TextColored({ 1.f, 0.5f, 0.4f, 1.f }, "同じ番号の旗がほかにもある");
+			}
+
+			// カメラはエリアの中しか映さないので、エリアの外の旗へ飛ぶと画面にプレイヤーが映らない
+			const DirectX::XMFLOAT3 position = selectedObjRef.GetTransform()->GetPosition();
+
+			if (StageAreas::Count() > 0 && StageAreas::FindIndex(position.x, position.y) < 0)
+			{
+				ImGui::TextColored({ 1.f, 0.5f, 0.4f, 1.f }, "エリアの外にある（飛んでもカメラが追えない）");
+			}
+
+			ImGui::TextDisabled("ゴールの「行き先」でこの番号を選ぶと、クリア後ここへ飛ぶ");
+		}
+	}
+
+	// ゴール：クリア演出のあとに飛ぶスタート地点
+	if (auto* goal = selectedObjRef.GetComponent<GoalComponent>())
+	{
+		if (ImGui::CollapsingHeader("ゴール", ImGuiTreeNodeFlags_DefaultOpen))
+		{
+			// 置いてあるスタート地点の旗から選ぶ。番号を打たせるより間違えにくい
+			std::vector<int> ids;
+
+			for (const StartPointComponent* start : StartPointComponent::All())
+			{
+				ids.push_back(start->id);
+			}
+
+			std::ranges::sort(ids);
+			ids.erase(std::unique(ids.begin(), ids.end()), ids.end());
+
+			const bool hasTarget = std::ranges::find(ids, goal->targetStartId) != ids.end();
+
+			const std::string preview = hasTarget
+				? std::format("スタート地点 {}", goal->targetStartId)
+				: std::format("{}（旗が無い）", goal->targetStartId);
+
+			if (ImGui::BeginCombo("行き先", preview.c_str()))
+			{
+				for (const int id : ids)
+				{
+					const std::string label = std::format("スタート地点 {}", id);
+
+					if (ImGui::Selectable(label.c_str(), id == goal->targetStartId))
+					{
+						goal->targetStartId = id;
+					}
+				}
+
+				ImGui::EndCombo();
+			}
+
+			if (ids.empty())
+			{
+				ImGui::TextColored({ 1.f, 0.5f, 0.4f, 1.f }, "スタート地点の旗が置かれていない");
+				ImGui::TextDisabled("パレットの「スタート地点」を置く。無いときはゲームの開始位置へ戻る");
+			}
+			else if (!hasTarget)
+			{
+				ImGui::TextColored({ 1.f, 0.5f, 0.4f, 1.f }, "この番号の旗が無い。ゲームの開始位置へ戻る");
+			}
+			else
+			{
+				ImGui::TextDisabled("触れると「CLEAR!」のあと、この旗へ飛ぶ");
+			}
+		}
+	}
+
 	// チュートリアルの看板：向きと、触れたときに出す行（キー・つなぎ・印・説明）
 	if (auto* sign = selectedObjRef.GetComponent<TutorialSignComponent>())
 	{
@@ -2813,6 +2905,7 @@ void EditorUI::DrawPrefabPalette(Scene& scene, const Camera2D& camera)
 		{ "dash_shrine",         "オーブの台座",   L"../../assets/tile_dash_shrine.png", false },
 		{ "tutorial_sign",       "チュートリアル", L"../../assets/tile_tutorial_icon.png", false },
 		{ "goal",                "ゴール",         L"../../assets/tile_goal.png",      false },
+		{ "start_point",         "スタート地点",   L"../../assets/tile_start.png",     false },
 		{ "demo_wall",           "デモ版の行き止まり", L"../../assets/tile_demo_wall.png", true },
 	};
 

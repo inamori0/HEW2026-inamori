@@ -17,6 +17,8 @@
 #include "SpeedBoostComponent.h"
 #include "Rigidbody2DComponent.h"
 #include "WarpComponent.h"
+#include "GoalComponent.h"
+#include "StartPointComponent.h"
 #include "FallingFloorComponent.h"
 #include "SpringComponent.h"
 #include "LookSettings.h"
@@ -314,6 +316,17 @@ namespace
 				Float3ToJson(warp->GetTargetPosition());
 
 			entry["warpSettings"] = std::move(warpSettings);
+		}
+
+		// スタート地点の番号と、ゴールの行き先（スタート地点の番号）
+		if (const StartPointComponent* start = obj.GetComponent<StartPointComponent>())
+		{
+			entry["startPointSettings"] = { { "id", start->id } };
+		}
+
+		if (const GoalComponent* goal = obj.GetComponent<GoalComponent>())
+		{
+			entry["goalSettings"] = { { "targetStartId", goal->targetStartId } };
 		}
 
 		// チュートリアルの看板の中身（左右の反転と、行ごとに キー・つなぎ・点か棒・説明）
@@ -788,6 +801,26 @@ namespace
 				{
 					warp->SetTargetPosition(targetPosition);
 				}
+			}
+		}
+
+		// スタート地点の番号。書いていなければ、置いたときに自動で振った番号のまま
+		if (StartPointComponent* start = obj->GetComponent<StartPointComponent>())
+		{
+			if (const auto it = entry.find("startPointSettings");
+				it != entry.end() && it->is_object())
+			{
+				start->id = it->value("id", start->id);
+			}
+		}
+
+		// ゴールの行き先。書いていない（この仕組みより前に置いた）ゴールは 1 番へ飛ぶ
+		if (GoalComponent* goal = obj->GetComponent<GoalComponent>())
+		{
+			if (const auto it = entry.find("goalSettings");
+				it != entry.end() && it->is_object())
+			{
+				goal->targetStartId = it->value("targetStartId", goal->targetStartId);
 			}
 		}
 
@@ -1328,6 +1361,8 @@ bool SceneLayout::HasObjectSettings(const GameObject& obj)
 		obj.GetComponent<FallingFloorComponent>() != nullptr ||
 		obj.GetComponent<SpringComponent>() != nullptr ||
 		obj.GetComponent<WarpComponent>() != nullptr ||
+		obj.GetComponent<StartPointComponent>() != nullptr ||
+		obj.GetComponent<GoalComponent>() != nullptr ||
 		obj.GetComponent<TutorialSignComponent>() != nullptr;
 }
 

@@ -25,6 +25,7 @@
 #include "PlayerAudioComponent.h"
 #include "WarpComponent.h"
 #include "GoalComponent.h"
+#include "StartPointComponent.h"
 #include "StaminaComponent.h"
 #include "AccelerationDeviceComponent.h"
 #include "SpringComponent.h"
@@ -680,6 +681,26 @@ void RegisterPrefabs()
 				*object.GetTransform());
 
 			object.AddComponent<GoalComponent>();
+		});
+
+	// スタート地点の旗（1 マス）。ゴールに触れたあと、クリア演出が終わるとここへ飛ぶ。
+	// 絵は tools/gen_start_flag.py。触れても何も起きない目印なので、当たり判定は持たない
+	PrefabRegistry::Instance().Register("start_point", [](GameObject& object)
+		{
+			object.SetName("StartPoint");
+
+			auto& anim =
+				object.AddComponent<AnimatorComponent>(object.GetRenderer());
+			anim.SetRenderLayer(RenderLayer::Default);
+
+			// チェックポイントの旗と同じ並び（プレイヤーより奥）
+			anim.SetSortOrder(1);
+			anim.SetStatic(L"../../assets/tile_start.png");
+
+			// 1 マス（64px）にそろえる
+			object.GetTransform()->SetScale({ 64.0f, 64.0f, 1.0f });
+
+			object.AddComponent<StartPointComponent>();
 		});
 
 
