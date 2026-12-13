@@ -284,12 +284,13 @@ namespace
 			entry["collider"] = std::move(collider);
 		}
 
-		// 針の罠の設定を保存する（全ての罠で共有）
-		if (obj.GetComponent<SpikeTrapComponent>() != nullptr)
+		// 針の罠の設定を保存する（同じ種類の罠で共有。ふつうと速いで別々）
+		if (const SpikeTrapComponent* trap = obj.GetComponent<SpikeTrapComponent>())
 		{
+			const SpikeTrapComponent::Settings& settings = trap->GetSettings();
 			nlohmann::ordered_json trapSettings;
-			trapSettings["triggerDelay"] = Round3(SpikeTrapComponent::triggerDelay);
-			trapSettings["stayDuration"] = Round3(SpikeTrapComponent::stayDuration);
+			trapSettings["triggerDelay"] = Round3(settings.triggerDelay);
+			trapSettings["stayDuration"] = Round3(settings.stayDuration);
 			entry["spikeTrapSettings"] = std::move(trapSettings);
 		}
 
@@ -750,19 +751,24 @@ namespace
 		}
 
 		// 保存された落ちる床の設定を復元する。
-		// 保存された針の罠の設定を復元する
-		if (const auto trapIt = entry.find("spikeTrapSettings");
-			trapIt != entry.end() && trapIt->is_object() &&
-			obj->GetComponent<SpikeTrapComponent>() != nullptr)
-		{
-			if (const auto it = trapIt->find("triggerDelay"); it != trapIt->end() && it->is_number())
-			{
-				SpikeTrapComponent::triggerDelay = it->get<float>();
-			}
+		// 保存された針の罠の設定を復元する。どちらの種類の設定に入れるかは、罠自身が知っている
+		const auto trapIt = entry.find("spikeTrapSettings");
 
-			if (const auto it = trapIt->find("stayDuration"); it != trapIt->end() && it->is_number())
+		if (trapIt != entry.end() && trapIt->is_object())
+		{
+			if (const SpikeTrapComponent* trap = obj->GetComponent<SpikeTrapComponent>())
 			{
-				SpikeTrapComponent::stayDuration = it->get<float>();
+				SpikeTrapComponent::Settings& settings = trap->GetSettings();
+
+				if (const auto it = trapIt->find("triggerDelay"); it != trapIt->end() && it->is_number())
+				{
+					settings.triggerDelay = it->get<float>();
+				}
+
+				if (const auto it = trapIt->find("stayDuration"); it != trapIt->end() && it->is_number())
+				{
+					settings.stayDuration = it->get<float>();
+				}
 			}
 		}
 

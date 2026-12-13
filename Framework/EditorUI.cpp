@@ -1722,18 +1722,24 @@ void EditorUI::DrawInspector(Scene& scene)
 	}
 
 	// 針の罠ブロック
-	if (selectedObjRef.GetComponent<SpikeTrapComponent>() != nullptr)
+	if (const auto* trap = selectedObjRef.GetComponent<SpikeTrapComponent>())
 	{
-		if (ImGui::CollapsingHeader("針の罠", ImGuiTreeNodeFlags_DefaultOpen))
+		if (ImGui::CollapsingHeader(
+			trap->IsFast() ? "針の罠（速い）" : "針の罠",
+			ImGuiTreeNodeFlags_DefaultOpen))
 		{
+			SpikeTrapComponent::Settings& settings = trap->GetSettings();
+
 			ImGui::DragFloat(
 				"踏んでから針が出るまで（秒）",
-				&SpikeTrapComponent::triggerDelay, 0.01f, 0.f, 5.f);
+				&settings.triggerDelay, 0.01f, 0.f, 5.f);
 			ImGui::DragFloat(
 				"針が出ている時間（秒）",
-				&SpikeTrapComponent::stayDuration, 0.05f, 0.f, 10.f);
+				&settings.stayDuration, 0.05f, 0.f, 10.f);
 
-			ImGui::TextDisabled("置いてある針の罠全部に効く");
+			ImGui::TextDisabled(trap->IsFast()
+				? "置いてある速い罠全部に効く（ふつうの罠は別）"
+				: "置いてあるふつうの罠全部に効く（速い罠は別）");
 		}
 	}
 
@@ -3050,6 +3056,28 @@ void EditorUI::DrawPrefabPalette(Scene& scene, const Camera2D& camera)
 {
 	(void)camera;
 
+	// 1 つの項目の中で選べる見た目の違い（隠しブロックの「ふつう／ひび」など）。
+	// 種類ごとに項目を並べるとパレットが長くなり、似たものを探しにくいので、
+	// パレットには 1 つだけ出し、選んだあとに見た目を選ぶ
+	struct PaletteVariant
+	{
+		const char* prefabName;
+		const char* label;
+		const wchar_t* iconPath;
+	};
+
+	static const PaletteVariant hiddenBlockVariants[] =
+	{
+		{ "hidden_block",         "ふつう", L"../../assets/tile_hidden.png" },
+		{ "hidden_block_cracked", "ひび",   L"../../assets/tile_hidden_cracked.png" },
+	};
+
+	static const PaletteVariant spikeTrapVariants[] =
+	{
+		{ "spike_trap",      "ふつう", L"../../assets/tile_spike_trap.png" },
+		{ "spike_trap_fast", "速い",   L"../../assets/tile_spike_trap_fast.png" },
+	};
+
 	// パレットに並べるもの。ここに書いたものだけが出る
 	struct PaletteEntry
 	{
@@ -3057,6 +3085,10 @@ void EditorUI::DrawPrefabPalette(Scene& scene, const Camera2D& camera)
 		const char* label;
 		const wchar_t* iconPath;
 		bool isRect;   // true：ドラッグした範囲に 1 つ置く（地形用）
+
+		// 見た目を選べる項目だけ。prefabName・iconPath は使わず、選んでいる見た目のものを使う
+		const PaletteVariant* variants = nullptr;
+		int variantCount = 0;
 	};
 
 	static const PaletteEntry entries[] =
@@ -3065,13 +3097,14 @@ void EditorUI::DrawPrefabPalette(Scene& scene, const Camera2D& camera)
 		{ "one_way_platform",    "片方向足場",     L"../../assets/tile_oneway.png",    true  },
 		{ "falling_floor",       "消える床",       L"../../assets/tile_falling.png",   true  },
 		{ "breakable_wall",      "壊れる壁",       L"../../assets/tile_breakable.png", true  },
-		{ "hidden_block",        "隠しブロック",   L"../../assets/tile_hidden.png",    true  },
-		{ "hidden_block_cracked", "隠しブロック（ひび）", L"../../assets/tile_hidden_cracked.png", true },
+		{ "hidden_block",        "隠しブロック",   L"../../assets/tile_hidden.png",    true,
+			hiddenBlockVariants, IM_ARRAYSIZE(hiddenBlockVariants) },
 		{ "spike",               "針（床）",       L"../../assets/tile_spike.png",       true  },
 		{ "spike_down",          "針（天井）",     L"../../assets/tile_spike_down.png",  true  },
 		{ "spike_right",         "針（右向き）",   L"../../assets/tile_spike_right.png", true  },
 		{ "spike_left",          "針（左向き）",   L"../../assets/tile_spike_left.png",  true  },
-		{ "spike_trap",          "針の罠",         L"../../assets/tile_spike_trap.png",  true  },
+		{ "spike_trap",          "針の罠",         L"../../assets/tile_spike_trap.png",  true,
+			spikeTrapVariants, IM_ARRAYSIZE(spikeTrapVariants) },
 		{ "checkpoint",          "旗（復帰地点）", L"../../assets/flag.png",           false },
 		{ "acceleration_device", "加速装置",       L"../../assets/tile_boost.png",     false },
 		// アイコンは待機の 1 コマ（tile_spring.png は 3 コマ横並びなので、そのままだと潰れて見える）
@@ -3172,17 +3205,48 @@ void EditorUI::DrawPrefabPalette(Scene& scene, const Camera2D& camera)
 
 		ImGui::Separator();
 
+		// 見た目を選べる項目で、最後に選んだ見た目。項目を選び直したときにそれを使う
+		static int chosenVariants[IM_ARRAYSIZE(entries)] = {};
+
 		for (int i = 0; i < IM_ARRAYSIZE(entries); ++i)
 		{
 			const PaletteEntry& entry = entries[i];
 
 			ImGui::PushID(i);
 
+			// 見た目を選べる項目は、選んでいる見た目のプレハブと絵を使う
+			const char* prefabName = entry.prefabName;
+			const wchar_t* iconPath = entry.iconPath;
+			bool isSelected = false;
+
+			if (entry.variants != nullptr)
+			{
+				const std::string& current = entry.isRect ? rectPrefab : brushPrefab;
+
+				for (int v = 0; v < entry.variantCount; ++v)
+				{
+					if (current == entry.variants[v].prefabName)
+					{
+						isSelected = true;
+						chosenVariants[i] = v;
+					}
+				}
+
+				prefabName = entry.variants[chosenVariants[i]].prefabName;
+				iconPath = entry.variants[chosenVariants[i]].iconPath;
+			}
+			else
+			{
+				isSelected = entry.isRect
+					? rectPrefab == entry.prefabName
+					: brushPrefab == entry.prefabName;
+			}
+
 			// ゲーム中と同じ絵を並べる
 			if (renderer != nullptr)
 			{
 				ID3D11ShaderResourceView* icon =
-					TextureCache::Load(*renderer, entry.iconPath);
+					TextureCache::Load(*renderer, iconPath);
 
 				if (icon != nullptr)
 				{
@@ -3194,26 +3258,67 @@ void EditorUI::DrawPrefabPalette(Scene& scene, const Camera2D& camera)
 				}
 			}
 
-			const bool isSelected = entry.isRect
-				? rectPrefab == entry.prefabName
-				: brushPrefab == entry.prefabName;
+			// 置くものを選ぶ（選んでいたら放す）。見た目を選び直すときにも使う
+			const auto choosePrefab = [&](const char* name, const bool deselect)
+				{
+					if (entry.isRect)
+					{
+						CancelBrush();
+						isRectEraser = false;
+						rectPrefab = deselect ? std::string{} : name;
+						isRectDragging = false;
+					}
+					else
+					{
+						CancelRectTool();
+						isEraser = false;
+						brushPrefab = deselect ? std::string{} : name;
+						hasPaintedCell = false;
+					}
+				};
 
 			if (ImGui::Selectable(entry.label, isSelected, 0, ImVec2(0.f, iconSize)))
 			{
-				if (entry.isRect)
+				choosePrefab(prefabName, isSelected);
+			}
+
+			// 選んでいる間だけ、その下に見た目の選択肢を出す
+			if (entry.variants != nullptr && isSelected)
+			{
+				constexpr float variantIconSize = 24.f;
+
+				ImGui::Indent();
+
+				for (int v = 0; v < entry.variantCount; ++v)
 				{
-					CancelBrush();
-					isRectEraser = false;
-					rectPrefab = isSelected ? std::string{} : entry.prefabName;
-					isRectDragging = false;
+					const PaletteVariant& variant = entry.variants[v];
+
+					ImGui::PushID(v);
+
+					if (renderer != nullptr)
+					{
+						if (ID3D11ShaderResourceView* icon =
+							TextureCache::Load(*renderer, variant.iconPath))
+						{
+							ImGui::Image(
+								(ImTextureID)(intptr_t)icon,
+								ImVec2(variantIconSize, variantIconSize));
+
+							ImGui::SameLine();
+						}
+					}
+
+					if (ImGui::Selectable(
+						variant.label, chosenVariants[i] == v, 0, ImVec2(0.f, variantIconSize)))
+					{
+						chosenVariants[i] = v;
+						choosePrefab(variant.prefabName, false);
+					}
+
+					ImGui::PopID();
 				}
-				else
-				{
-					CancelRectTool();
-					isEraser = false;
-					brushPrefab = isSelected ? std::string{} : entry.prefabName;
-					hasPaintedCell = false;
-				}
+
+				ImGui::Unindent();
 			}
 
 			ImGui::PopID();

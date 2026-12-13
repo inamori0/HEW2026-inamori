@@ -354,7 +354,8 @@ void RegisterPrefabs()
 
 	// 針の罠ブロック（1 マス）。乗れる地形で、踏むと予兆のあと上に針が出る（SpikeTrapComponent）。
 	// 絵は tools/gen_spike_trap.py
-	PrefabRegistry::Instance().Register("spike_trap", [](GameObject& object)
+	// ふつうの罠と速い罠は、絵と速さの設定だけが違う
+	const auto setupSpikeTrap = [](GameObject& object, const wchar_t* texture, const bool isFast)
 		{
 			object.SetTag(ObjectTag::GROUND);
 
@@ -362,7 +363,7 @@ void RegisterPrefabs()
 				object.AddComponent<AnimatorComponent>(object.GetRenderer());
 			anim.SetRenderLayer(RenderLayer::Default);
 			anim.SetSortOrder(0);
-			anim.SetStatic(L"../../assets/tile_spike_trap.png");
+			anim.SetStatic(texture);
 			object.GetTransform()->SetScale({ 64.f, 64.f, 1.f });
 
 			auto& trapRb = object.AddComponent<Rigidbody2DComponent>(
@@ -377,7 +378,18 @@ void RegisterPrefabs()
 				false,
 				*object.GetTransform());
 
-			object.AddComponent<SpikeTrapComponent>();
+			object.AddComponent<SpikeTrapComponent>().SetFast(isFast);
+		};
+
+	PrefabRegistry::Instance().Register("spike_trap", [setupSpikeTrap](GameObject& object)
+		{
+			setupSpikeTrap(object, L"../../assets/tile_spike_trap.png", false);
+		});
+
+	// 速く出る針の罠。予兆が短く、絵は黒っぽい鋼に金（ふつうの罠の上位版に見せる）
+	PrefabRegistry::Instance().Register("spike_trap_fast", [setupSpikeTrap](GameObject& object)
+		{
+			setupSpikeTrap(object, L"../../assets/tile_spike_trap_fast.png", true);
 		});
 
 	// 針（天井）。上向きの針を上下にひっくり返したもの

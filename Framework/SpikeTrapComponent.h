@@ -14,7 +14,7 @@
 #include "SpikeComponent.h"
 #include "TransformComponent.h"
 
-// 針の罠ブロック（1 マス、プレハブ spike_trap）。
+// 針の罠ブロック（1 マス、プレハブ spike_trap と、速く出る spike_trap_fast）。
 //
 // ふつうの地形として乗れる。プレイヤーが踏んだ瞬間に予兆が始まり、
 // 少し待ってからブロックの上に針が出てきて、しばらくすると引っ込む。
@@ -27,14 +27,39 @@
 class SpikeTrapComponent : public MonoBehavior
 {
 public:
-	// 調整値は全ての罠で共有する（落ちる床と同じ考え方）
+	// 調整値。同じ種類（見た目）の罠どうしで共有する（落ちる床と同じ考え方）。
+	// ふつうの罠と速い罠で別々に持ち、片方を変えてももう片方は変わらない
+	struct Settings
+	{
+		// プレイヤーが踏んでから、針が出始めるまで（秒）。この間が予兆の演出
+		float triggerDelay;
 
-	// プレイヤーが踏んでから、針が出始めるまで（秒）。この間が予兆の演出。
-	// 0.25 秒だと点滅が 1〜2 回しか見えず気づきにくかったので、0.4 秒にした
-	static inline float triggerDelay = 0.4f;
+		// 針が出きってから、引っ込み始めるまで（秒）
+		float stayDuration;
+	};
 
-	// 針が出きってから、引っ込み始めるまで（秒）
-	static inline float stayDuration = 1.5f;
+	// ふつうの罠。0.25 秒だと点滅が 1〜2 回しか見えず気づきにくかったので、0.4 秒にした
+	static inline Settings normalSettings = { 0.4f, 1.5f };
+
+	// 速い罠。予兆は半分。点滅が 2 回は見える長さ
+	static inline Settings fastSettings = { 0.2f, 1.5f };
+
+	// 速い罠にする。プレハブを作るときに呼ぶ
+	void SetFast(const bool fast)
+	{
+		isFast = fast;
+	}
+
+	bool IsFast() const
+	{
+		return isFast;
+	}
+
+	// この罠が使う調整値（種類ごとに共有）
+	Settings& GetSettings() const
+	{
+		return isFast ? fastSettings : normalSettings;
+	}
 
 	void Update(const float deltaTime) override
 	{
@@ -63,11 +88,12 @@ public:
 			// ・針の先を少しのぞかせて、カタカタ左右に震わせる
 			timer += deltaTime;
 
+			const float triggerDelay = GetSettings().triggerDelay;
 			const float progress = std::min(1.f, timer / (std::max)(triggerDelay, 0.001f));
 			const float rattle = std::sin(timer * rattleSpeed) * rattleAmount;
 
 			SetSpikeRise(warningPeek * progress, rattle);
-			UpdateWarningFlash(progress);
+			UpdateWarningFlash(progress, triggerDelay);
 
 			if (timer >= triggerDelay)
 			{
@@ -93,7 +119,7 @@ public:
 		case State::Out:
 			timer += deltaTime;
 
-			if (timer >= stayDuration)
+			if (timer >= GetSettings().stayDuration)
 			{
 				state = State::Retracting;
 				timer = 0.f;
@@ -148,9 +174,10 @@ private:
 	// 待っている間にのぞかせる割合（1 マスのうち）。針の先 2 割ほど
 	static constexpr float warningPeek = 0.2f;
 
-	// 予兆の点滅。点滅の回数（予兆の間ずっと同じ速さだと単調なので、後ろほど速くする）と色。
-	// 色は針と同じ赤（gen_spike_trap.py の WARN）
-	static constexpr float flashCycles = 4.0f;
+	// 予兆の点滅。1 秒あたりの点滅の回数（予兆の間ずっと同じ速さだと単調なので、後ろほど速くする）と色。
+	// 回数を予兆の長さから決めるのは、速い罠で 4 回を詰め込むとちらつきにしか見えなかったため。
+	// 0.4 秒で 4 回、0.2 秒で 2 回。色は針と同じ赤（gen_spike_trap.py の WARN）
+	static constexpr float flashCyclesPerSecond = 10.0f;
 	static constexpr DirectX::XMFLOAT4 flashColor = { 0xe0 / 255.f, 0x5a / 255.f, 0x4a / 255.f, 0.6f };
 
 	// 予兆で針の先を震わせる速さ（ラジアン毎秒）と幅（px）。落ちる床の揺れと同じくらい
@@ -205,9 +232,10 @@ private:
 
 	// 予兆の点滅。progress は 0〜1（予兆の始まりから終わりまで）。
 	// progress の 2 乗で位相を進めると、終わりに近いほど点滅が速くなる
-	void UpdateWarningFlash(const float progress) const
+	void UpdateWarningFlash(const float progress, const float triggerDelay) const
 	{
-		const float phase = progress * progress * flashCycles;
+		const float cycles = (std::max)(1.f, triggerDelay * flashCyclesPerSecond);
+		const float phase = progress * progress * cycles;
 		const bool isLit = phase - std::floor(phase) < 0.5f;
 
 		SetBlockTint(isLit ? flashColor : DirectX::XMFLOAT4{ 0.f, 0.f, 0.f, 0.f });
@@ -305,4 +333,5 @@ private:
 	State state = State::Idle;
 	float timer = 0.f;
 	GameObject* spike = nullptr;
+	bool isFast = false;
 };
