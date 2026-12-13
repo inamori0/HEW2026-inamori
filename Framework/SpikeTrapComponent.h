@@ -28,8 +28,9 @@ class SpikeTrapComponent : public MonoBehavior
 public:
 	// 調整値は全ての罠で共有する（落ちる床と同じ考え方）
 
-	// プレイヤーが離れてから、針が出始めるまで（秒）
-	static inline float triggerDelay = 0.25f;
+	// プレイヤーが離れてから、針が出始めるまで（秒）。この間が予兆の演出。
+	// 0.25 秒だと点滅が 1〜2 回しか見えず気づきにくかったので、0.4 秒にした
+	static inline float triggerDelay = 0.4f;
 
 	// 針が出きってから、引っ込み始めるまで（秒）
 	static inline float stayDuration = 1.5f;
@@ -62,16 +63,27 @@ public:
 			break;
 
 		case State::Warning:
-			// 出る前に先だけ少しのぞかせて、「来る」と分からせる
+		{
+			// 予兆。出る前に「来る」と分からせる。
+			// ・ブロックが赤く点滅する（だんだん速く）
+			// ・針の先を少しのぞかせて、カタカタ左右に震わせる
 			timer += deltaTime;
-			SetSpikeRise(warningPeek * std::min(1.f, timer / (std::max)(triggerDelay, 0.001f)));
+
+			const float progress = std::min(1.f, timer / (std::max)(triggerDelay, 0.001f));
+			const float rattle = std::sin(timer * rattleSpeed) * rattleAmount;
+
+			SetSpikeRise(warningPeek * progress, rattle);
+			UpdateWarningFlash(progress);
 
 			if (timer >= triggerDelay)
 			{
+				SetBlockTint({ 0.f, 0.f, 0.f, 0.f });
+
 				state = State::Rising;
 				timer = 0.f;
 			}
 			break;
+		}
 
 		case State::Rising:
 			timer += deltaTime;
@@ -118,6 +130,8 @@ public:
 			SetSpikeRise(0.f);
 			spike = nullptr;
 		}
+
+		SetBlockTint({ 0.f, 0.f, 0.f, 0.f });
 	}
 
 private:
@@ -140,6 +154,15 @@ private:
 
 	// 待っている間にのぞかせる割合（1 マスのうち）。針の先 2 割ほど
 	static constexpr float warningPeek = 0.2f;
+
+	// 予兆の点滅。点滅の回数（予兆の間ずっと同じ速さだと単調なので、後ろほど速くする）と色。
+	// 色は針と同じ赤（gen_spike_trap.py の WARN）
+	static constexpr float flashCycles = 4.0f;
+	static constexpr DirectX::XMFLOAT4 flashColor = { 0xe0 / 255.f, 0x5a / 255.f, 0x4a / 255.f, 0.6f };
+
+	// 予兆で針の先を震わせる速さ（ラジアン毎秒）と幅（px）。落ちる床の揺れと同じくらい
+	static constexpr float rattleSpeed = 60.0f;
+	static constexpr float rattleAmount = 2.0f;
 
 	// 針の当たり判定を有効にする出具合。半分以上出たら刺さる。
 	// のぞかせている間（warningPeek）は刺さらない
@@ -187,8 +210,32 @@ private:
 		return false;
 	}
 
-	// 針の出具合を決める。0 で完全に引っ込み（ブロックに隠れる）、1 でブロックの上に出きる
-	void SetSpikeRise(const float rise)
+	// 予兆の点滅。progress は 0〜1（予兆の始まりから終わりまで）。
+	// progress の 2 乗で位相を進めると、終わりに近いほど点滅が速くなる
+	void UpdateWarningFlash(const float progress) const
+	{
+		const float phase = progress * progress * flashCycles;
+		const bool isLit = phase - std::floor(phase) < 0.5f;
+
+		SetBlockTint(isLit ? flashColor : DirectX::XMFLOAT4{ 0.f, 0.f, 0.f, 0.f });
+	}
+
+	void SetBlockTint(const DirectX::XMFLOAT4& color) const
+	{
+		if (owner == nullptr)
+		{
+			return;
+		}
+
+		if (auto* anim = owner->GetComponent<AnimatorComponent>())
+		{
+			anim->SetTint(color);
+		}
+	}
+
+	// 針の出具合を決める。0 で完全に引っ込み（ブロックに隠れる）、1 でブロックの上に出きる。
+	// offsetX は予兆で震わせる分。見た目だけで、この間は当たり判定も切れている
+	void SetSpikeRise(const float rise, const float offsetX = 0.f)
 	{
 		GameObject* target = GetOrCreateSpike();
 
@@ -201,7 +248,7 @@ private:
 		const DirectX::XMFLOAT3 base = owner->GetTransform()->GetPosition();
 		const float tileSize = owner->GetTransform()->GetScale().y;
 
-		target->GetTransform()->SetPosition({ base.x, base.y + tileSize * rise, base.z });
+		target->GetTransform()->SetPosition({ base.x + offsetX, base.y + tileSize * rise, base.z });
 
 		if (auto* anim = target->GetComponent<AnimatorComponent>())
 		{
