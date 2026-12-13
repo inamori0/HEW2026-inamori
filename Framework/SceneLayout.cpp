@@ -21,6 +21,7 @@
 #include "StartPointComponent.h"
 #include "FallingFloorComponent.h"
 #include "SpringComponent.h"
+#include "SpikeTrapComponent.h"
 #include "LookSettings.h"
 #include "TutorialSignComponent.h"
 
@@ -283,7 +284,16 @@ namespace
 			entry["collider"] = std::move(collider);
 		}
 
-		// 落ちる床の設定を保存する。
+		// 針の罠の設定を保存する（全ての罠で共有）
+		if (obj.GetComponent<SpikeTrapComponent>() != nullptr)
+		{
+			nlohmann::ordered_json trapSettings;
+			trapSettings["triggerDelay"] = Round3(SpikeTrapComponent::triggerDelay);
+			trapSettings["stayDuration"] = Round3(SpikeTrapComponent::stayDuration);
+			entry["spikeTrapSettings"] = std::move(trapSettings);
+		}
+
+		// 消える床の設定を保存する。
 		if (const FallingFloorComponent* falling =
 			obj.GetComponent<FallingFloorComponent>())
 		{
@@ -291,10 +301,8 @@ namespace
 			fallingSettings["triggerDelay"] = Round3(falling->triggerDelay);
 			fallingSettings["shakeDuration"] = Round3(falling->shakeDuration);
 			fallingSettings["shakeAmount"] = Round3(falling->shakeAmount);
-			fallingSettings["fallAcceleration"] =
-				Round3(falling->fallAcceleration);
-			fallingSettings["fallMaxSpeed"] = Round3(falling->fallMaxSpeed);
 			fallingSettings["respawnDelay"] = Round3(falling->respawnDelay);
+			fallingSettings["oneWay"] = falling->isOneWay;
 
 			entry["fallingFloorSettings"] = std::move(fallingSettings);
 		}
@@ -742,6 +750,22 @@ namespace
 		}
 
 		// 保存された落ちる床の設定を復元する。
+		// 保存された針の罠の設定を復元する
+		if (const auto trapIt = entry.find("spikeTrapSettings");
+			trapIt != entry.end() && trapIt->is_object() &&
+			obj->GetComponent<SpikeTrapComponent>() != nullptr)
+		{
+			if (const auto it = trapIt->find("triggerDelay"); it != trapIt->end() && it->is_number())
+			{
+				SpikeTrapComponent::triggerDelay = it->get<float>();
+			}
+
+			if (const auto it = trapIt->find("stayDuration"); it != trapIt->end() && it->is_number())
+			{
+				SpikeTrapComponent::stayDuration = it->get<float>();
+			}
+		}
+
 		const auto fallingSettingsIt = entry.find("fallingFloorSettings");
 
 		if (fallingSettingsIt != entry.end() &&
@@ -764,10 +788,14 @@ namespace
 				readFallingFloat("triggerDelay", falling->triggerDelay);
 				readFallingFloat("shakeDuration", falling->shakeDuration);
 				readFallingFloat("shakeAmount", falling->shakeAmount);
-				readFallingFloat(
-					"fallAcceleration", falling->fallAcceleration);
-				readFallingFloat("fallMaxSpeed", falling->fallMaxSpeed);
 				readFallingFloat("respawnDelay", falling->respawnDelay);
+
+				// 以前の JSON にある fallAcceleration / fallMaxSpeed は、落ちなくなったので読まない
+				if (const auto it = fallingSettingsIt->find("oneWay");
+					it != fallingSettingsIt->end() && it->is_boolean())
+				{
+					falling->isOneWay = it->get<bool>();
+				}
 			}
 		}
 
@@ -1367,6 +1395,7 @@ bool SceneLayout::HasObjectSettings(const GameObject& obj)
 	return obj.GetComponent<PlayerController>() != nullptr ||
 		obj.GetComponent<FallingFloorComponent>() != nullptr ||
 		obj.GetComponent<SpringComponent>() != nullptr ||
+		obj.GetComponent<SpikeTrapComponent>() != nullptr ||
 		obj.GetComponent<WarpComponent>() != nullptr ||
 		obj.GetComponent<StartPointComponent>() != nullptr ||
 		obj.GetComponent<GoalComponent>() != nullptr ||

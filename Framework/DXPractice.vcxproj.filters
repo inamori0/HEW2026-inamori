@@ -538,6 +538,9 @@
     <ClInclude Include="SpringComponent.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="SpikeTrapComponent.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="DashOrbComponent.h">
       <Filter>Header Files</Filter>
     </ClInclude>

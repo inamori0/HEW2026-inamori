@@ -216,6 +216,7 @@
   <ItemGroup>
     <ClInclude Include="AccelerationDeviceComponent.h" />
     <ClInclude Include="SpringComponent.h" />
+    <ClInclude Include="SpikeTrapComponent.h" />
     <ClInclude Include="DashOrbComponent.h" />
     <ClInclude Include="TutorialSignComponent.h" />
     <ClInclude Include="DemoWallComponent.h" />

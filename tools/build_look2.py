@@ -225,6 +225,7 @@ if __name__ == '__main__':
         ('tile_spike_down.png',   WARM,  TEAL, LINE),
         ('tile_spike_left.png',   WARM,  TEAL, LINE),
         ('tile_spike_right.png',  WARM,  TEAL, LINE),
+        ('tile_spike_trap.png',   WARM,  TEAL, LINE, 0.55),  # 針の罠ブロック。本体の灰青は色味が強め（0.36）なので、0.55 までを灰色として青緑へ。穴のふちの赤（0.67）だけ橙になる
         ('tile_falling.png',      PEACH, PEACH, LINE),   # 落ちる床は桃色（乗れる面）
         ('tile_oneway.png',       TEAL,  TEAL, LINE),    # すり抜け床は青緑で、落ちる床と見分ける
         ('tile_breakable.png',    RUST,  RUST, RUST[1]),

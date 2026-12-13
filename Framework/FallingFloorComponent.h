@@ -12,13 +12,15 @@
 #include "Scene.h"
 #include "TransformComponent.h"
 
-// 落ちる床。
+// 消える床（プレハブ名は以前のまま falling_floor）。
 //
-// プレイヤーが乗ると少し待ってから揺れ始め、そのあと落ちていく。
-// 地面にぶつかったら壊れて消え、しばらくすると元の場所へ戻る。
+// プレイヤーが乗ると少し待ってから揺れ始め、そのあとその場で消える。
+// しばらくすると元の場所に戻る。
 //
-// 乗っているプレイヤーは、床の落下速度をそのまま渡して連れていく。
-// 重力が乗るのを待つと数フレーム浮いて見えるため
+// 以前は揺れたあと下へ落ちていき、地面にぶつかって消えていたが、
+// 「落ちる」のではなく「消える」床にした。
+//
+// isOneWay を入れると、すり抜け床と同じく下から通り抜けられる（床ごとに選ぶ）
 class FallingFloorComponent : public MonoBehavior
 {
 public:
@@ -28,23 +30,17 @@ public:
 	// 乗ってから揺れ始めるまで
 	static inline float triggerDelay = 0.5f;
 
-	// 揺れてから落ち始めるまで
+	// 揺れてから消えるまで
 	static inline float shakeDuration = 0.5f;
 
 	// 揺れ幅（px）
 	static inline float shakeAmount = 3.0f;
 
-	// 落下の加速度
-	static inline float fallAcceleration = 1200.0f;
-
-	// 落下速度の上限
-	static inline float fallMaxSpeed = 800.0f;
-
-	// 壊れてから元の場所へ戻るまで
+	// 消えてから元の場所へ戻るまで
 	static inline float respawnDelay = 1.5f;
 
-	// 何にも当たらなかったときに、これだけ落ちたら壊れる
-	static inline float maxFallDistance = 2000.0f;
+	// すり抜け床と同じく、下から通り抜けられるか。これだけは床ごとに選ぶ（シーンに保存）
+	bool isOneWay = false;
 
 	void Awake() override
 	{
@@ -63,6 +59,15 @@ public:
 			return;
 		}
 
+		// すり抜けるかどうかはタグで決まる（プレイヤーも物理も ONE_WAY_PLATFORM を見ている）。
+		// インスペクターでいつ切り替えてもすぐ効くよう、毎フレーム合わせる
+		const ObjectTag wantedTag = isOneWay ? ObjectTag::ONE_WAY_PLATFORM : ObjectTag::GROUND;
+
+		if (owner->GetTag() != wantedTag)
+		{
+			owner->SetTag(wantedTag);
+		}
+
 		switch (state)
 		{
 		case State::Idle:
@@ -77,10 +82,6 @@ public:
 			UpdateShaking(deltaTime);
 			break;
 
-		case State::Falling:
-			UpdateFalling(deltaTime);
-			break;
-
 		case State::Broken:
 			UpdateBroken(deltaTime);
 			break;
@@ -93,8 +94,7 @@ private:
 		Idle,      // 待機
 		Waiting,   // 乗られた。揺れ始めるまでの間
 		Shaking,   // 揺れている
-		Falling,   // 落ちている
-		Broken     // 壊れて消えている
+		Broken     // 消えている
 	};
 
 	// この床の上に立っているプレイヤーを返す。いなければ nullptr
@@ -154,64 +154,6 @@ private:
 		return nullptr;
 	}
 
-	// 落ちた先に地面があるか
-	bool HasHitGround() const
-	{
-		const auto* selfCollider = owner->GetComponent<BoxCollider2D>();
-
-		if (selfCollider == nullptr)
-		{
-			return false;
-		}
-
-		auto* scene = owner->GetContext().gameScene;
-
-		if (scene == nullptr)
-		{
-			return false;
-		}
-
-		const AABB selfAABB = selfCollider->GetWorldAABB();
-
-		for (const auto& other : scene->GetObjects())
-		{
-			if (other.get() == owner)
-			{
-				continue;
-			}
-
-			const ObjectTag tag = other->GetTag();
-
-			if (tag != ObjectTag::GROUND && tag != ObjectTag::BLOCK)
-			{
-				continue;
-			}
-
-			// ほかの落ちる床とは当たらない。重ねて置いたとき連鎖しないように
-			if (other->GetComponent<FallingFloorComponent>() != nullptr)
-			{
-				continue;
-			}
-
-			const auto* otherCollider = other->GetComponent<BoxCollider2D>();
-
-			if (otherCollider == nullptr || otherCollider->IsTrigger())
-			{
-				continue;
-			}
-
-			const AABB box = otherCollider->GetWorldAABB();
-
-			if (selfAABB.min.x < box.max.x && selfAABB.max.x > box.min.x &&
-				selfAABB.min.y < box.max.y && selfAABB.max.y > box.min.y)
-			{
-				return true;
-			}
-		}
-
-		return false;
-	}
-
 	void UpdateIdle()
 	{
 		if (FindPlayerOnTop() != nullptr)
@@ -246,74 +188,8 @@ private:
 
 		if (timer >= shakeDuration)
 		{
+			// その場で消える。乗っているプレイヤーは足場が無くなるので、そのまま落ちる
 			owner->GetTransform()->SetPosition(originalPosition);
-
-			// 乗っているプレイヤーを起こす。
-			// 床の上で止まっていると剛体が眠っており、
-			// そのままだと操作するまで落ちない
-			if (GameObject* rider = FindPlayerOnTop())
-			{
-				if (auto* riderRb = rider->GetComponent<Rigidbody2DComponent>())
-				{
-					riderRb->Wake();
-				}
-			}
-
-			state = State::Falling;
-			timer = 0.f;
-			fallSpeed = 0.f;
-		}
-	}
-
-	void UpdateFalling(const float deltaTime)
-	{
-		// 動かす前に、乗っているプレイヤーを探す
-		GameObject* rider = FindPlayerOnTop();
-
-		fallSpeed = (std::min)(
-			fallSpeed + fallAcceleration * deltaTime,
-			fallMaxSpeed);
-
-		const float moveDown = fallSpeed * deltaTime;
-
-		DirectX::XMFLOAT3 position = owner->GetTransform()->GetPosition();
-		position.y -= moveDown;
-		owner->GetTransform()->SetPosition(position);
-
-		// 乗っているプレイヤーを同じだけ下へ連れていく。
-		//
-		// 物理に任せると、重力が乗るまでの数フレームだけ
-		// プレイヤーが取り残されて浮いて見えるため、ここで直接動かす。
-		// ただし上へ向かっている（ジャンプした）ときは触らない。
-		// そうしないと床に縛り付けられてジャンプできなくなる
-		if (rider != nullptr)
-		{
-			auto* riderRb = rider->GetComponent<Rigidbody2DComponent>();
-
-			const bool isJumping =
-				riderRb != nullptr && riderRb->GetVelocity().y > jumpEscapeSpeed;
-
-			if (!isJumping && riderRb != nullptr)
-			{
-				// 速度だけを床に合わせる。
-				//
-				// Transform も動かすと、この速度で物理が進める分と
-				// 合わせて二重に落ち、床をすり抜けてしまう。
-				// とくにスライディング中は重力が 0 なので、
-				// 物理が押し戻さずにそのまま下へ抜ける
-				riderRb->SetVelocity({
-					riderRb->GetVelocity().x,
-					-fallSpeed
-					});
-
-				riderRb->Wake();
-			}
-		}
-
-		const float fallen = originalPosition.y - position.y;
-
-		if (HasHitGround() || fallen >= maxFallDistance)
-		{
 			Hide();
 
 			state = State::Broken;
@@ -343,7 +219,6 @@ private:
 
 		state = State::Idle;
 		timer = 0.f;
-		fallSpeed = 0.f;
 	}
 
 	void SetVisible(const bool visible) const
@@ -375,12 +250,8 @@ private:
 	// 揺れの速さ（ラジアン毎秒）
 	static constexpr float shakeSpeed = 40.0f;
 
-	// これより上へ速ければ「ジャンプした」とみなし、床から離す
-	static constexpr float jumpEscapeSpeed = 1.0f;
-
 	State state = State::Idle;
 	float timer = 0.f;
-	float fallSpeed = 0.f;
 
 	DirectX::XMFLOAT3 originalPosition = { 0.f, 0.f, 0.f };
 };

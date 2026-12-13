@@ -28,6 +28,7 @@
 #include "StaminaComponent.h"
 #include "FallingFloorComponent.h"
 #include "SpringComponent.h"
+#include "SpikeTrapComponent.h"
 #include "AutoTileComponent.h"
 #include "CameraController.h"
 #include "StageAreas.h"
@@ -1697,33 +1698,42 @@ void EditorUI::DrawInspector(Scene& scene)
 	// 落ちる床
 	if (auto* falling = selectedObjRef.GetComponent<FallingFloorComponent>())
 	{
-		if (ImGui::CollapsingHeader("落ちる床", ImGuiTreeNodeFlags_DefaultOpen))
+		if (ImGui::CollapsingHeader("消える床", ImGuiTreeNodeFlags_DefaultOpen))
 		{
-			ImGui::DragFloat(
-				"乗ってから揺れ始めるまで",
-				&falling->triggerDelay, 0.05f, 0.f, 5.f);
-			ImGui::DragFloat(
-				"揺れてから落ちるまで",
-				&falling->shakeDuration, 0.05f, 0.f, 5.f);
-			ImGui::DragFloat(
-				"揺れ幅（px）",
-				&falling->shakeAmount, 0.5f, 0.f, 20.f);
+			ImGui::Checkbox("下からすり抜けられる（この床だけ）", &falling->isOneWay);
 
 			ImGui::Spacing();
 
 			ImGui::DragFloat(
-				"落下の加速度",
-				&falling->fallAcceleration, 10.f, 50.f, 5000.f);
+				"乗ってから揺れ始めるまで",
+				&falling->triggerDelay, 0.05f, 0.f, 5.f);
 			ImGui::DragFloat(
-				"落下速度の上限",
-				&falling->fallMaxSpeed, 10.f, 50.f, 3000.f);
+				"揺れてから消えるまで",
+				&falling->shakeDuration, 0.05f, 0.f, 5.f);
 			ImGui::DragFloat(
-				"壊れてから復活まで",
+				"揺れ幅（px）",
+				&falling->shakeAmount, 0.5f, 0.f, 20.f);
+			ImGui::DragFloat(
+				"消えてから復活まで",
 				&falling->respawnDelay, 0.1f, 0.f, 10.f);
 
-			ImGui::TextDisabled(
-				"速さはプレイヤーを超えても良い。\n"
-				"乗っている間は強制的に連れていく");
+			ImGui::TextDisabled("すり抜け以外は、置いてある消える床全部に効く");
+		}
+	}
+
+	// 針の罠ブロック
+	if (selectedObjRef.GetComponent<SpikeTrapComponent>() != nullptr)
+	{
+		if (ImGui::CollapsingHeader("針の罠", ImGuiTreeNodeFlags_DefaultOpen))
+		{
+			ImGui::DragFloat(
+				"離れてから針が出るまで（秒）",
+				&SpikeTrapComponent::triggerDelay, 0.01f, 0.f, 5.f);
+			ImGui::DragFloat(
+				"針が出ている時間（秒）",
+				&SpikeTrapComponent::stayDuration, 0.05f, 0.f, 10.f);
+
+			ImGui::TextDisabled("置いてある針の罠全部に効く");
 		}
 	}
 
@@ -3053,7 +3063,7 @@ void EditorUI::DrawPrefabPalette(Scene& scene, const Camera2D& camera)
 	{
 		{ "platform",            "地面",           L"../../assets/tile_ground.png",    true  },
 		{ "one_way_platform",    "片方向足場",     L"../../assets/tile_oneway.png",    true  },
-		{ "falling_floor",       "落ちる床",       L"../../assets/tile_falling.png",   true  },
+		{ "falling_floor",       "消える床",       L"../../assets/tile_falling.png",   true  },
 		{ "breakable_wall",      "壊れる壁",       L"../../assets/tile_breakable.png", true  },
 		{ "hidden_block",        "隠しブロック",   L"../../assets/tile_hidden.png",    true  },
 		{ "hidden_block_cracked", "隠しブロック（ひび）", L"../../assets/tile_hidden_cracked.png", true },
@@ -3061,6 +3071,7 @@ void EditorUI::DrawPrefabPalette(Scene& scene, const Camera2D& camera)
 		{ "spike_down",          "針（天井）",     L"../../assets/tile_spike_down.png",  true  },
 		{ "spike_right",         "針（右向き）",   L"../../assets/tile_spike_right.png", true  },
 		{ "spike_left",          "針（左向き）",   L"../../assets/tile_spike_left.png",  true  },
+		{ "spike_trap",          "針の罠",         L"../../assets/tile_spike_trap.png",  true  },
 		{ "checkpoint",          "旗（復帰地点）", L"../../assets/flag.png",           false },
 		{ "acceleration_device", "加速装置",       L"../../assets/tile_boost.png",     false },
 		// アイコンは待機の 1 コマ（tile_spring.png は 3 コマ横並びなので、そのままだと潰れて見える）

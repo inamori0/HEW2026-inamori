@@ -31,6 +31,7 @@
 #include "StaminaComponent.h"
 #include "AccelerationDeviceComponent.h"
 #include "SpringComponent.h"
+#include "SpikeTrapComponent.h"
 #include "AfterImageComponent.h"
 #include "SpikeComponent.h"
 #include "LookSettings.h"
@@ -351,6 +352,34 @@ void RegisterPrefabs()
 				SpikeComponent::Direction::Up);
 		});
 
+	// 針の罠ブロック（1 マス）。乗れる地形で、上を通り過ぎると上に針が出る（SpikeTrapComponent）。
+	// 絵は tools/gen_spike_trap.py
+	PrefabRegistry::Instance().Register("spike_trap", [](GameObject& object)
+		{
+			object.SetTag(ObjectTag::GROUND);
+
+			auto& anim =
+				object.AddComponent<AnimatorComponent>(object.GetRenderer());
+			anim.SetRenderLayer(RenderLayer::Default);
+			anim.SetSortOrder(0);
+			anim.SetStatic(L"../../assets/tile_spike_trap.png");
+			object.GetTransform()->SetScale({ 64.f, 64.f, 1.f });
+
+			auto& trapRb = object.AddComponent<Rigidbody2DComponent>(
+				*object.GetTransform(), 1.0f);
+			trapRb.SetGravity(0.0f);
+			trapRb.SetIsStatic(true);
+
+			// 1 マスまるごとの地形
+			object.AddComponent<BoxCollider2D>(
+				DirectX::XMFLOAT2(0.5f, 0.5f),
+				DirectX::XMFLOAT2(0.0f, 0.0f),
+				false,
+				*object.GetTransform());
+
+			object.AddComponent<SpikeTrapComponent>();
+		});
+
 	// 針（天井）。上向きの針を上下にひっくり返したもの
 	PrefabRegistry::Instance().Register("spike_down", [](GameObject& object)
 		{
@@ -589,11 +618,12 @@ void RegisterPrefabs()
 		});
 
 	// 片方向足場の配置
-	// 落ちる床。乗ると揺れて落ち、地面にぶつかると壊れて戻ってくる
+	// 消える床（名前は以前のまま falling_floor）。乗ると揺れてその場で消え、しばらくすると戻ってくる
 	PrefabRegistry::Instance().Register("falling_floor",
 		[](GameObject& object)
 		{
-			// すり抜けられないので、片方向ではなく普通の地形扱い
+			// 最初は普通の地形扱い。すり抜けるかどうかは床ごとの設定で、
+			// FallingFloorComponent が毎フレーム ONE_WAY_PLATFORM に切り替える
 			object.SetTag(ObjectTag::GROUND);
 
 			auto& anim =

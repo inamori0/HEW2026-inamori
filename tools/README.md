@@ -22,6 +22,7 @@ python tools/gen_dash_orb.py     # ダッシュのオーブ（4 コマ）と台�
 python tools/gen_tutorial.py     # チュートリアルの看板と、触れたときに出す板（伸ばせるよう切ってある）
 python tools/gen_ghost_cyan.py   # ダッシュの水色の残像（キツネ・ダンゴムシ）。加速中は虹色
 python tools/gen_dust.py         # ダッシュの切り返しで足もとから上がる砂ぼこり（build_look2.py より先に）
+python tools/gen_spike_trap.py   # 針の罠ブロック（build_look2.py より先に）
 python tools/gen_skid_sound.py   # ダッシュの切り返しの「ズザッ」という音（assets/sounds/Skid.wav）
 python tools/gen_objects.py      # 旗・ゴール・加速装置
 python tools/gen_platform2.py    # 落ちる床・すり抜け床・旗の暗い版・エフェクト
@@ -52,6 +53,7 @@ python tools/gen_hidden_cracked.py  # ひび入りの隠しブロック（見た
 | `gen_tutorial.py` | 看板 `tile_tutorial.png`（横：キーの文字 45 種、縦：消えている／点いている／押し込み × 左右反転）とアイコン、板を 9 つに切った `ui_tutorial_panel_*.png`、キーを 3 つに切った `ui_keycap_l/m/r.png`、点と棒 `ui_mark_tap/hold.png` |
 | `gen_ghost_cyan.py` | `player/player_ghost_c.png`、`look2/player/dango_ghost_c.png`（白い残像の 4 段階を水色の 4 段階に置き換える。`build_fox.py` を走らせ直すとキツネの絵が全部変わってしまうので、別にしてある） |
 | `gen_dust.py` | `fx_dust.png`（16 ドットの砂ぼこりの玉）。見た目２の色は `build_look2.py` が作る |
+| `gen_spike_trap.py` | `tile_spike_trap.png`（上面に針の出る穴が 2 つある 1 マスのブロック）。出てくる針は `tile_spike.png` をそのまま使う。見た目２の色は `build_look2.py` が作る |
 | `gen_skid_sound.py` | `sounds/Skid.wav`（0.25 秒。雑音を 1〜5kHz に絞り、すぐ立ち上がってゆっくり消える。毎回同じ音になる） |
 | `gen_objects.py` | `flag.png`、`flag_wave.png`、`tile_goal.png`、`tile_boost.png` |
 | `gen_platform2.py` | `tile_falling.png`、`tile_oneway.png`、`flag_wave_dark.png`、`fx_ring.png`、`fx_spark.png` |
