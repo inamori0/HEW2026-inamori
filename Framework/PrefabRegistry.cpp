@@ -631,8 +631,8 @@ void RegisterPrefabs()
 
 	// 片方向足場の配置
 	// 消える床（名前は以前のまま falling_floor）。乗ると揺れてその場で消え、しばらくすると戻ってくる
-	PrefabRegistry::Instance().Register("falling_floor",
-		[](GameObject& object)
+	// ふつうの床とすぐ崩れる床は、絵と調整値だけが違う
+	const auto setupFallingFloor = [](GameObject& object, const wchar_t* texture, const bool isFast)
 		{
 			// 最初は普通の地形扱い。すり抜けるかどうかは床ごとの設定で、
 			// FallingFloorComponent が毎フレーム ONE_WAY_PLATFORM に切り替える
@@ -642,7 +642,7 @@ void RegisterPrefabs()
 				object.AddComponent<AnimatorComponent>(object.GetRenderer());
 			anim.SetRenderLayer(RenderLayer::Default);
 			anim.SetSortOrder(0);
-			anim.SetStatic(L"../../assets/tile_falling.png");
+			anim.SetStatic(texture);
 			anim.SetTileSize({ 64.0f, 64.0f });
 
 			object.GetTransform()->SetScale({ 64.0f, 64.0f, 1.0f });
@@ -660,7 +660,18 @@ void RegisterPrefabs()
 				false,
 				*object.GetTransform());
 
-			object.AddComponent<FallingFloorComponent>();
+			object.AddComponent<FallingFloorComponent>().SetFast(isFast);
+		};
+
+	PrefabRegistry::Instance().Register("falling_floor", [setupFallingFloor](GameObject& object)
+		{
+			setupFallingFloor(object, L"../../assets/tile_falling.png", false);
+		});
+
+	// すぐ崩れる消える床。乗ってから消えるまでが短い。絵は赤茶けたひび入りの石（tools/gen_crumble_floor.py）
+	PrefabRegistry::Instance().Register("falling_floor_fast", [setupFallingFloor](GameObject& object)
+		{
+			setupFallingFloor(object, L"../../assets/tile_falling_fast.png", true);
 		});
 
 	PrefabRegistry::Instance().Register("one_way_platform_layout",

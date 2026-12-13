@@ -57,7 +57,7 @@ python tools/gen_hidden_cracked.py  # 隠しブロック（ひび入りと、パ
 | `gen_spike_trap.py` | `tile_spike_trap.png`（上面に針の出る穴が 2 つある 1 マスのブロック）と、速く出る罠の `tile_spike_trap_fast.png`（黒っぽい鋼に金の縁取りと上向きの二重矢印）。出てくる針は `tile_spike.png` をそのまま使う。見た目２の色は `build_look2.py` が作る |
 | `gen_skid_sound.py` | `sounds/Skid.wav`（0.25 秒。雑音を 1〜5kHz に絞り、すぐ立ち上がってゆっくり消える。毎回同じ音になる） |
 | `gen_objects.py` | `flag.png`、`flag_wave.png`、`tile_goal.png`、`tile_boost.png` |
-| `gen_crumble_floor.py` | `tile_falling.png`（消える床。石を 3 つ並べた岩の板）と、崩れるときに落ちるかけら `fx_rock.png`・`fx_rock2.png`。見た目２の色は `build_look2.py` が作る |
+| `gen_crumble_floor.py` | `tile_falling.png`（消える床。石を 3 つ並べた岩の板）と、崩れるときに落ちるかけら `fx_rock.png`・`fx_rock2.png`。すぐ崩れる床の `tile_falling_fast.png`（赤茶けたひび入りの石）とそのかけら `fx_rock_fast.png`・`fx_rock2_fast.png` も。見た目２の色は `build_look2.py` が作る |
 | `gen_platform2.py` | `tile_oneway.png`、`flag_wave_dark.png`、`fx_ring.png`、`fx_spark.png` |
 | `gen_bg.py` | `haikei.png`（9600×2160） |
 | `build_dango.py` | `assets/look2/player/` のダンゴムシ（待機4コマ・歩き4コマ・1コマ、左右・JSON・残像7色）。元データは `tools/src/dango.png` |

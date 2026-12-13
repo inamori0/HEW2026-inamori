@@ -1698,26 +1698,32 @@ void EditorUI::DrawInspector(Scene& scene)
 	// 落ちる床
 	if (auto* falling = selectedObjRef.GetComponent<FallingFloorComponent>())
 	{
-		if (ImGui::CollapsingHeader("消える床", ImGuiTreeNodeFlags_DefaultOpen))
+		if (ImGui::CollapsingHeader(
+			falling->IsFast() ? "消える床（速い）" : "消える床",
+			ImGuiTreeNodeFlags_DefaultOpen))
 		{
+			FallingFloorComponent::Settings& floorSettings = falling->GetSettings();
+
 			ImGui::Checkbox("下からすり抜けられる（この床だけ）", &falling->isOneWay);
 
 			ImGui::Spacing();
 
 			ImGui::DragFloat(
 				"乗ってから揺れ始めるまで",
-				&falling->triggerDelay, 0.05f, 0.f, 5.f);
+				&floorSettings.triggerDelay, 0.05f, 0.f, 5.f);
 			ImGui::DragFloat(
 				"揺れてから消えるまで",
-				&falling->shakeDuration, 0.05f, 0.f, 5.f);
+				&floorSettings.shakeDuration, 0.05f, 0.f, 5.f);
 			ImGui::DragFloat(
 				"揺れ幅（px）",
-				&falling->shakeAmount, 0.5f, 0.f, 20.f);
+				&floorSettings.shakeAmount, 0.5f, 0.f, 20.f);
 			ImGui::DragFloat(
 				"消えてから復活まで",
-				&falling->respawnDelay, 0.1f, 0.f, 10.f);
+				&floorSettings.respawnDelay, 0.1f, 0.f, 10.f);
 
-			ImGui::TextDisabled("すり抜け以外は、置いてある消える床全部に効く");
+			ImGui::TextDisabled(falling->IsFast()
+				? "すり抜け以外は、置いてある速い消える床全部に効く（ふつうの床は別）"
+				: "すり抜け以外は、置いてあるふつうの消える床全部に効く（速い床は別）");
 		}
 	}
 
@@ -3081,6 +3087,12 @@ void EditorUI::DrawPrefabPalette(Scene& scene, const Camera2D& camera)
 		{ "spike_left",  "左向き",         L"../../assets/tile_spike_left.png" },
 	};
 
+	static const PaletteVariant fallingFloorVariants[] =
+	{
+		{ "falling_floor",      "ふつう", L"../../assets/tile_falling.png" },
+		{ "falling_floor_fast", "速い",   L"../../assets/tile_falling_fast.png" },
+	};
+
 	static const PaletteVariant spikeTrapVariants[] =
 	{
 		{ "spike_trap",      "ふつう", L"../../assets/tile_spike_trap.png" },
@@ -3104,7 +3116,8 @@ void EditorUI::DrawPrefabPalette(Scene& scene, const Camera2D& camera)
 	{
 		{ "platform",            "地面",           L"../../assets/tile_ground.png",    true  },
 		{ "one_way_platform",    "片方向足場",     L"../../assets/tile_oneway.png",    true  },
-		{ "falling_floor",       "消える床",       L"../../assets/tile_falling.png",   true  },
+		{ "falling_floor",       "消える床",       L"../../assets/tile_falling.png",   true,
+			fallingFloorVariants, IM_ARRAYSIZE(fallingFloorVariants) },
 		{ "breakable_wall",      "壊れる壁",       L"../../assets/tile_breakable.png", true  },
 		{ "hidden_block",        "隠しブロック",   L"../../assets/tile_hidden.png",    true,
 			hiddenBlockVariants, IM_ARRAYSIZE(hiddenBlockVariants) },
@@ -3722,7 +3735,8 @@ void EditorUI::HandleRectTool(Scene& scene, const Camera2D& camera)
 	// 横に並べたときに 1 枚の板としてつながってほしいものは、
 	// マスごとに置かず 1 行をまとめて 1 つのオブジェクトにする。
 	// 落ちる床をバラバラに置くと、一枚ずつ別々に落ちてしまうため
-	const bool isWideObject = rectPrefab == "falling_floor";
+	const bool isWideObject =
+		rectPrefab == "falling_floor" || rectPrefab == "falling_floor_fast";
 
 	if (isWideObject)
 	{

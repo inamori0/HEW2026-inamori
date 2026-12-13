@@ -299,10 +299,12 @@ namespace
 			obj.GetComponent<FallingFloorComponent>())
 		{
 			nlohmann::ordered_json fallingSettings;
-			fallingSettings["triggerDelay"] = Round3(falling->triggerDelay);
-			fallingSettings["shakeDuration"] = Round3(falling->shakeDuration);
-			fallingSettings["shakeAmount"] = Round3(falling->shakeAmount);
-			fallingSettings["respawnDelay"] = Round3(falling->respawnDelay);
+			// 種類ごとに共有の値。どちらの種類の値を書くかは床自身が知っている
+			const FallingFloorComponent::Settings& floorSettings = falling->GetSettings();
+			fallingSettings["triggerDelay"] = Round3(floorSettings.triggerDelay);
+			fallingSettings["shakeDuration"] = Round3(floorSettings.shakeDuration);
+			fallingSettings["shakeAmount"] = Round3(floorSettings.shakeAmount);
+			fallingSettings["respawnDelay"] = Round3(floorSettings.respawnDelay);
 			fallingSettings["oneWay"] = falling->isOneWay;
 
 			entry["fallingFloorSettings"] = std::move(fallingSettings);
@@ -791,10 +793,11 @@ namespace
 						}
 					};
 
-				readFallingFloat("triggerDelay", falling->triggerDelay);
-				readFallingFloat("shakeDuration", falling->shakeDuration);
-				readFallingFloat("shakeAmount", falling->shakeAmount);
-				readFallingFloat("respawnDelay", falling->respawnDelay);
+				FallingFloorComponent::Settings& floorSettings = falling->GetSettings();
+				readFallingFloat("triggerDelay", floorSettings.triggerDelay);
+				readFallingFloat("shakeDuration", floorSettings.shakeDuration);
+				readFallingFloat("shakeAmount", floorSettings.shakeAmount);
+				readFallingFloat("respawnDelay", floorSettings.respawnDelay);
 
 				// 以前の JSON にある fallAcceleration / fallMaxSpeed は、落ちなくなったので読まない
 				if (const auto it = fallingSettingsIt->find("oneWay");

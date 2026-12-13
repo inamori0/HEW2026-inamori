@@ -230,6 +230,9 @@ if __name__ == '__main__':
         ('tile_falling.png',      PEACH, PEACH, LINE),   # 消える床は桃色（乗れる面）
         ('fx_rock.png',           PEACH, PEACH, LINE),   # 消える床が崩れるときのかけら。床と同じ色
         ('fx_rock2.png',          PEACH, PEACH, LINE),
+        ('tile_falling_fast.png', RUST,  RUST,  LINE),   # すぐ崩れる消える床はさび色。桃色の床と見分ける
+        ('fx_rock_fast.png',      RUST,  RUST,  LINE),
+        ('fx_rock2_fast.png',     RUST,  RUST,  LINE),
         ('tile_oneway.png',       TEAL,  TEAL, LINE),    # すり抜け床は青緑で、落ちる床と見分ける
         ('tile_breakable.png',    RUST,  RUST, RUST[1]),
         ('flag.png',              PEACH, TEAL, LINE),

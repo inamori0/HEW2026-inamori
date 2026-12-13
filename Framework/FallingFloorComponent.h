@@ -26,23 +26,51 @@
 // 「落ちる」のではなく「消える」床にした。
 //
 // isOneWay を入れると、すり抜け床と同じく下から通り抜けられる（床ごとに選ぶ）
+//
+// すぐ崩れる床（プレハブ falling_floor_fast）もこのコンポーネント。
+// 違うのは絵（赤茶けたひび入りの石）と、調整値（種類ごとに共有）だけ
 class FallingFloorComponent : public MonoBehavior
 {
 public:
-	// 調整値は全ての落ちる床で共有する。
-	// 1 つ変えれば、置いてある床がまとめて変わる
+	// 調整値。同じ種類の床どうしで共有する。
+	// 1 つ変えれば、置いてある同じ種類の床がまとめて変わる。ふつうの床とすぐ崩れる床は別
+	struct Settings
+	{
+		// 乗ってから揺れ始めるまで
+		float triggerDelay;
 
-	// 乗ってから揺れ始めるまで
-	static inline float triggerDelay = 0.5f;
+		// 揺れてから消えるまで
+		float shakeDuration;
 
-	// 揺れてから消えるまで
-	static inline float shakeDuration = 0.5f;
+		// 揺れ幅（px）
+		float shakeAmount;
 
-	// 揺れ幅（px）
-	static inline float shakeAmount = 3.0f;
+		// 消えてから元の場所へ戻るまで
+		float respawnDelay;
+	};
 
-	// 消えてから元の場所へ戻るまで
-	static inline float respawnDelay = 1.5f;
+	static inline Settings normalSettings = { 0.5f, 0.5f, 3.0f, 1.5f };
+
+	// すぐ崩れる床。乗ってから消えるまでがふつうの床（1 秒）の 3 割ほど。
+	// 揺れが短いぶん、揺れ幅を少し大きくして気づけるようにする
+	static inline Settings fastSettings = { 0.1f, 0.2f, 4.0f, 1.5f };
+
+	// すぐ崩れる床にする。プレハブを作るときに呼ぶ
+	void SetFast(const bool fast)
+	{
+		isFast = fast;
+	}
+
+	bool IsFast() const
+	{
+		return isFast;
+	}
+
+	// この床が使う調整値（種類ごとに共有）
+	Settings& GetSettings() const
+	{
+		return isFast ? fastSettings : normalSettings;
+	}
 
 	// すり抜け床と同じく、下から通り抜けられるか。これだけは床ごとに選ぶ（シーンに保存）
 	bool isOneWay = false;
@@ -172,7 +200,7 @@ private:
 	{
 		timer += deltaTime;
 
-		if (timer >= triggerDelay)
+		if (timer >= GetSettings().triggerDelay)
 		{
 			state = State::Shaking;
 			timer = 0.f;
@@ -186,7 +214,7 @@ private:
 
 		// 細かく左右に震わせる。見た目だけなので当たり判定はずらさない
 		const float phase = timer * shakeSpeed;
-		const float offsetX = std::sin(phase) * shakeAmount;
+		const float offsetX = std::sin(phase) * GetSettings().shakeAmount;
 
 		DirectX::XMFLOAT3 position = originalPosition;
 		position.x += offsetX;
@@ -201,7 +229,7 @@ private:
 			SpawnPebbles();
 		}
 
-		if (timer >= shakeDuration)
+		if (timer >= GetSettings().shakeDuration)
 		{
 			// その場で消える。乗っているプレイヤーは足場が無くなるので、そのまま落ちる。
 			// 床は消して、代わりに岩のかけらを落とす
@@ -218,7 +246,7 @@ private:
 	{
 		timer += deltaTime;
 
-		if (timer < respawnDelay)
+		if (timer < GetSettings().respawnDelay)
 		{
 			return;
 		}
@@ -323,6 +351,17 @@ private:
 		return object;
 	}
 
+	// かけらの絵。床と同じ色の石にする
+	const wchar_t* GetRockTexture() const
+	{
+		return isFast ? L"../../assets/fx_rock_fast.png" : L"../../assets/fx_rock.png";
+	}
+
+	const wchar_t* GetSmallRockTexture() const
+	{
+		return isFast ? L"../../assets/fx_rock2_fast.png" : L"../../assets/fx_rock2.png";
+	}
+
 	// 揺れている間、床の裏から小石を 1 マスにつき 1 つこぼす
 	void SpawnPebbles()
 	{
@@ -337,7 +376,7 @@ private:
 			const float size = 10.f + 5.f * Hash01(effectCount, 2);
 
 			SpawnEffect(
-				L"../../assets/fx_rock2.png",
+				GetSmallRockTexture(),
 				{ x, originalPosition.y + floorBottom, originalPosition.z },
 				size,
 				8,
@@ -378,7 +417,7 @@ private:
 				};
 
 				SpawnEffect(
-					i == 1 ? L"../../assets/fx_rock2.png" : L"../../assets/fx_rock.png",
+					i == 1 ? GetSmallRockTexture() : GetRockTexture(),
 					{ x, centerY, originalPosition.z },
 					pieceSizes[i],
 					8,
@@ -426,6 +465,8 @@ private:
 
 	// かけらを出した数。ばらつきの種にする
 	int effectCount = 0;
+
+	bool isFast = false;
 
 	DirectX::XMFLOAT3 originalPosition = { 0.f, 0.f, 0.f };
 };

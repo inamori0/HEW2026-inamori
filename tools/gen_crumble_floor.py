@@ -6,6 +6,8 @@
 #   tile_falling.png   消える床。石を 3 つ並べた岩の板（上 24px だけ。当たり判定と同じ高さ）
 #   fx_rock.png        崩れるときに落ちる岩のかけら（大）
 #   fx_rock2.png       同じく（小さめ、形違い）
+#   tile_falling_fast.png         すぐ崩れる消える床。赤茶けた小石を 4 つ並べ、ひびを入れて脆そうに見せる
+#   fx_rock_fast.png / fx_rock2_fast.png  そのかけら（同じ形で赤茶色）
 #   preview_crumble_floor.png 確認用（主人公と並べたもの。ゲームでは使わない）
 #
 # 以前の消える床（gen_platform2.py にあった、ドーム 2 つの板）は「落ちる床」の絵だった。
@@ -35,19 +37,36 @@ STONES = [(1, 10), (12, 20), (22, 30)]
 # 石ごとの下の端（y）。そろえないと、下側がゴツゴツした岩に見える
 STONE_BOTTOMS = [10, 9, 10]
 
+# すぐ崩れる床。石の並びはふつうの床と同じにして、石ごとに斜めのひびを通し、「もうすぐ割れる」ように見せる。
+# （最初は石を細く 4 つにしたが、歯や豆が並んでいるように見えた。
+#   下にかけらをぶら下げたら茎に見えたのでやめた）
+# 色は赤茶けた脆い石。見た目２では build_look2.py が RUST（さび色）の段へ置き換え、桃色の床と見分ける
+FAST_STONES = STONES
+FAST_STONE_BOTTOMS = STONE_BOTTOMS
+FAST_LIGHT = (0xd6, 0xa0, 0x74)
+FAST_BODY  = (0xa4, 0x6c, 0x48)
+FAST_DARK  = (0x66, 0x3e, 0x2a)
+FAST_CRACK = (0x30, 0x1c, 0x14)
+
+# すぐ崩れる床の石に入れるひび（石の左端からの x, y）。上の光っている段の下から、石の下の端まで
+# 一方向へ斜めに通す（稲妻の形）。途中で折り返すと「?」に見えた。
+# 点ではなく線にする（ふつうの床で点を 2 つ打ったら顔に見えたため）
+FAST_CRACK_PATH = [(2, 3), (3, 4), (3, 5), (4, 6), (5, 7), (5, 8), (6, 9)]
+
 # ------------------------------------------------------------ 形
 
-def make_floor():
+def make_floor(stones=STONES, bottoms=STONE_BOTTOMS, colors=(LIGHT, BODY, DARK), crack=None):
+    light, body, dark = colors
     im = pixel.new()
     px = im.load()
 
     def put(x, y, c):
         px[x, y] = c + (255,)
 
-    for k, (left, right) in enumerate(STONES):
+    for k, (left, right) in enumerate(stones):
         for x in range(left, right + 1):
             # 下の端は列ごとに 1 ドットだけ上下させて、ゴツゴツさせる
-            bottom = STONE_BOTTOMS[k] - (1 if rd(k, x, 3) < 0.35 else 0)
+            bottom = bottoms[k] - (1 if rd(k, x, 3) < 0.35 else 0)
 
             # 角を丸める。上は 1 ドット、下は 2 ドット（岩は下がすぼまって見える）
             top = 1
@@ -59,14 +78,21 @@ def make_floor():
 
             for y in range(top, bottom + 1):
                 if y <= top + 1:
-                    c = LIGHT
+                    c = light
                 elif y >= bottom - 1:
-                    c = DARK
+                    c = dark
                 else:
-                    c = BODY
+                    c = body
                 put(x, y, c)
 
-        # 石の中に模様は入れない。影の点を 2 つ打ったら顔に見えたため（地形の中身は平らに）
+        # ふつうの床は石の中に模様を入れない。影の点を 2 つ打ったら顔に見えたため（地形の中身は平らに）。
+        # すぐ崩れる床だけ、ひびを 1 本入れる。左右の向きは石ごとに変える
+        if crack is not None:
+            color, path = crack
+            flip = k % 2 == 1
+            for dx, y in path:
+                x = right - dx if flip else left + dx
+                put(x, y, color)
 
     return pixel.add_outline(im)
 
@@ -90,14 +116,15 @@ ROCK2_ART = [
     ".#DDD.",
 ]
 
-def make_rock(art):
+def make_rock(art, colors=(LIGHT, BODY, DARK)):
     # ふちのぶん 1 ドット余白を取る
     w, h = len(art[0]) + 2, len(art) + 2
     size = max(w, h)
     im = pixel.new(size, size)
     px = im.load()
     ox, oy = (size - w) // 2 + 1, (size - h) // 2 + 1
-    colors = {'#': BODY, 'L': LIGHT, 'D': DARK}
+    light, body, dark = colors
+    colors = {'#': body, 'L': light, 'D': dark}
 
     for y, line in enumerate(art):
         for x, ch in enumerate(line):
@@ -115,5 +142,13 @@ if __name__ == '__main__':
     pixel.save(rock, 'fx_rock.png')
     pixel.save(rock2, 'fx_rock2.png')
 
+    fast_colors = (FAST_LIGHT, FAST_BODY, FAST_DARK)
+    fast = make_floor(FAST_STONES, FAST_STONE_BOTTOMS, fast_colors, (FAST_CRACK, FAST_CRACK_PATH))
+    pixel.save(fast, 'tile_falling_fast.png')
+    fast_rock = make_rock(ROCK_ART, fast_colors)
+    fast_rock2 = make_rock(ROCK2_ART, fast_colors)
+    pixel.save(fast_rock, 'fx_rock_fast.png')
+    pixel.save(fast_rock2, 'fx_rock2_fast.png')
+
     # 主人公と並べて、情報量が多すぎないか確かめる
-    pixel.preview([floor, rock.resize((S, S)), rock2.resize((S, S))], 'preview_crumble_floor.png')
+    pixel.preview([floor, fast, rock.resize((S, S)), fast_rock.resize((S, S))], 'preview_crumble_floor.png')
