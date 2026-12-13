@@ -3072,6 +3072,15 @@ void EditorUI::DrawPrefabPalette(Scene& scene, const Camera2D& camera)
 		{ "hidden_block_cracked", "ひび",   L"../../assets/tile_hidden_cracked.png" },
 	};
 
+	// 針は向きを見た目として選ぶ
+	static const PaletteVariant spikeVariants[] =
+	{
+		{ "spike",       "床（上向き）",   L"../../assets/tile_spike.png" },
+		{ "spike_down",  "天井（下向き）", L"../../assets/tile_spike_down.png" },
+		{ "spike_right", "右向き",         L"../../assets/tile_spike_right.png" },
+		{ "spike_left",  "左向き",         L"../../assets/tile_spike_left.png" },
+	};
+
 	static const PaletteVariant spikeTrapVariants[] =
 	{
 		{ "spike_trap",      "ふつう", L"../../assets/tile_spike_trap.png" },
@@ -3099,10 +3108,8 @@ void EditorUI::DrawPrefabPalette(Scene& scene, const Camera2D& camera)
 		{ "breakable_wall",      "壊れる壁",       L"../../assets/tile_breakable.png", true  },
 		{ "hidden_block",        "隠しブロック",   L"../../assets/tile_hidden.png",    true,
 			hiddenBlockVariants, IM_ARRAYSIZE(hiddenBlockVariants) },
-		{ "spike",               "針（床）",       L"../../assets/tile_spike.png",       true  },
-		{ "spike_down",          "針（天井）",     L"../../assets/tile_spike_down.png",  true  },
-		{ "spike_right",         "針（右向き）",   L"../../assets/tile_spike_right.png", true  },
-		{ "spike_left",          "針（左向き）",   L"../../assets/tile_spike_left.png",  true  },
+		{ "spike",               "針",             L"../../assets/tile_spike.png",       true,
+			spikeVariants, IM_ARRAYSIZE(spikeVariants) },
 		{ "spike_trap",          "針の罠",         L"../../assets/tile_spike_trap.png",  true,
 			spikeTrapVariants, IM_ARRAYSIZE(spikeTrapVariants) },
 		{ "checkpoint",          "旗（復帰地点）", L"../../assets/flag.png",           false },

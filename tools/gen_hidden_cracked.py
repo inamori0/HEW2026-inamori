@@ -5,9 +5,10 @@
 # 地形のオートタイル（tile_ground_auto.png）の上に、うっすらとひびを描き足したもの。
 # よく見れば「ここは壊せそう」と分かる隠しブロックとして使う。
 #
-# ひびは「隣にブロックが無い面」（外から見える面）にだけ入れる。
-# オートタイルのコマは隣の詰まり方ごとに分かれているので、コマごとに空いている辺へひびを描く。
-# 地形の中に埋まった面に描いても見えないうえ、並べたときに模様がうるさくなるだけなので描かない。
+# ひびはブロックの全体（中身まるごと）に入れる。
+# 以前は「隣にブロックが無い面」の縁にだけ入れていたが、埋まった所のブロックが
+# ふつうの地形と見分けられず分かりにくかったので、全体にひびが走るようにした。
+# 形はコマ（隣の詰まり方）ごとに少し変えて、並べたときに同じ模様が続かないようにする。
 #
 # 絵は地形のシートをそのまま土台にするので、地形を描き直したら（gen_grass.py / build_look2.py）
 # こちらも走らせ直すこと。見た目１・見た目２の両方を作る。
@@ -15,6 +16,9 @@
 # 出力：
 #   assets/tile_hidden_cracked_auto.png        オートタイル（地形と同じ 8 × 6 の並び）
 #   assets/tile_hidden_cracked.png             パレットのアイコン（四方が空いたコマ）
+#   assets/tile_hidden.png                     ふつうの隠しブロックのパレットのアイコン。
+#                                              地形の四方が空いたコマに、点線の枠と「?」を描いたもの。
+#                                              地面と同じ見た目にして、置けば地面に見えることを伝える
 #   assets/look2/ の同じ名前                    見た目２
 #   tools/preview_hidden_cracked.png           確認用（地形にはめ込み、主人公と並べたもの）
 
@@ -32,59 +36,87 @@ CRACK_DARK = 0.38
 # 見た目２の地形の中身は暗く、暗くするだけでは差が出にくいので、明るい縁を添えて割れ目を立たせる
 CRACK_LIGHT = 1.45
 
-# ひびの形。(辺に沿った向き, 辺からの深さ) の点を順に結ぶ。
-# 深さ 1 から始めて、いちばん外の白い（見た目２では暗い）ふちは切らない。
-# ふちまで切ると輪郭が欠けて、ひと目で分かってしまう
-# 最初は深さ 7 までだったが、短くて見落とすので 10 まで伸ばし、枝も長くした
-CRACK_MAIN = [(0, 1), (1, 2), (1, 3), (0, 4), (0, 5), (1, 6), (2, 7), (2, 8), (3, 9), (3, 10)]
-CRACK_BRANCH = [(1, 3), (2, 3), (3, 4), (4, 4), (5, 5)]
-CRACK_BRANCH2 = [(2, 7), (1, 8), (0, 9)]
+# ひびが走る範囲（32 ドットのコマの中）。
+# 上は 7 段目から。見た目１は空いた上面に草が生えているので、草の上にひびを描かない。
+# 左右と下は 3 ドット空けて、いちばん外のふちを切らない（ふちまで切ると輪郭が欠けて目立つ）
+CRACK_TOP, CRACK_BOTTOM = 7, S - 4
+CRACK_LEFT, CRACK_RIGHT = 3, S - 4
 
-def crack_points(side, mask):
-    """side の辺に入れるひびの点（ドット座標）。位置は辺と隣の詰まり方で決める（走らせるたびに変わらないよう rd）"""
-    # 辺の端（角）には描かない。角は丸めてあったり、隣の辺のひびとぶつかったりするため
-    start = 9 + int(rd(side, mask, 3) * 12)
-    flip = rd(side, mask, 5) > 0.5
+# ひびが始まりの線からずれてよい幅（ドット）。
+# 制限しないと、ずれが積み重なってコマの端まで流れ、ひびが縁に沿ってしまった
+CRACK_BAND = 3
 
+def walk(start, length, step, drift_axis, seed, mask):
+    """start から step の向きへ length 歩く折れ線。1 歩ごとに drift_axis の向きへ -1/0/+1 ずれる"""
+    x, y = start
+    base = start[drift_axis]
     points = []
-    for path in (CRACK_MAIN, CRACK_BRANCH, CRACK_BRANCH2):
-        for t, depth in path:
-            along = start - t if flip else start + t
-            if side == UP:
-                points.append((along, depth))
-            elif side == DOWN:
-                points.append((along, S - 1 - depth))
-            elif side == LEFT:
-                points.append((depth, along))
-            else:
-                points.append((S - 1 - depth, along))
+    for n in range(length):
+        points.append((x, y))
+        r = rd(mask, seed, n)
+        # まっすぐな所が続くと「+」の記号に見えるので、半分以上の歩でずらしてギザギザにする
+        d = -1 if r < 0.3 else (1 if r > 0.7 else 0)
+        if d == 0 and n % 3 == 2:
+            d = 1 if rd(mask, seed, n, 7) > 0.5 else -1
+        # 帯からはみ出しそうなら、戻る向きにする
+        if abs((x, y)[drift_axis] + d - base) > CRACK_BAND:
+            d = -d
+        x += step[0] + (d if drift_axis == 0 else 0)
+        y += step[1] + (d if drift_axis == 1 else 0)
+        x = max(CRACK_LEFT, min(CRACK_RIGHT, x))
+        y = max(CRACK_TOP, min(CRACK_BOTTOM, y))
+    return points
+
+def crack_points(mask):
+    """コマ全体に入れるひびの点（ドット座標）。形はコマごとに rd で決める（走らせるたびに変わらない）"""
+    points = []
+
+    # 横に走る太いひび。左端から右端まで
+    main_y = 13 + int(rd(mask, 1) * 8)
+    main = walk((CRACK_LEFT, main_y), CRACK_RIGHT - CRACK_LEFT + 1, (1, 0), 1, 11, mask)
+    points += main
+
+    # 縦に走るひび。上から、横のひびを越えて下の方まで
+    v_x = 9 + int(rd(mask, 2) * 14)
+    points += walk((v_x, CRACK_TOP), 18 + int(rd(mask, 3) * 4), (0, 1), 0, 12, mask)
+
+    # 横のひびから斜めに分かれる短い枝を 2 本
+    for k, seed in ((0, 13), (1, 14)):
+        bx, by = main[5 + int(rd(mask, 4, k) * (len(main) - 10))]
+        dy = -1 if k == 0 else 1
+        dx = 1 if rd(mask, 5, k) > 0.5 else -1
+        points += walk((bx + dx, by + dy), 5, (dx, dy), 0, seed, mask)
+
+    # 左右反転してばらけさせる
+    if rd(mask, 6) > 0.5:
+        points = [(S - 1 - x, y) for x, y in points]
     return points
 
 def crack(tile, mask):
-    """地形の 1 コマ（32 ドット）に、空いている辺だけひびを描く"""
+    """地形の 1 コマ（32 ドット）の全体にひびを描く"""
     out = tile.copy()
     px = out.load()
-    for side in (UP, RIGHT, DOWN, LEFT):
-        if mask & side:
-            continue
-        points = crack_points(side, mask)
-        dark = set(points)
+    points = crack_points(mask)
+    dark = set(points)
 
-        # 明るい縁は、割れ目の右下側（光が左上から当たったときに割れ目の向こう側の縁が光る向き）
-        for x, y in points:
-            for lx, ly in ((x + 1, y), (x, y + 1)):
-                if (lx, ly) in dark or not (0 <= lx < S and 0 <= ly < S):
-                    continue
-                r, g, b, a = px[lx, ly]
-                if a == 0 or (r, g, b) == (255, 255, 255):
-                    continue
-                px[lx, ly] = (min(255, int(r * CRACK_LIGHT)), min(255, int(g * CRACK_LIGHT)), min(255, int(b * CRACK_LIGHT)), a)
+    def is_body(x, y):
+        # 透明な所と、見た目１の白いふちには描かない
+        r, g, b, a = px[x, y]
+        return a != 0 and (r, g, b) != (255, 255, 255)
 
-        for x, y in points:
-            r, g, b, a = px[x, y]
-            if a == 0:
+    # 明るい縁は、割れ目の右下側（光が左上から当たったときに割れ目の向こう側の縁が光る向き）
+    for x, y in points:
+        for lx, ly in ((x + 1, y), (x, y + 1)):
+            if (lx, ly) in dark or not (0 <= lx < S and 0 <= ly < S) or not is_body(lx, ly):
                 continue
-            px[x, y] = (int(r * CRACK_DARK), int(g * CRACK_DARK), int(b * CRACK_DARK), a)
+            r, g, b, a = px[lx, ly]
+            px[lx, ly] = (min(255, int(r * CRACK_LIGHT)), min(255, int(g * CRACK_LIGHT)), min(255, int(b * CRACK_LIGHT)), a)
+
+    for x, y in dark:
+        if not is_body(x, y):
+            continue
+        r, g, b, a = px[x, y]
+        px[x, y] = (int(r * CRACK_DARK), int(g * CRACK_DARK), int(b * CRACK_DARK), a)
     return out
 
 def cracked_sheet(ground_sheet):
@@ -102,18 +134,39 @@ def frame(sheet, mask):
     cols = sheet.width // S
     return sheet.crop(((i % cols) * S, (i // cols) * S, (i % cols + 1) * S, (i // cols + 1) * S))
 
+# ふつうの隠しブロックのアイコンに描く印の色。地面のアイコン（パレットの「地面」）と見分けるため。
+# 見た目１は以前のアイコン（gen_grass.py にあったもの）と同じ紫、見た目２は背景に映える明るい橙
+HIDDEN_MARK = {'': (0xff, 0x4f, 0xd0), 'look2': (0xff, 0xd6, 0x8a)}
+
+def hidden_icon(ground_frame, where):
+    """四方が空いた地形のコマに、点線の枠と「?」を描く"""
+    icon = ground_frame.copy()
+    ip = icon.load()
+    mark = HIDDEN_MARK[where] + (255,)
+    for i in range(S):
+        if (i // 2) % 2 == 0:
+            ip[i, 0] = mark; ip[i, S - 1] = mark
+            ip[0, i] = mark; ip[S - 1, i] = mark
+    for (qx, qy) in [(13, 10), (14, 10), (15, 10), (16, 10), (17, 11), (17, 12), (16, 13), (15, 13),
+                     (15, 14), (15, 15), (15, 17), (15, 18), (12, 11), (12, 12)]:
+        ip[qx, qy] = mark
+    return icon
+
 def make(where):
     """where は assets/ の下のフォルダ（見た目１は ''、見た目２は 'look2'）"""
     folder = pixel.asset(where) if where else pixel.ASSETS
     ground = Image.open(os.path.join(folder, 'tile_ground_auto.png')).convert('RGBA')
     sheet = cracked_sheet(ground)
 
-    for name, im in (('tile_hidden_cracked_auto.png', sheet), ('tile_hidden_cracked.png', frame(sheet, 0))):
+    small_ground = ground.resize((ground.width // pixel.SCALE, ground.height // pixel.SCALE), Image.NEAREST)
+    icon = hidden_icon(frame(small_ground, 0), where)
+
+    for name, im in (('tile_hidden_cracked_auto.png', sheet), ('tile_hidden_cracked.png', frame(sheet, 0)),
+                     ('tile_hidden.png', icon)):
         path = os.path.join(folder, name)
         im.resize((im.width * pixel.SCALE, im.height * pixel.SCALE), Image.NEAREST).save(path)
         print('  →', os.path.relpath(path, pixel.ROOT))
 
-    small_ground = ground.resize((ground.width // pixel.SCALE, ground.height // pixel.SCALE), Image.NEAREST)
     return small_ground, sheet
 
 def scene(ground, cracked):

@@ -230,7 +230,6 @@ if __name__ == '__main__':
         ('tile_falling.png',      PEACH, PEACH, LINE),   # 落ちる床は桃色（乗れる面）
         ('tile_oneway.png',       TEAL,  TEAL, LINE),    # すり抜け床は青緑で、落ちる床と見分ける
         ('tile_breakable.png',    RUST,  RUST, RUST[1]),
-        ('tile_hidden.png',       WARM,  TEAL, LINE),    # エディタだけに出る
         ('flag.png',              PEACH, TEAL, LINE),
         ('flag_wave.png',         PEACH, TEAL, LINE),
         ('flag_wave_dark.png',    PEACH, TEAL, LINE),

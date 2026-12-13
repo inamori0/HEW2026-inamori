@@ -171,18 +171,8 @@ for i, k in enumerate(uniq):
 sheet.resize((COLS*S*2, ROWS*S*2), Image.NEAREST).save('tile_ground_auto.png')
 make_breakable().resize((S*2, S*2), Image.NEAREST).save('tile_breakable.png')
 
-# パレットで地面と見分けるためだけのアイコン。ゲーム中には出ない
-icon = make_ground(0)
-ip = icon.load()
-MG = (0xff, 0x4f, 0xd0)
-for i in range(S):
-    if (i // 2) % 2 == 0:
-        ip[i, 0] = MG + (255,); ip[i, S-1] = MG + (255,)
-        ip[0, i] = MG + (255,); ip[S-1, i] = MG + (255,)
-for (qx, qy) in [(13,10),(14,10),(15,10),(16,10),(17,11),(17,12),(16,13),(15,13),
-                 (15,14),(15,15),(15,17),(15,18),(12,11),(12,12)]:
-    ip[qx, qy] = MG + (255,)
-icon.resize((S*2, S*2), Image.NEAREST).save('tile_hidden.png')
+# 隠しブロックのパレットのアイコン（tile_hidden.png）は gen_hidden_cracked.py が作る。
+# 見た目２のアイコンも見た目２の地形から作りたいので、両方の地形を読むそちらへ移した
 
 grid = [
  "..................",

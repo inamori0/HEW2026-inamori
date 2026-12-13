@@ -15,7 +15,7 @@ pip install pillow
 
 ```powershell
 python tools/build_fox.py        # プレイヤー（キツネ）
-python tools/gen_grass.py        # 地形・壊せるブロック・隠しブロック
+python tools/gen_grass.py        # 地形・壊せるブロック
 python tools/gen_spike.py        # 針（上下左右）
 python tools/gen_spring.py       # ばね（3 コマとパレット用アイコン。横向きも）
 python tools/gen_dash_orb.py     # ダッシュのオーブ（4 コマ）と台座
@@ -29,7 +29,7 @@ python tools/gen_platform2.py    # 落ちる床・すり抜け床・旗の暗い
 python tools/gen_bg.py           # 背景（鳥居）
 python tools/build_dango.py      # 見た目２のプレイヤー（ダンゴムシ）
 python tools/build_look2.py      # 見た目２の地形・オブジェクト・背景（見た目１の絵を先に作っておく）
-python tools/gen_hidden_cracked.py  # ひび入りの隠しブロック（見た目１・２の地形の絵を土台にするので、最後に走らせる）
+python tools/gen_hidden_cracked.py  # 隠しブロック（ひび入りと、パレットのアイコン。見た目１・２の地形の絵を土台にするので、最後に走らせる）
 ```
 
 出力先は `assets/` です。スクリプトが自分で `assets/` に移動するので、
@@ -46,7 +46,7 @@ python tools/gen_hidden_cracked.py  # ひび入りの隠しブロック（見た
 | スクリプト | 出力 |
 |---|---|
 | `build_fox.py` | `assets/player/` のスプライトシート17枚と JSON（待機・歩き・ダッシュ・ジャンプ・スライディング・残像） |
-| `gen_grass.py` | `tile_ground_auto.png`（オートタイル47枚）、`tile_breakable.png`、`tile_hidden.png` |
+| `gen_grass.py` | `tile_ground_auto.png`（オートタイル47枚）、`tile_breakable.png` |
 | `gen_spike.py` | `tile_spike.png` と上下左右の4方向 |
 | `gen_spring.py` | `tile_spring.png`（3 コマ：待機・伸びきり・戻りかけ）と JSON、パレット用の `tile_spring_icon.png`。横向きの `tile_spring_right.png` / `tile_spring_left.png`（上向きを回したもの、JSON は共通）とそのアイコン |
 | `gen_dash_orb.py` | `tile_dash_orb.png`（4 コマ：光が脈打つ）と JSON、パレット用の `tile_dash_orb_icon.png`、台座の `tile_dash_shrine.png` |
@@ -60,7 +60,7 @@ python tools/gen_hidden_cracked.py  # ひび入りの隠しブロック（見た
 | `gen_bg.py` | `haikei.png`（9600×2160） |
 | `build_dango.py` | `assets/look2/player/` のダンゴムシ（待機4コマ・歩き4コマ・1コマ、左右・JSON・残像7色）。元データは `tools/src/dango.png` |
 | `build_look2.py` | `assets/look2/` の地形（描き直し）、背景（描き直し）、針・足場・旗・ゴールなど（見た目１の形のまま色だけ置き換え） |
-| `gen_hidden_cracked.py` | `tile_hidden_cracked_auto.png`（地形のオートタイルに、隣にブロックが無い面だけうっすらひびを足したもの）とアイコン `tile_hidden_cracked.png`。見た目２の分も `look2/` に作る |
+| `gen_hidden_cracked.py` | `tile_hidden_cracked_auto.png`（地形のオートタイルの全体にひびを足したもの）とアイコン `tile_hidden_cracked.png`、ふつうの隠しブロックのアイコン `tile_hidden.png`（地形のコマに点線の枠と「?」）。見た目２の分も `look2/` に作る |
 
 `assets/look2/` の絵は、見た目１と**同じ名前・同じ大きさ・同じコマの並び**にしてください。
 見た目２のときはゲームが自動でこちらを読みます（無いものは見た目１の絵のまま）。
