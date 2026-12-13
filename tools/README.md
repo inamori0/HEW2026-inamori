@@ -23,9 +23,10 @@ python tools/gen_tutorial.py     # チュートリアルの看板と、触れた
 python tools/gen_ghost_cyan.py   # ダッシュの水色の残像（キツネ・ダンゴムシ）。加速中は虹色
 python tools/gen_dust.py         # ダッシュの切り返しで足もとから上がる砂ぼこり（build_look2.py より先に）
 python tools/gen_spike_trap.py   # 針の罠ブロック（build_look2.py より先に）
+python tools/gen_crumble_floor.py  # 消える床（岩）と崩れるときのかけら（build_look2.py より先に）
 python tools/gen_skid_sound.py   # ダッシュの切り返しの「ズザッ」という音（assets/sounds/Skid.wav）
 python tools/gen_objects.py      # 旗・ゴール・加速装置
-python tools/gen_platform2.py    # 落ちる床・すり抜け床・旗の暗い版・エフェクト
+python tools/gen_platform2.py    # すり抜け床・旗の暗い版・エフェクト
 python tools/gen_bg.py           # 背景（鳥居）
 python tools/build_dango.py      # 見た目２のプレイヤー（ダンゴムシ）
 python tools/build_look2.py      # 見た目２の地形・オブジェクト・背景（見た目１の絵を先に作っておく）
@@ -56,7 +57,8 @@ python tools/gen_hidden_cracked.py  # 隠しブロック（ひび入りと、パ
 | `gen_spike_trap.py` | `tile_spike_trap.png`（上面に針の出る穴が 2 つある 1 マスのブロック）と、速く出る罠の `tile_spike_trap_fast.png`（黒っぽい鋼に金の縁取りと上向きの二重矢印）。出てくる針は `tile_spike.png` をそのまま使う。見た目２の色は `build_look2.py` が作る |
 | `gen_skid_sound.py` | `sounds/Skid.wav`（0.25 秒。雑音を 1〜5kHz に絞り、すぐ立ち上がってゆっくり消える。毎回同じ音になる） |
 | `gen_objects.py` | `flag.png`、`flag_wave.png`、`tile_goal.png`、`tile_boost.png` |
-| `gen_platform2.py` | `tile_falling.png`、`tile_oneway.png`、`flag_wave_dark.png`、`fx_ring.png`、`fx_spark.png` |
+| `gen_crumble_floor.py` | `tile_falling.png`（消える床。石を 3 つ並べた岩の板）と、崩れるときに落ちるかけら `fx_rock.png`・`fx_rock2.png`。見た目２の色は `build_look2.py` が作る |
+| `gen_platform2.py` | `tile_oneway.png`、`flag_wave_dark.png`、`fx_ring.png`、`fx_spark.png` |
 | `gen_bg.py` | `haikei.png`（9600×2160） |
 | `build_dango.py` | `assets/look2/player/` のダンゴムシ（待機4コマ・歩き4コマ・1コマ、左右・JSON・残像7色）。元データは `tools/src/dango.png` |
 | `build_look2.py` | `assets/look2/` の地形（描き直し）、背景（描き直し）、針・足場・旗・ゴールなど（見た目１の形のまま色だけ置き換え） |

@@ -5,9 +5,11 @@
 
 #include "AnimatorComponent.h"
 #include "BoxCollider2D.h"
+#include "BreakEffectComponent.h"
 #include "GameObject.h"
 #include "MonoBehavior.h"
 #include "ObjectTags.h"
+#include "RenderLayer.h"
 #include "Rigidbody2DComponent.h"
 #include "Scene.h"
 #include "TransformComponent.h"
@@ -16,6 +18,9 @@
 //
 // プレイヤーが乗ると少し待ってから揺れ始め、そのあとその場で消える。
 // しばらくすると元の場所に戻る。
+//
+// 岩を並べた床で、揺れている間は下から小石がこぼれ、消えるときは岩のかけらになって崩れ落ちる。
+// かけらは見た目だけのオブジェクト（BreakEffectComponent）で、当たり判定は持たない
 //
 // 以前は揺れたあと下へ落ちていき、地面にぶつかって消えていたが、
 // 「落ちる」のではなく「消える」床にした。
@@ -171,6 +176,7 @@ private:
 		{
 			state = State::Shaking;
 			timer = 0.f;
+			pebbleTimer = 0.f;
 		}
 	}
 
@@ -186,11 +192,22 @@ private:
 		position.x += offsetX;
 		owner->GetTransform()->SetPosition(position);
 
+		// 下から小石をこぼして、崩れかけていることを見せる
+		pebbleTimer += deltaTime;
+
+		while (pebbleTimer >= pebbleInterval)
+		{
+			pebbleTimer -= pebbleInterval;
+			SpawnPebbles();
+		}
+
 		if (timer >= shakeDuration)
 		{
-			// その場で消える。乗っているプレイヤーは足場が無くなるので、そのまま落ちる
+			// その場で消える。乗っているプレイヤーは足場が無くなるので、そのまま落ちる。
+			// 床は消して、代わりに岩のかけらを落とす
 			owner->GetTransform()->SetPosition(originalPosition);
 			Hide();
+			SpawnCrumble();
 
 			state = State::Broken;
 			timer = 0.f;
@@ -244,14 +261,171 @@ private:
 		SetVisible(true);
 	}
 
+	// 0〜1 の決まった値を返す。かけらの大きさや向きを少しずつばらけさせるため。
+	// 毎回同じになるので、同じ床は同じ崩れ方をする（見比べやすい）
+	static float Hash01(const int a, const int b)
+	{
+		unsigned int h = 2166136261u;
+		h = (h ^ static_cast<unsigned int>(a)) * 16777619u;
+		h = (h ^ static_cast<unsigned int>(b)) * 16777619u;
+		return static_cast<float>((h ^ (h >> 15)) & 0xffffu) / 65535.f;
+	}
+
+	// 床の横幅が何マスぶんか。横に並べた消える床は 1 つのオブジェクトなので、幅で数える
+	int GetColumnCount() const
+	{
+		const float width = owner->GetTransform()->GetScale().x;
+		return (std::max)(1, static_cast<int>(std::lround(width / tileSize)));
+	}
+
+	// 見た目だけのかけらを 1 つ作る
+	GameObject* SpawnEffect(
+		const wchar_t* texturePath,
+		const DirectX::XMFLOAT3& position,
+		const float size,
+		const int sortOrder,
+		const DirectX::XMFLOAT2& velocity,
+		const float life,
+		const float gravity,
+		const float endSize) const
+	{
+		Scene* scene = owner->GetContext().gameScene;
+
+		if (scene == nullptr)
+		{
+			return nullptr;
+		}
+
+		GameObject* object = scene->Add2DObject();
+
+		if (object == nullptr)
+		{
+			return nullptr;
+		}
+
+		object->SetName("CrumbleEffect");
+
+		AnimatorComponent& anim =
+			object->AddComponent<AnimatorComponent>(object->GetRenderer());
+		anim.SetRenderLayer(RenderLayer::Default);
+		anim.SetSortOrder(sortOrder);
+		anim.SetStatic(texturePath);
+
+		object->GetTransform()->SetScale({ size, size, 1.f });
+		object->GetTransform()->SetPosition(position);
+
+		BreakEffectComponent& effect = object->AddComponent<BreakEffectComponent>();
+		effect.velocity = velocity;
+		effect.life = life;
+		effect.pieceGravity = gravity;
+		effect.SetScaleRange(size, endSize);
+
+		return object;
+	}
+
+	// 揺れている間、床の裏から小石を 1 マスにつき 1 つこぼす
+	void SpawnPebbles()
+	{
+		const int columns = GetColumnCount();
+		const float left = originalPosition.x - tileSize * 0.5f * static_cast<float>(columns);
+
+		for (int c = 0; c < columns; ++c)
+		{
+			++effectCount;
+
+			const float x = left + tileSize * (static_cast<float>(c) + 0.15f + 0.7f * Hash01(effectCount, 1));
+			const float size = 10.f + 5.f * Hash01(effectCount, 2);
+
+			SpawnEffect(
+				L"../../assets/fx_rock2.png",
+				{ x, originalPosition.y + floorBottom, originalPosition.z },
+				size,
+				8,
+				{ (Hash01(effectCount, 3) - 0.5f) * 40.f, 0.f },
+				0.45f,
+				1400.f,
+				size * 0.7f);
+		}
+	}
+
+	// 消えるとき、1 マスにつき岩のかけら 3 つと砂ぼこり 1 つを出す
+	void SpawnCrumble()
+	{
+		const int columns = GetColumnCount();
+		const float left = originalPosition.x - tileSize * 0.5f * static_cast<float>(columns);
+		const float centerY = originalPosition.y + floorCenter;
+
+		// かけら 3 つの、マスの中心からの横のずれと大きさ（px）。
+		// 床の絵は 1 マスに石 3 つなので、それぞれの石が 1 つずつ落ちていくように見せる
+		static constexpr float pieceOffsets[3] = { -18.f, 2.f, 20.f };
+		static constexpr float pieceSizes[3] = { 30.f, 24.f, 28.f };
+
+		for (int c = 0; c < columns; ++c)
+		{
+			const float columnX = left + tileSize * (static_cast<float>(c) + 0.5f);
+
+			for (int i = 0; i < 3; ++i)
+			{
+				++effectCount;
+
+				const float x = columnX + pieceOffsets[i];
+
+				// 少しだけ跳ね上がってから落ちる。横には石の位置の向きへ少し広がる
+				const DirectX::XMFLOAT2 velocity =
+				{
+					pieceOffsets[i] * 2.5f + (Hash01(effectCount, 4) - 0.5f) * 60.f,
+					60.f + 110.f * Hash01(effectCount, 5)
+				};
+
+				SpawnEffect(
+					i == 1 ? L"../../assets/fx_rock2.png" : L"../../assets/fx_rock.png",
+					{ x, centerY, originalPosition.z },
+					pieceSizes[i],
+					8,
+					velocity,
+					0.6f + 0.15f * Hash01(effectCount, 6),
+					1900.f,
+					pieceSizes[i] * 0.75f);
+			}
+
+			// 砂ぼこり。床の下からふわっと広がってすぐ消える。
+			// 最初は 1 マスに 2 つ、大きく出したら、岩より目立って横一列のきのこに見えたので、
+			// 1 つだけ小さく短くして、岩の後ろに置いた
+			SpawnEffect(
+				L"../../assets/fx_dust.png",
+				{ columnX, originalPosition.y + floorBottom, originalPosition.z },
+				20.f,
+				7,
+				{ 0.f, 20.f },
+				0.25f,
+				0.f,
+				30.f);
+		}
+	}
+
 	// 足元がこれだけ近ければ「乗っている」とみなす
 	static constexpr float contactMargin = 6.0f;
+
+	// 1 マスの大きさ（px）
+	static constexpr float tileSize = 64.0f;
+
+	// 床の絵の位置。オブジェクトの中心（マスの中心）からの高さ（px）。
+	// 床はマスの上 24px（当たり判定と同じ）なので、真ん中が +20、下の辺が +8
+	static constexpr float floorCenter = 20.0f;
+	static constexpr float floorBottom = 8.0f;
+
+	// 揺れている間に小石をこぼす間隔（秒）。揺れ 0.5 秒で 1 マスあたり 5〜6 個
+	static constexpr float pebbleInterval = 0.09f;
 
 	// 揺れの速さ（ラジアン毎秒）
 	static constexpr float shakeSpeed = 40.0f;
 
 	State state = State::Idle;
 	float timer = 0.f;
+	float pebbleTimer = 0.f;
+
+	// かけらを出した数。ばらつきの種にする
+	int effectCount = 0;
 
 	DirectX::XMFLOAT3 originalPosition = { 0.f, 0.f, 0.f };
 };

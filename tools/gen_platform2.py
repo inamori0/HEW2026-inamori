@@ -59,7 +59,8 @@ def make(art, pal):
                     px[k * UW + lx, top + ly] = pal[ch] + (255,)
     return im
 
-make(FALL_ART, FALL).resize((S*2, S*2), Image.NEAREST).save('tile_falling.png')
+# 消える床（tile_falling.png）は gen_crumble_floor.py が作る（岩の床に描き直した）。
+# FALL_ART は以前の絵として残してある
 make(PASS_ART, PASS).resize((S*2, S*2), Image.NEAREST).save('tile_oneway.png')
 
 # 旗の 2px 下げは gen_objects.py 側で済ませてある
