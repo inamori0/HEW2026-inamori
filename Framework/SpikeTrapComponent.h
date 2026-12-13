@@ -16,9 +16,10 @@
 
 // 針の罠ブロック（1 マス、プレハブ spike_trap）。
 //
-// ふつうの地形として乗れる。上に乗ったプレイヤーが離れる（通り過ぎる）と、
+// ふつうの地形として乗れる。プレイヤーが踏んだ瞬間に予兆が始まり、
 // 少し待ってからブロックの上に針が出てきて、しばらくすると引っ込む。
-// 走り抜ければ平気だが、引き返したり止まったりすると刺さる。
+// 予兆の間に走り抜ければ平気だが、止まっていると刺さる。
+// （最初は「離れてから出る」だったが、踏んだ瞬間に始まるほうが罠らしいので変えた）
 //
 // 針はふつうの針（tile_spike.png）と同じ絵・同じ当たり判定のオブジェクトを、
 // 最初に出すときに作る（シーンの JSON には保存されない）。
@@ -28,7 +29,7 @@ class SpikeTrapComponent : public MonoBehavior
 public:
 	// 調整値は全ての罠で共有する（落ちる床と同じ考え方）
 
-	// プレイヤーが離れてから、針が出始めるまで（秒）。この間が予兆の演出。
+	// プレイヤーが踏んでから、針が出始めるまで（秒）。この間が予兆の演出。
 	// 0.25 秒だと点滅が 1〜2 回しか見えず気づきにくかったので、0.4 秒にした
 	static inline float triggerDelay = 0.4f;
 
@@ -47,15 +48,8 @@ public:
 		switch (state)
 		{
 		case State::Idle:
-			// 乗られたら、離れるのを待つ
+			// 踏まれた瞬間に予兆を始める
 			if (isPlayerOnTop)
-			{
-				state = State::Occupied;
-			}
-			break;
-
-		case State::Occupied:
-			if (!isPlayerOnTop)
 			{
 				state = State::Warning;
 				timer = 0.f;
@@ -112,8 +106,8 @@ public:
 
 			if (timer >= retractDuration)
 			{
-				// 引っ込んだときにまた乗っていれば、離れたところでもう一度出す
-				state = isPlayerOnTop ? State::Occupied : State::Idle;
+				// 引っ込んだあとにまた乗っていれば、次のフレームで Idle からもう一度始まる
+				state = State::Idle;
 				timer = 0.f;
 			}
 			break;
@@ -138,8 +132,7 @@ private:
 	enum class State
 	{
 		Idle,        // 針は引っ込んでいる。乗られるのを待つ
-		Occupied,    // 乗られている。離れるのを待つ
-		Warning,     // 離れた。先だけのぞかせて、出るのを待つ
+		Warning,     // 踏まれた。予兆を見せて、出るのを待つ
 		Rising,      // 出ている途中
 		Out,         // 出きっている
 		Retracting   // 引っ込んでいる途中

@@ -1,4 +1,4 @@
-# gen_spike_trap.py — 針の罠ブロック（1 マス）。上を通り過ぎると、上から針が出てくる
+# gen_spike_trap.py — 針の罠ブロック（1 マス）。踏むと、上から針が出てくる
 #
 #   py -3 tools/gen_spike_trap.py
 #

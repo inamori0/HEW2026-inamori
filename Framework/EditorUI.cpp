@@ -1727,7 +1727,7 @@ void EditorUI::DrawInspector(Scene& scene)
 		if (ImGui::CollapsingHeader("針の罠", ImGuiTreeNodeFlags_DefaultOpen))
 		{
 			ImGui::DragFloat(
-				"離れてから針が出るまで（秒）",
+				"踏んでから針が出るまで（秒）",
 				&SpikeTrapComponent::triggerDelay, 0.01f, 0.f, 5.f);
 			ImGui::DragFloat(
 				"針が出ている時間（秒）",

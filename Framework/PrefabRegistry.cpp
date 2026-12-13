@@ -352,7 +352,7 @@ void RegisterPrefabs()
 				SpikeComponent::Direction::Up);
 		});
 
-	// 針の罠ブロック（1 マス）。乗れる地形で、上を通り過ぎると上に針が出る（SpikeTrapComponent）。
+	// 針の罠ブロック（1 マス）。乗れる地形で、踏むと予兆のあと上に針が出る（SpikeTrapComponent）。
 	// 絵は tools/gen_spike_trap.py
 	PrefabRegistry::Instance().Register("spike_trap", [](GameObject& object)
 		{
