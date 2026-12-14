@@ -102,6 +102,7 @@ void Scene::Clear()
 	pendingSpawn.clear();
 	pendingDestroy.clear();
 	isClearing = false;
+	++structureVersion;
 }
 
 void Scene::FlushPending()
@@ -112,6 +113,8 @@ void Scene::FlushPending()
 	{
 		return;
 	}
+
+	++structureVersion;
 
 	// 消しゴムでまとめて消したときなどに、1 つずつ消すと重い（Clear と同じ理由）。
 	// 探すのも並びを毎回たどらず、集合で見る

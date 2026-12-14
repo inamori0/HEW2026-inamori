@@ -41,6 +41,10 @@ public:
 	//復帰処理
 	void RespawnAtCheckPoint();
 
+	// 外から死なせる。重力で落ちてきたブロックにはさまれたときなど（GravityBodyComponent）。
+	// 針と同じく、クリア演出の間は死なない
+	void Kill();
+
 	// 残像などから参照する
 	bool IsDashing() const { return isDashing; }
 	bool IsFacingRight() const { return isFacingRight; }

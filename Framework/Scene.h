@@ -49,6 +49,14 @@ public:
 
 	bool IsPendingDestroy(const GameObject* obj) const;
 
+	// オブジェクトが増えたり消えたりするたびに 1 つ進む番号。
+	// 周りのオブジェクトへのポインタを取っておくもの（GravityBodyComponent）が、
+	// 番号が変わったら集め直すのに使う。消えたオブジェクトを指したままにしないため
+	unsigned int GetStructureVersion() const
+	{
+		return structureVersion;
+	}
+
 	// 作ったがまだ GetObjects() に入っていないもの（次の FlushPending で入る）や、
 	// 消す予定のものがあるか
 	bool HasPending() const
@@ -90,4 +98,5 @@ private:
 	std::vector<std::unique_ptr<GameObject>> pendingSpawn;
 	std::vector<GameObject*> pendingDestroy;
 	bool isClearing = false;
+	unsigned int structureVersion = 0;
 };

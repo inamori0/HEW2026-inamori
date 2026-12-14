@@ -3087,6 +3087,19 @@ void EditorUI::DrawPrefabPalette(Scene& scene, const Camera2D& camera)
 		{ "spike_left",  "左向き",         L"../../assets/tile_spike_left.png" },
 	};
 
+	// 重力つき：下に支えが無くなると落ちてくる（GravityBodyComponent）
+	static const PaletteVariant breakableWallVariants[] =
+	{
+		{ "breakable_wall",         "ふつう", L"../../assets/tile_breakable.png" },
+		{ "breakable_wall_gravity", "重力",   L"../../assets/tile_breakable_gravity.png" },
+	};
+
+	static const PaletteVariant springVariants[] =
+	{
+		{ "spring",         "ふつう", L"../../assets/tile_spring_icon.png" },
+		{ "spring_gravity", "重力",   L"../../assets/tile_spring_gravity_icon.png" },
+	};
+
 	static const PaletteVariant fallingFloorVariants[] =
 	{
 		{ "falling_floor",      "ふつう", L"../../assets/tile_falling.png" },
@@ -3118,7 +3131,8 @@ void EditorUI::DrawPrefabPalette(Scene& scene, const Camera2D& camera)
 		{ "one_way_platform",    "片方向足場",     L"../../assets/tile_oneway.png",    true  },
 		{ "falling_floor",       "消える床",       L"../../assets/tile_falling.png",   true,
 			fallingFloorVariants, IM_ARRAYSIZE(fallingFloorVariants) },
-		{ "breakable_wall",      "壊れる壁",       L"../../assets/tile_breakable.png", true  },
+		{ "breakable_wall",      "壊れる壁",       L"../../assets/tile_breakable.png", true,
+			breakableWallVariants, IM_ARRAYSIZE(breakableWallVariants) },
 		{ "hidden_block",        "隠しブロック",   L"../../assets/tile_hidden.png",    true,
 			hiddenBlockVariants, IM_ARRAYSIZE(hiddenBlockVariants) },
 		{ "spike",               "針",             L"../../assets/tile_spike.png",       true,
@@ -3128,7 +3142,8 @@ void EditorUI::DrawPrefabPalette(Scene& scene, const Camera2D& camera)
 		{ "checkpoint",          "旗（復帰地点）", L"../../assets/flag.png",           false },
 		{ "acceleration_device", "加速装置",       L"../../assets/tile_boost.png",     false },
 		// アイコンは待機の 1 コマ（tile_spring.png は 3 コマ横並びなので、そのままだと潰れて見える）
-		{ "spring",              "ばね",           L"../../assets/tile_spring_icon.png", false },
+		{ "spring",              "ばね",           L"../../assets/tile_spring_icon.png", false,
+			springVariants, IM_ARRAYSIZE(springVariants) },
 		{ "spring_right",        "ばね（右へ）",   L"../../assets/tile_spring_right_icon.png", false },
 		{ "spring_left",         "ばね（左へ）",   L"../../assets/tile_spring_left_icon.png", false },
 		// アイコンは 1 コマ目（tile_dash_orb.png は 4 コマ横並び）

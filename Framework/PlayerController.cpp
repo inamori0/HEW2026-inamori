@@ -3658,6 +3658,17 @@ void PlayerController::SetCheckpoint(
 	// 復帰時に使う座標を保存する。
 	lastCheckpointPosition = position;
 }
+void PlayerController::Kill()
+{
+	if (goalClearTimer > 0.f || rb == nullptr)
+	{
+		return;
+	}
+
+	isDead = true;
+	rb->SetVelocity({ 0.f, 0.f });
+}
+
 void PlayerController::RespawnAtCheckPoint()
 {
 	owner->GetTransform()->SetPosition(lastCheckpointPosition);

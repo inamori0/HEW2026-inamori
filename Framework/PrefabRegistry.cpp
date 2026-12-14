@@ -32,6 +32,7 @@
 #include "AccelerationDeviceComponent.h"
 #include "SpringComponent.h"
 #include "SpikeTrapComponent.h"
+#include "GravityBodyComponent.h"
 #include "AfterImageComponent.h"
 #include "SpikeComponent.h"
 #include "LookSettings.h"
@@ -502,7 +503,8 @@ void RegisterPrefabs()
 		});
 
 	// 壊れる壁
-	PrefabRegistry::Instance().Register("breakable_wall", [](GameObject& object)
+	// 壊れる壁。重力つき（下に支えが無くなると落ちる）は、絵と GravityBodyComponent だけが違う
+	const auto setupBreakableWall = [](GameObject& object, const wchar_t* texture)
 		{
 			object.SetTag(ObjectTag::GROUND);
 
@@ -511,7 +513,7 @@ void RegisterPrefabs()
 				object.AddComponent<AnimatorComponent>(object.GetRenderer());
 			anim.SetRenderLayer(RenderLayer::Default);
 			anim.SetSortOrder(0);
-			anim.SetStatic(L"../../assets/tile_breakable.png");
+			anim.SetStatic(texture);
 
 			// 1 マスで完結する絵なので、繰り返しは使わない
 			anim.SetTileSize({ 0.0f, 0.0f });
@@ -533,6 +535,19 @@ void RegisterPrefabs()
 			auto& breakable = object.AddComponent<BreakableObjectComponent>();
 			breakable.SetBreakType(
 				BreakableObjectComponent::BreakType::Boost);
+		};
+
+	PrefabRegistry::Instance().Register("breakable_wall", [setupBreakableWall](GameObject& object)
+		{
+			setupBreakableWall(object, L"../../assets/tile_breakable.png");
+		});
+
+	// 重力つきの壊れる壁。下に支えが無くなると真下へ落ち、はさまれたプレイヤーは死ぬ。
+	// 絵は壊れる壁に下向きの山形を足したもの（tools/gen_gravity.py）
+	PrefabRegistry::Instance().Register("breakable_wall_gravity", [setupBreakableWall](GameObject& object)
+		{
+			setupBreakableWall(object, L"../../assets/tile_breakable_gravity.png");
+			object.AddComponent<GravityBodyComponent>();
 		});
 
 
@@ -775,7 +790,9 @@ void RegisterPrefabs()
 
 
 	// ばね（1 マス）。触れると上へ跳ね上げる（SpringComponent）
-	PrefabRegistry::Instance().Register("spring", [](GameObject& object)
+	// 上向きのばね。重力つき（下に支えが無くなると落ちる）は、絵と GravityBodyComponent だけが違う。
+	// 重力つきの絵はコマの並びが同じなので、JSON は tile_spring.json を使う
+	const auto setupSpring = [](GameObject& object, const wchar_t* sheet)
 		{
 			object.SetName("Spring");
 
@@ -784,9 +801,9 @@ void RegisterPrefabs()
 				object.AddComponent<AnimatorComponent>(object.GetRenderer());
 			anim.SetRenderLayer(RenderLayer::Default);
 			anim.SetSortOrder(0);
-			anim.AddAnimation("Idle", L"../../assets/tile_spring.png", L"../../assets/tile_spring.json");
+			anim.AddAnimation("Idle", sheet, L"../../assets/tile_spring.json");
 			anim.SetAnimationRange("Idle", 0, 0, 1.0f, true);
-			anim.AddAnimation("Bounce", L"../../assets/tile_spring.png", L"../../assets/tile_spring.json");
+			anim.AddAnimation("Bounce", sheet, L"../../assets/tile_spring.json");
 			// 伸びきり → 戻りかけを 1 回だけ。長さは SpringComponent::bounceAnimDuration と同じ
 			anim.SetAnimationRange("Bounce", 1, 2, 15.0f, false);
 			anim.SetCurrAnimation("Idle");
@@ -808,6 +825,19 @@ void RegisterPrefabs()
 				*object.GetTransform());
 
 			object.AddComponent<SpringComponent>();
+		};
+
+	PrefabRegistry::Instance().Register("spring", [setupSpring](GameObject& object)
+		{
+			setupSpring(object, L"../../assets/tile_spring.png");
+		});
+
+	// 重力つきのばね。下に支えが無くなると真下へ落ち、はさまれたプレイヤーは死ぬ。
+	// 絵は土台を重りにして下向きの山形を足したもの（tools/gen_gravity.py）
+	PrefabRegistry::Instance().Register("spring_gravity", [setupSpring](GameObject& object)
+		{
+			setupSpring(object, L"../../assets/tile_spring_gravity.png");
+			object.AddComponent<GravityBodyComponent>();
 		});
 
 	// 横向きのばね（1 マス）。壁に付けて置き、触れると横へ弾き飛ばす。
