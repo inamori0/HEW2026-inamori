@@ -31,6 +31,7 @@ python tools/gen_bg.py           # 背景（鳥居）
 python tools/build_dango.py      # 見た目２のプレイヤー（ダンゴムシ）
 python tools/build_look2.py      # 見た目２の地形・オブジェクト・背景（見た目１の絵を先に作っておく）
 python tools/gen_hidden_cracked.py  # 隠しブロック（ひび入りと、パレットのアイコン。見た目１・２の地形の絵を土台にするので、最後に走らせる）
+python tools/gen_gravity.py      # 重力つきのばね・壊れる壁（ばね・壊れる壁と見た目２の絵を土台にするので、それらより後に）
 ```
 
 出力先は `assets/` です。スクリプトが自分で `assets/` に移動するので、
@@ -63,6 +64,7 @@ python tools/gen_hidden_cracked.py  # 隠しブロック（ひび入りと、パ
 | `build_dango.py` | `assets/look2/player/` のダンゴムシ（待機4コマ・歩き4コマ・1コマ、左右・JSON・残像7色）。元データは `tools/src/dango.png` |
 | `build_look2.py` | `assets/look2/` の地形（描き直し）、背景（描き直し）、針・足場・旗・ゴールなど（見た目１の形のまま色だけ置き換え） |
 | `gen_hidden_cracked.py` | `tile_hidden_cracked_auto.png`（地形のオートタイルの全体にひびを足したもの）とアイコン `tile_hidden_cracked.png`、ふつうの隠しブロックのアイコン `tile_hidden.png`（地形のコマに点線の枠と「?」）。見た目２の分も `look2/` に作る |
+| `gen_gravity.py` | `tile_breakable_gravity.png`（壊れる壁に下向きの二重の山形）、`tile_spring_gravity.png` とアイコン（ばねの土台を重りにして山形を入れたもの。JSON は `tile_spring.json` を共用）。見た目２の分も `look2/` に作る |
 
 `assets/look2/` の絵は、見た目１と**同じ名前・同じ大きさ・同じコマの並び**にしてください。
 見た目２のときはゲームが自動でこちらを読みます（無いものは見た目１の絵のまま）。

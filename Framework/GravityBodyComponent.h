@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include <algorithm>
 #include <cmath>
@@ -58,6 +58,14 @@ public:
 		// 止まっている間は、支えがあるかだけ見る
 		if (!isFalling)
 		{
+			// シーンを読み込んだ直後は、ステージのオブジェクトがまだ生成待ちで GetObjects() に入っていない。
+			// そのまま調べると支えが見つからず、最初のフレームで落ち始めて下のブロックにめり込んでいた。
+			// 生成待ちがある間は落ち始めない（入ったら番号が変わって集め直される）
+			if (scene->HasPending())
+			{
+				return;
+			}
+
 			if (FindHighestTop(bottom, bottom) != noTop)
 			{
 				return;
@@ -74,9 +82,11 @@ public:
 		// この 1 フレームで通り過ぎる範囲に、地形の上面があればそこで止まる
 		const float groundTop = FindHighestTop(bottom, newBottom);
 
-		// プレイヤーの頭が通り過ぎる範囲にあれば、そこで止める（めり込ませない）
+		// プレイヤーの頭が通り過ぎる範囲にあれば、そこで止める（めり込ませない）。
+		// 一度つぶしたあとは、地面に着くまでプレイヤーを無視する。
+		// 頭の上で止まったままだと、同じ場所に復帰したプレイヤーがまたつぶされ続けたため
 		GameObject* hitPlayer = nullptr;
-		const float playerTop = FindPlayerTop(bottom, newBottom, hitPlayer);
+		const float playerTop = hasCrushed ? noTop : FindPlayerTop(bottom, newBottom, hitPlayer);
 
 		if (groundTop != noTop && groundTop >= playerTop)
 		{
@@ -84,6 +94,7 @@ public:
 			newBottom = groundTop;
 			isFalling = false;
 			fallSpeed = 0.f;
+			hasCrushed = false;
 		}
 		else if (hitPlayer != nullptr)
 		{
@@ -93,7 +104,6 @@ public:
 
 		position.y = newBottom + halfHeight;
 		transform->SetPosition(position);
-		{ FILE* f = nullptr; if (fopen_s(&f, "grav_log.txt", "a") == 0 && f) { fprintf(f, "%s x=%.0f y=%.1f falling=%d speed=%.0f hitPlayer=%d\n", owner->GetPrefabName().c_str(), position.x, position.y, isFalling ? 1 : 0, fallSpeed, hitPlayer ? 1 : 0); fclose(f); } } /*TMPDBG*/
 	}
 
 private:
@@ -181,9 +191,7 @@ private:
 			}
 
 			columnObjects.push_back(other.get());
-			{ FILE* f = nullptr; if (fopen_s(&f, "grav_log.txt", "a") == 0 && f) { fprintf(f, "  cache %s %s box=(%.0f,%.0f)-(%.0f,%.0f) active=%d\n", owner->GetPrefabName().c_str(), other->GetPrefabName().c_str(), box.min.x, box.min.y, box.max.x, box.max.y, collider->IsColliderActive() ? 1 : 0); fclose(f); } } /*TMPDBG*/
 		}
-		{ FILE* f = nullptr; if (fopen_s(&f, "grav_log.txt", "a") == 0 && f) { fprintf(f, "REFRESH %s v=%u objects=%zu column=%zu\n", owner->GetPrefabName().c_str(), cachedVersion, scene.GetObjects().size(), columnObjects.size()); fclose(f); } } /*TMPDBG*/
 	}
 
 	// 下の端が from から to へ下りる間に触れる上面のうち、いちばん高いもの。無ければ noTop。
@@ -266,7 +274,7 @@ private:
 	}
 
 	// 落ちてきて当たったプレイヤーを、地面に立っていればつぶし、空中なら一緒に下へ押す
-	void CrushOrPush(GameObject& target) const
+	void CrushOrPush(GameObject& target)
 	{
 		auto* controller = target.GetComponent<PlayerController>();
 		auto* targetRb = target.GetComponent<Rigidbody2DComponent>();
@@ -278,7 +286,7 @@ private:
 
 		if (controller->IsGrounded())
 		{
-			{ FILE* f = nullptr; if (fopen_s(&f, "grav_log.txt", "a") == 0 && f) { fprintf(f, "KILL\n"); fclose(f); } } /*TMPDBG*/
+			hasCrushed = true;
 			controller->Kill();
 			return;
 		}
@@ -294,6 +302,9 @@ private:
 
 	bool isFalling = false;
 	float fallSpeed = 0.f;
+
+	// プレイヤーをつぶしてから、まだ地面に着いていない
+	bool hasCrushed = false;
 
 	bool hasCache = false;
 	unsigned int cachedVersion = 0;
