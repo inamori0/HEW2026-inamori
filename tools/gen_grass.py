@@ -198,7 +198,7 @@ for cy in range(H):
 brk = make_breakable()
 for pos in [(6,5),(7,5),(8,5),(6,6),(7,6),(8,6)]:
     bg.alpha_composite(brk, (pos[0]*S, pos[1]*S))
-cat = Image.open(os.path.join(ASSETS, 'player', 'player_idle_r.png')).convert('RGBA')
+cat = Image.open(os.path.join(ASSETS, 'look2', 'player', 'dango_idle_r.png')).convert('RGBA')
 f = cat.crop((0,0,64,64)).resize((int(S*1.3), int(S*1.3)), Image.NEAREST)
 bg.alpha_composite(f, (2*S+4, 4*S-int(S*1.3)))
 bg.alpha_composite(f, (13*S, 7*S-int(S*1.3)))

@@ -4,7 +4,6 @@
 
 #include "AnimatorComponent.h"
 #include "GameObject.h"
-#include "LookSettings.h"
 #include "MonoBehavior.h"
 #include "PlayerController.h"
 #include "RenderLayer.h"
@@ -33,9 +32,6 @@ public:
 			return;
 		}
 
-		// 残像はプレイヤーの形なので、見た目ごとに絵を変える（LookSettings.h）
-		const bool isLook2 = Look::current == 2;
-
 		// 通常のダッシュの残像は水色。
 		// ダッシュのオーブ（tools/gen_dash_orb.py）と同じ水色で、「ダッシュの力」の色をそろえる。
 		// 加速しているときは、これと見分けがつくよう虹色にする（下）
@@ -43,7 +39,7 @@ public:
 		{
 			CreateGhost(
 				*scene,
-				isLook2 ? L"../../assets/look2/player/dango_ghost_c.png" : L"../../assets/player/player_ghost_c.png",
+				L"../../assets/look2/player/dango_ghost_c.png",
 				-1);
 		}
 
@@ -54,22 +50,12 @@ public:
 		{
 			CreateGhost(
 				*scene,
-				isLook2 ? L"../../assets/look2/player/dango_ghost_p.png" : L"../../assets/player/player_ghost_p.png",
+				L"../../assets/look2/player/dango_ghost_p.png",
 				driftColorIndex);
 		}
 
 		// 虹色の残像。色ごとに2体ずつ用意する
-		const wchar_t* foxRainbowPaths[rainbowColorCount] =
-		{
-			L"../../assets/player/player_ghost_r.png",
-			L"../../assets/player/player_ghost_o.png",
-			L"../../assets/player/player_ghost_y.png",
-			L"../../assets/player/player_ghost_g.png",
-			L"../../assets/player/player_ghost_b.png",
-			L"../../assets/player/player_ghost_p.png"
-		};
-
-		const wchar_t* dangoRainbowPaths[rainbowColorCount] =
+		const wchar_t* rainbowPaths[rainbowColorCount] =
 		{
 			L"../../assets/look2/player/dango_ghost_r.png",
 			L"../../assets/look2/player/dango_ghost_o.png",
@@ -78,8 +64,6 @@ public:
 			L"../../assets/look2/player/dango_ghost_b.png",
 			L"../../assets/look2/player/dango_ghost_p.png"
 		};
-
-		const wchar_t* const* rainbowPaths = isLook2 ? dangoRainbowPaths : foxRainbowPaths;
 
 		for (int repeat = 0; repeat < rainbowGhostPerColor; ++repeat)
 		{

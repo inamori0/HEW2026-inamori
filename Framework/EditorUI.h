@@ -124,9 +124,6 @@ private:
 	void EnterPlayMode(SceneManager& sceneManager);
 	void EnterEditMode(SceneManager& sceneManager);
 
-	// 見た目を切り替える。今の見た目のステージを保存してから、シーンを読み直す
-	void SwitchLook(SceneManager& sceneManager, int look);
-
 	bool CanEditViewport() const
 	{
 		return mode == Mode::EDIT || isPaused;
@@ -171,9 +168,7 @@ private:
 	// プレイ中のカメラ描画範囲を枠で示す
 	void DrawCameraView(Scene& scene, const Camera2D& camera);
 
-	// 画面に重ねる UI（スタミナゲージ）を編集モードで動かす。
-	// つかんでいる間は true を返し、その間はオブジェクトの選択やドラッグをさせない
-	bool HandleHudDrag();
+	// 縦横比を 16:9 以外にしているとき、プレイ中にゲーム画面になる範囲を枠で示す
 	void DrawHudOverlay();
 
 	// 隠しブロックの場所を編集モードだけで示す
@@ -334,7 +329,7 @@ private:
 	// 当たり判定の枠を表示するか
 	bool showColliders = true;
 
-	// 見た目２：プレイヤーを選んでいるとき、丸まったときの当たり判定を重ねて出すか
+	// プレイヤーを選んでいるとき、丸まったときの当たり判定を重ねて出すか
 	bool showRollCollider = true;
 
 	// 編集モード中の表示倍率。大きいほど広く映る
@@ -420,19 +415,6 @@ private:
 
 	// 物理のデバッグ表示（普段は出さない）
 	bool showDebugWindow = false;
-
-	// スタミナゲージをつかんで動かしている最中か
-	bool isHudDragging = false;
-
-	// つかんだ場所が、ゲージの左上からどれだけ離れているか（論理ピクセル）
-	DirectX::XMFLOAT2 hudDragGrab = {};
-
-	// ゲージの右下の取っ手をつかんで、大きさを変えている最中か
-	bool isHudResizing = false;
-
-	// つかんだときの倍率と幅。マウスが動いた幅の比で倍率を決める
-	float hudResizeStartScale = 1.f;
-	float hudResizeStartWidth = 1.f;
 
 	// オブジェクトの大きさを取っ手で変えている最中か
 	bool isObjectResizing = false;

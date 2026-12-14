@@ -1,4 +1,4 @@
-# build_dango.py — 見た目２のプレイヤー（ダンゴムシ）を作る
+# build_dango.py — プレイヤー（ダンゴムシ）を作る
 #
 #   py -3 tools/build_dango.py
 #
@@ -8,7 +8,7 @@
 #
 # 出力：assets/look2/player/
 #   dango_r.png / dango_l.png と JSON（1 コマ）
-#   dango_ghost*.png（ダッシュの残像。build_fox.py と同じ色の段階）
+#   dango_ghost*.png（ダッシュの残像。前のキツネ（build_fox.py、見た目１と一緒に消した）と同じ色の段階）
 #   preview_dango.png（確認用。キツネと並べたもの。ゲームでは使わない）
 
 from PIL import Image
@@ -21,8 +21,8 @@ SRC = os.path.join(HERE, 'src', 'dango.png')
 OUTDIR = os.path.join(ROOT, 'assets', 'look2', 'player')
 os.makedirs(OUTDIR, exist_ok=True)
 
-FRAME = 64   # キツネのコマと同じ大きさ。表示の大きさ（83.2px）と当たり判定をそのまま使える
-FOOT = 57    # 足元の行（build_fox.py と同じ）。絵の最終行を FOOT - 1 に置く
+FRAME = 64   # 前のキツネのコマと同じ大きさ。表示の大きさ（83.2px）と当たり判定をそのまま使える
+FOOT = 57    # 足元の行（前のキツネと同じ）。絵の最終行を FOOT - 1 に置く
 
 # キツネの絵は「1 ドット = テクスチャの 1px」で、白いふちも 1px。
 # ダンゴムシも同じ密度のドット絵なので、拡大も縮小もしないで置く。
@@ -225,10 +225,10 @@ write_sheet('dango_curl', CURL)
 
 right = place(body)
 
-# 残像はダッシュ中にしか出ず、見た目２ではダッシュ中はいつも丸まっているので、玉の形で作る
+# 残像はダッシュ中にしか出ず、ダッシュ中はいつも丸まっているので、玉の形で作る
 ghost_src = place(ROLL[0])
 
-# --- 残像。build_fox.py と同じ色の段階で塗り替える ---
+# --- 残像。前のキツネ（build_fox.py、見た目１と一緒に消した）と同じ色の段階で塗り替える ---
 RAMPS = {
     '':  [(205,205,255),(236,236,255),(243,243,255),(249,249,255)],
     '_b':[(28,106,140),(39,122,158),(83,174,213),(114,204,243)],
@@ -251,14 +251,12 @@ for key, ramp in RAMPS.items():
             op[x, y] = ramp[min(3, int(lum * 4))] + (alpha,)
     out.save(os.path.join(OUTDIR, 'dango_ghost%s.png' % key))
 
-# --- 確認用：キツネの待機 1 コマと並べ、ゲームと同じ 1.3 倍の 3 倍で見る ---
-fox = Image.open(os.path.join(ROOT, 'assets', 'player', 'player_idle_r.png')).convert('RGBA')
-fox = fox.crop((0, 0, FRAME, FRAME))
+# --- 確認用：ゲームと同じ 1.3 倍の 3 倍で見る ---
 pad = 8
 
-# 1 段目：キツネと並べる。2 段目：待機 4 コマ。3 段目：歩き 4 コマ
+# 1 段目：基本の絵。2 段目：待機 4 コマ。3 段目：歩き 4 コマ
 # 4 段目：丸まり 4 コマ。5 段目：丸まりかけ（CURL）と開きかけ（UNCURL）
-rows = [[fox, right], [place(f) for f in IDLE], [place(f) for f in WALK], [place(f) for f in ROLL],
+rows = [[right], [place(f) for f in IDLE], [place(f) for f in WALK], [place(f) for f in ROLL],
         [place(f) for f in CURL] + [place(f) for f in UNCURL]]
 cols = max(len(r) for r in rows)
 sheet = Image.new('RGBA', (FRAME * cols + pad * (cols + 1), (FRAME + pad) * len(rows) + pad), (110, 170, 120, 255))

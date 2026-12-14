@@ -13,9 +13,7 @@
 //
 // 対応の割り当て
 //   移動            左スティック / 十字キー
-//   ジャンプ・壁キック  A
 //   ダッシュ          X / RB / RT
-//   スライディング      B / 下入力
 //   決定・リトライ      A / START
 class Gamepad
 {
@@ -127,17 +125,6 @@ public:
 
 	// --- ゲーム側の操作にまとめたもの ---
 
-	// ジャンプ・壁キック
-	bool IsJumpPressed() const
-	{
-		return IsPressed(XINPUT_GAMEPAD_A);
-	}
-
-	bool IsJumpTriggered() const
-	{
-		return IsTriggered(XINPUT_GAMEPAD_A);
-	}
-
 	// ダッシュ
 	bool IsDashPressed() const
 	{
@@ -155,12 +142,6 @@ public:
 		return IsTriggered(XINPUT_GAMEPAD_X) ||
 			IsTriggered(XINPUT_GAMEPAD_RIGHT_SHOULDER) ||
 			triggerPulled;
-	}
-
-	// スライディング
-	bool IsSlideTriggered() const
-	{
-		return IsTriggered(XINPUT_GAMEPAD_B) || IsDownTriggered();
 	}
 
 	// 決定・リトライ

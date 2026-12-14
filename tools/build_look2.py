@@ -1,11 +1,12 @@
-# build_look2.py — 見た目２の地形・オブジェクト・背景を作る
+# build_look2.py — 地形・オブジェクト・背景を作る（以前の「見た目２」）
 #
 #   py -3 tools/build_look2.py
 #
 # 見た目２は「暗い青緑の洞窟に、桃色〜橙の足場が浮かぶ」方向。
 # 出力は assets/look2/ に、見た目１と「同じ名前・同じ大きさ・同じコマの並び」で置く。
-# ゲームは見た目２のとき、assets/xxx.png の代わりに assets/look2/xxx.png を読む
-#（Framework/LookSettings.h の ResolveAsset）。並びが違うとコマや当たり判定がずれるので、
+# ゲームは assets/xxx.png の代わりに assets/look2/xxx.png を読む
+#（Framework/AssetPath.h）。見た目１は消したが、その絵は型としてここで読むので assets/ に残してある。
+# 並びが違うとコマや当たり判定がずれるので、
 # 大きさは元の絵から取り、変えない。
 #
 # 地形（オートタイル）と背景はここで描き直す。

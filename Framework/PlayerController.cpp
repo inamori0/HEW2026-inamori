@@ -27,8 +27,6 @@
 #include "CheckpointComponent.h"
 #include "WarpComponent.h"
 #include "StartPointComponent.h"
-#include "StaminaComponent.h"
-#include "LookSettings.h"
 #include "GoalComponent.h"
 #include "StageReset.h"
 
@@ -36,9 +34,7 @@ namespace
 {
 	// 仕様書 第2章：同じ動きに複数のキーを割り当てる
 	constexpr unsigned char KEY_SHIFT = 0x10;
-	constexpr unsigned char KEY_SPACE = 0x20;
 	constexpr unsigned char KEY_LEFT_ARROW = 0x25;
-	constexpr unsigned char KEY_UP_ARROW = 0x26;
 	constexpr unsigned char KEY_RIGHT_ARROW = 0x27;
 	constexpr unsigned char KEY_DOWN_ARROW = 0x28;
 }
@@ -52,7 +48,7 @@ void PlayerController::Awake()
 	playerAudio = owner->GetComponent<PlayerAudioComponent>();
 	if (rb != nullptr)
 	{
-		UpdateJumpSettings();
+		ApplyGravity();
 	}
 	hp = maxHP;
 	playTimer = owner->GetContext().globalContext.playTime;
@@ -88,46 +84,17 @@ void PlayerController::Awake()
 
 	//加速
 	speedBoost = owner->GetComponent<SpeedBoostComponent>();
-	//スタミナ。
-	// 見た目２はスタミナ無しで遊ぶ案なので、持っていないことにする。
-	// stamina が nullptr のときは、ダッシュの開始・継続・スライディング・壁キックとも
-	// スタミナを見ずに動くように元から作ってある
-	stamina = Look::current == 2 ? nullptr : owner->GetComponent<StaminaComponent>();
 }
 
 
 
-void PlayerController::UpdateJumpSettings()
+// 重力を物理へ渡す。編集モードで重力を変えたときにも呼ぶ
+void PlayerController::ApplyGravity()
 {
 	if (rb == nullptr)
 	{
 		return;
 	}
-	// 0以下の設定値では計算しない
-	if (maxJumpHeight <= 0.f)
-	{
-		return;
-	}
-
-	// 重力が決まっていないときだけ、
-	// 昔の設定（最高地点までの時間）から重力を求める
-	if (normalGravity <= 0.f)
-	{
-		if (jumpToApexTime <= 0.f)
-		{
-			return;
-		}
-
-		normalGravity =
-			(2.0f * maxJumpHeight) /
-			(jumpToApexTime * jumpToApexTime);
-	}
-
-	// 重力と高さからジャンプ速度を計算する
-	jumpPower = std::sqrt(2.0f * normalGravity * maxJumpHeight);
-
-	// 最高地点までの時間は結果として決まる（表示用）
-	jumpToApexTime = jumpPower / normalGravity;
 
 	rb->SetGravity(normalGravity);
 }
@@ -255,187 +222,6 @@ void PlayerController::RefreshSolidBoxes()
 	}
 }
 
-// 段差の探索を 1 フレームに 1 回だけ行う
-void PlayerController::UpdateStepUpQuery(const float deltaTime)
-{
-	RefreshSolidBoxes();
-
-	cachedStepUpLift = 0.f;
-	cachedStepUpDirection = 0.f;
-
-	if (dashStepUpHeight <= 0.f || !isDashing)
-	{
-		return;
-	}
-
-	// 見た目２（ダンゴムシ）はダッシュで段差を乗り越えない仕様。
-	// ここで探索をやめれば cachedStepUpLift が 0 のままなので、
-	// TryDashStepUp も壁あたりの判定（CanStepUpNow）も「乗り越えられない」として動く
-	if (Look::current == 2)
-	{
-		return;
-	}
-
-	// 地上から踏み込んだときだけ。空中は壁のぼりの担当
-	if (!isGrounded && coyoteTimer <= 0.f)
-	{
-		return;
-	}
-
-	if (isSliding ||
-		isCrouching ||
-		isDead ||
-		movementMode != MovementMode::Normal ||
-		isWallTopTransitioning ||
-		isCeilingKnockback ||
-		ceilingHangTimer > 0.f)
-	{
-		return;
-	}
-
-	float direction = 0.f;
-
-	const float lift = FindStepUpLift(deltaTime, direction);
-
-	cachedStepUpLift = lift;
-	cachedStepUpDirection = direction;
-}
-
-// ダッシュ中の段差乗り越え。
-//
-// 1 マスまでの段差なら、ジャンプを押さなくても自動で上がる。
-// 足元の角の補正（TryLedgeAssist）は半マスまでの「引っかかり取り」で、
-// 一瞬で持ち上げる。こちらは移動手段そのものなので、
-// 数フレームかけて上げて、よじ登っているように見せている。
-//
-// 空中の壁のぼりとは住み分けている。あちらは !isGrounded が条件なので、
-// 地上から段差へ突っ込んだときはこちらだけが働く
-void PlayerController::TryDashStepUp(const float deltaTime)
-{
-	if (rb == nullptr || playerCollider == nullptr || owner == nullptr)
-	{
-		return;
-	}
-
-	// 持ち上げ中。残りを少しずつ上げる
-	if (stepUpRemaining > 0.f)
-	{
-		const float step =
-			(std::min)(stepUpRemaining, dashStepUpSpeed * deltaTime);
-
-		DirectX::XMFLOAT3 position = owner->GetTransform()->GetPosition();
-		position.y += step;
-
-		stepUpRemaining -= step;
-
-		// 上がりきったら、段差の上へ少しだけ押し出す
-		if (stepUpRemaining <= 0.f)
-		{
-			stepUpRemaining = 0.f;
-			position.x += stepUpDirection * 2.f;
-		}
-
-		owner->GetTransform()->SetPosition(position);
-
-		// 壁の記憶が残っていると、上がった直後に横速度を絞られる
-		wallMemoryTimer = 0.f;
-		wallMemoryNormalX = 0.f;
-
-		float speed = speedBoost != nullptr
-			? speedBoost->GetMoveSpeed(moveSpeed)
-			: moveSpeed;
-
-		if (isDashing)
-		{
-			speed *= GetDashMultiplier();
-		}
-
-		rb->SetVelocity({ stepUpDirection * speed, 0.f });
-		rb->Wake();
-
-		return;
-	}
-
-	(void)deltaTime;
-
-	// 探索は UpdateStepUpQuery が 1 回だけ済ませてある
-	if (cachedStepUpLift <= 0.f)
-	{
-		return;
-	}
-
-	stepUpRemaining = cachedStepUpLift;
-	stepUpDirection = cachedStepUpDirection;
-}
-
-// 進む先に乗り越えられる段差があるか。
-// あれば必要な持ち上げ量を返す
-float PlayerController::FindStepUpLift(
-	const float deltaTime,
-	float& outDirection) const
-{
-	outDirection = 0.f;
-
-	if (rb == nullptr || playerCollider == nullptr)
-	{
-		return 0.f;
-	}
-
-	const float direction = dashDirection != 0.f
-		? (dashDirection > 0.f ? 1.f : -1.f)
-		: (inputX > 0.5f ? 1.f : (inputX < -0.5f ? -1.f : 0.f));
-
-	if (direction == 0.f)
-	{
-		return 0.f;
-	}
-
-	// 切り返しで滑っている最中は、新しい向きの段差へ乗り越えない（TryLedgeAssist と同じ理由）
-	if (lastMoveVelocityX * direction < 0.f)
-	{
-		return 0.f;
-	}
-
-	const AABB box = playerCollider->GetWorldAABB();
-
-	constexpr float stepSkin = 1.0f;
-	constexpr float stepSearch = 4.0f;
-
-	// 1 フレームで進む距離だけ先を見る
-	const float probe = (std::max)(
-		2.0f, std::abs(rb->GetVelocity().x) * deltaTime);
-
-	const float left = box.min.x + direction * probe;
-	const float right = box.max.x + direction * probe;
-	const float bottom = box.min.y + stepSkin;
-	const float top = box.max.y - stepSkin;
-
-	// 行く先が空いているなら、乗り越える段差などない
-	if (IsAreaFree(left, right, bottom, top))
-	{
-		return 0.f;
-	}
-
-	// 体がまるごと入る高さを下から探す。
-	// dashStepUpHeight を超える壁はここで見つからないので、
-	// 2 マスの壁をよじ登ってしまうことはない
-	for (float lift = stepSearch;
-		lift <= dashStepUpHeight;
-		lift += stepSearch)
-	{
-		if (!IsAreaFree(left, right, bottom + lift, top + lift))
-		{
-			continue;
-		}
-
-		outDirection = direction;
-
-		return lift + stepSkin;
-	}
-
-	return 0.f;
-}
-
 // 足元の角の補正（Ledge Forgiveness）
 //
 // Celeste: Player.OnCollideH() の「Dash corner correction」にあたる。
@@ -464,9 +250,7 @@ void PlayerController::TryLedgeAssist(const float deltaTime)
 	}
 
 	// 既存の特殊な動きには手を出さない
-	if (isSliding ||
-		isDead ||
-		stepUpRemaining > 0.f ||
+	if (isDead ||
 		movementMode != MovementMode::Normal ||
 		isWallTopTransitioning ||
 		isCeilingKnockback ||
@@ -602,8 +386,7 @@ void PlayerController::TryCornerCorrection(const float deltaTime)
 		return;
 	}
 
-	if (isSliding ||
-		isDead ||
+	if (isDead ||
 		movementMode != MovementMode::Normal ||
 		isWallTopTransitioning ||
 		isCeilingKnockback ||
@@ -676,18 +459,6 @@ void PlayerController::TryCornerCorrection(const float deltaTime)
 
 			return;
 		}
-	}
-
-	// よけきれなかった ＝ 本物の天井に当たった。
-	//
-	// Celeste: if (varJumpTimer < VarJumpTime - CeilingVarJumpGrace)
-	//              varJumpTimer = 0;
-	//
-	// 飛び出した直後でなければ、長押しによる伸びをここで打ち切る。
-	// 天井に頭をつけたまま浮き続けるのを防ぐ
-	if (isJumpHeld && jumpHoldTimer > ceilingVarJumpGrace)
-	{
-		isJumpHeld = false;
 	}
 }
 
@@ -764,7 +535,7 @@ void PlayerController::UpdateSquashAndStretch(const float deltaTime)
 	transform->SetVisualPivot({ 0.f, -(57.f - 32.f) / 64.f });
 }
 
-// ジャンプした瞬間に縦へ伸ばす（Celeste: Sprite.Scale = new Vector2(.6f, 1.4f)）
+// ばねで跳ねた瞬間に縦へ伸ばす（Celeste のジャンプ: Sprite.Scale = new Vector2(.6f, 1.4f)）
 void PlayerController::ApplyJumpStretch()
 {
 	squashScale.x = jumpStretchX;
@@ -797,22 +568,8 @@ void PlayerController::ApplyFallGravity()
 		return;
 	}
 
-	// スライド中は重力をかけない。空中でもかけないので、
-	// 崖から滑り出すと水平に飛び出す。
-	//
-	// ただし滑りの時間が尽きたあと（slideTimer が 0）は重力を戻す。
-	// そこから先は「頭上が空くまでの延長」なので、
-	// 重力を切ったままだと空中で止まり続けてしまう
-	if (isSliding && slideTimer > 0.f)
-	{
-		rb->SetGravity(0.f);
-		return;
-	}
-
 	// 重力を止めている最中は触らない
 	if (ceilingHangTimer > 0.f ||
-		stepUpRemaining > 0.f ||
-
 		isWallTopTransitioning ||
 		movementMode == MovementMode::Loop ||
 		isDead)
@@ -832,19 +589,7 @@ void PlayerController::ApplyFallGravity()
 	float multiplier =
 		verticalSpeed < 0.f ? fallGravityMultiplier : riseGravityMultiplier;
 
-	// 頂点付近はさらに別の倍率。小さくすると頂点でふわっと浮く。
-	//
-	// Celeste: float mult =
-	//     (Math.Abs(Speed.Y) < HalfGravThreshold && Input.Jump.Check) ? .5f : 1f;
-	//
-	// ボタンを押している間だけ軽くなるのが大事で、
-	// それで「長押しで滑空が伸び、離すとすぐ落ちる」が成り立つ
-	if (std::abs(verticalSpeed) < apexThreshold && isJumpButtonHeld)
-	{
-		multiplier *= apexGravityMultiplier;
-	}
-
-	// ダッシュジャンプは飛びすぎるので、空中の重力を別に強められるようにする
+	// ダッシュ中にばねで跳ぶと飛びすぎるので、空中の重力を別に強められるようにする
 	if (isDashing)
 	{
 		multiplier *= dashJumpGravityMultiplier;
@@ -860,7 +605,7 @@ void PlayerController::Update(float deltaTime)
 	// プレイヤーは物理の「休止」に入れない。
 	// 床の上で 0.5 秒止まっていると休止し（Rigidbody2DComponent の sleepDelay）、重力で床へ押し付けなくなる。
 	// すると床とのめり込みが無くなって接触が切れ、地上なのに「空中」扱いになり、
-	// 見た目２では立ち止まっただけで丸まっていた。
+	// 立ち止まっただけで丸まっていた。
 	// 休止はたくさんある物を軽くするための仕組みなので、1 つしかないプレイヤーは毎フレーム起こしておく
 	if (rb != nullptr)
 	{
@@ -982,9 +727,6 @@ void PlayerController::Update(float deltaTime)
 	}
 
 
-	// 壁キック後に壁をつかみ直さない時間を減らす
-	wallKickLockTimer = std::max(0.f, wallKickLockTimer - deltaTime);
-
 	// 壁にぶつかってノックバックしている時間を減らす
 	wallHitLockTimer = std::max(0.f, wallHitLockTimer - deltaTime);
 
@@ -1041,14 +783,7 @@ void PlayerController::Update(float deltaTime)
 
 	UpdateDashRamp(deltaTime);//ダッシュの速度を少しずつ上げる
 
-	UpdateStamina(deltaTime);//スタミナの消費と回復
-
-	HandleSlideInput();//スライドの入力
-
-	// しゃがみより先に見る。すり抜け床の上では、下はしゃがみではなくすり抜けに使う
 	HandleDropThrough(deltaTime);
-
-	UpdateCrouch();//しゃがみ
 
 	// 天井にぶつかって滞空している間は急降下できない
 	if (ceilingHangTimer <= 0.f)
@@ -1056,16 +791,16 @@ void PlayerController::Update(float deltaTime)
 		HandleDive();
 	}
 
-	// 地形の矩形を集め直し、段差の探索も先に済ませておく。
-	// 以降の判定はすべてこの結果を使い回す
-	UpdateStepUpQuery(deltaTime);
+	// 地形の矩形を 1 フレームに 1 回だけ集め直す。
+	// 以降の判定（角の補正・丸まり・隙間など）はすべてこの結果を使い回す
+	RefreshSolidBoxes();
 
 	// 丸まりの空き確認は、集め直したばかりの地形の矩形を使うのでここで行う
 	UpdateRoll(deltaTime);
 
 	HandleMovement(deltaTime);//地面や壁の状態で移動方法を決める
 
-	// 今のフレームで天井にぶつかった場合も、ジャンプを処理しない
+	// 今のフレームで天井にぶつかった場合も、コヨーテタイムを進めない
 	if (isCeilingKnockback)
 	{
 		HandleAnimation();
@@ -1079,10 +814,10 @@ void PlayerController::Update(float deltaTime)
 		return;
 	}
 
-	// 滞空中はジャンプ入力を受け付けない
+	// 天井で滞空している間は進めない
 	if (ceilingHangTimer <= 0.f)
 	{
-		HandleJump(deltaTime);
+		UpdateCoyoteTimer(deltaTime);
 	}
 
 	// 地上に降りたら、最後に跳ねたばねを忘れる（BounceFromSpring の「同じばねを 2 回」の数え直し）。
@@ -1094,8 +829,6 @@ void PlayerController::Update(float deltaTime)
 	}
 
 	UpdateSquashAndStretch(deltaTime);
-
-	TryDashStepUp(deltaTime);
 
 	TryLedgeAssist(deltaTime);
 
@@ -1122,7 +855,6 @@ void PlayerController::Update(float deltaTime)
 	}
 
 	playTimer += deltaTime;
-	
 }
 
 void PlayerController::HandleInput()//キー入力
@@ -1179,36 +911,26 @@ void PlayerController::HandleDash()//ダッシュの入力
 		keyboard->KeyIsTriggered(KEY_SHIFT) ||
 		pad.IsDashTriggered();
 
-	// しゃがみ中に押されたとき、スライディング側から見る。
-	// 途中の return より前に置いて、必ず毎フレーム更新されるようにする
-	dashTriggeredThisFrame = isDashTriggered;
-
-	// まだダッシュを持っていない（オーブを取っていない）ときは、押しても何も起きない。
-	// しゃがみ中のスライディングもダッシュボタンで出るので、そちらにも押したことを伝えない
+	// まだダッシュを持っていない（オーブを取っていない）ときは、押しても何も起きない
 	if (!HasDash())
 	{
-		dashTriggeredThisFrame = false;
 		return;
 	}
 
 	// 仕様書 第5章：キーを離したら解除。押し直すまで再開しない
-	// 仕様書 第9章：スライディング中は滑り切ってから解除する
 	//
 	// 空中では解除しない。離していても、地面に着いてから解除する。
 	// ただし壁のぼり中は別で、離した瞬間に解除して壁から離れる
 	const bool canEndDashNow = isGrounded || wasWallClimbing;
 
-	if (isDashing && !isDashHeld && !isSliding && canEndDashNow)
+	if (isDashing && !isDashHeld && canEndDashNow)
 	{
 		EndDash();
 		return;
 	}
 
-	// 仕様書 第5章：開始は地上のみ、かつ最小発動量以上のスタミナが要る
-	const bool canStartDash =
-		isGrounded && (stamina == nullptr || stamina->CanStartAction());
-
-	if (!isDashing && isDashTriggered && canStartDash)
+	// 仕様書 第5章：開始は地上のみ
+	if (!isDashing && isDashTriggered && isGrounded)
 	{
 		isDashing = true;
 
@@ -1318,7 +1040,7 @@ float PlayerController::GetDriftSpeed() const
 
 void PlayerController::EndDash(const bool force)
 {
-	// 解除できない設定のときは、ボタンを離した・スタミナ切れ・壁にぶつかったなど、
+	// 解除できない設定のときは、ボタンを離した・壁にぶつかったなど、
 	// ふだん解除する場面をすべてここで止める。呼ぶ側を 1 つずつ分けると漏れるため。
 	// 復帰（RespawnAtCheckPoint など）は isDashing を直接 false にするので、ここを通らずに解除される
 	if (dashCannotEnd && !force)
@@ -1332,85 +1054,6 @@ void PlayerController::EndDash(const bool force)
 	if (speedBoost != nullptr)
 	{
 		speedBoost->ResetBoost();
-	}
-}
-
-// 仕様書 第6章：ダッシュ中は減り、していない間は回復する
-void PlayerController::UpdateStamina(float deltaTime)
-{
-	if (stamina == nullptr)
-	{
-		return;
-	}
-
-	if (!isDashing)
-	{
-		// ダッシュしていない間だけ自然回復する（地上でも空中でも）
-		stamina->SetRecoveryEnabled(true);
-		return;
-	}
-
-	stamina->SetRecoveryEnabled(false);
-
-	const bool hasLeft = stamina->Drain(dashStaminaPerSecond * deltaTime);
-
-	// 0 になったらダッシュは強制解除。ただしスライディング中は滑り切ってから
-	if (!hasLeft && !isSliding)
-	{
-		EndDash();
-	}
-}
-
-// 仕様書 第8章：壁と反対側へ、毎回同じ向き・強さで飛ぶ
-void PlayerController::DoWallKick(const DirectX::XMFLOAT2& wallNormal)
-{
-	if (rb == nullptr)
-	{
-		return;
-	}
-
-	// 壁の法線は壁からプレイヤーへ向く。その向きへ飛ぶ
-	const float direction = wallNormal.x > 0.f ? 1.f : -1.f;
-
-	rb->SetGravity(normalGravity);
-	rb->SetVelocity({ direction * wallKickSpeedX, wallKickSpeedY });
-
-	// Celeste の WallJump も同じく Sprite.Scale = (.6f, 1.4f) を入れる
-	ApplyJumpStretch();
-
-	dashDirection = direction;
-	isFacingRight = direction > 0.f;
-
-	// 壁のぼりの状態を解除する
-	isWallTopTransitioning = false;
-	hasWallTop = false;
-	ceilingHangTimer = 0.f;
-	endDashAfterCeilingHang = false;
-	isCeilingKnockback = false;
-
-	// 同じ壁をすぐにつかみ直さない
-	wallKickLockTimer = wallKickLockDuration;
-
-	// 接触の記憶も捨てる。残っていると蹴った直後に壁へ戻される
-	wallMemoryTimer = 0.f;
-	wallMemoryNormalX = 0.f;
-
-	// 二重にジャンプしないようにする
-	coyoteTimer = 0.f;
-	isJumpHeld = false;
-
-	// 仕様書 第8章：足りなくても蹴れる。足りなければ蹴った後にダッシュ解除
-	bool wasShort = false;
-
-	if (stamina != nullptr)
-	{
-		wasShort = stamina->GetCurrentStamina() < wallKickStaminaCost;
-		stamina->Drain(wallKickStaminaCost);
-	}
-
-	if (wasShort)
-	{
-		EndDash();
 	}
 }
 
@@ -1612,7 +1255,7 @@ void PlayerController::SpawnTurnDust()
 	dustAnim.SetStatic(L"../../assets/fx_dust.png");
 
 	// 大きさは 1 マスの半分強（34〜46px）。
-	// 20px 台では、カメラが引いている見た目２だと数ドットの粒にしか見えなかった
+	// 20px 台では、カメラが引いていると数ドットの粒にしか見えなかった
 	const float size = 34.f + 12.f * lift;
 
 	const float frontX = slideDirection > 0.f ? box.max.x : box.min.x;
@@ -1816,9 +1459,6 @@ bool PlayerController::HasHeadroomToStand() const
 	// 挑まれて身動きが取れなくなる。
 	// 少し余裕があるときだけ「立てる」と判定する。
 	//
-	// ここを standHeight ちょうどで見ていたとき、
-	// 1 マスの隙間の行き止まりでスライディングが終わって立ち上がり、
-	// そのまましゃがみになって向きが反転していた
 	constexpr float standClearance = 6.0f;
 
 	const float top = current.min.y + standHeight + standClearance;
@@ -1854,76 +1494,6 @@ bool PlayerController::HasHeadroomToStand() const
 	return true;
 }
 
-// Xキーでスライドを開始する
-// 通常状態で下を押している間はしゃがむ。
-// 当たり判定はスライディングと同じ高さになり、ゆっくりだけ動ける
-void PlayerController::UpdateCrouch()
-{
-	if (playerCollider == nullptr || keyboard == nullptr)
-	{
-		return;
-	}
-
-	const bool isDownPressed =
-		keyboard->KeyIsPressed('S') ||
-		keyboard->KeyIsPressed(KEY_DOWN_ARROW) ||
-		Gamepad::Get().IsDownPressed();
-
-	// 見た目２にはしゃがみが無い（スライディングと合わせて外した）。
-	// しゃがんでいる途中で見た目２に切り替わっても、下の「立ち上がる」側で元に戻る
-	const bool canCrouch =
-		Look::current != 2 &&
-		isDownPressed &&
-		isGrounded &&
-		!isDashing &&
-		!isSliding &&
-		!isRolled &&
-		!isDead &&
-		!isWallTopTransitioning &&
-		movementMode == MovementMode::Normal;
-
-	if (!isCrouching)
-	{
-		if (!canCrouch)
-		{
-			return;
-		}
-
-		// 縮める前の形をおぼえる（スライディングと同じ考え方）
-		normalColliderHalfExtents = playerCollider->GetHalfExtents();
-		normalColliderOffset = playerCollider->GetOffset();
-
-		const float crouchHalfHeight =
-			normalColliderHalfExtents.y * slideHeightRatio;
-
-		playerCollider->SetHalfExtents({
-			normalColliderHalfExtents.x,
-			crouchHalfHeight
-			});
-
-		// 当たり判定の下端を維持する
-		playerCollider->SetOffset({
-			normalColliderOffset.x,
-			normalColliderOffset.y -
-				(normalColliderHalfExtents.y - crouchHalfHeight)
-			});
-
-		isCrouching = true;
-		return;
-	}
-
-	// 下を離したら立ち上がる。ただし頭上が空くまではそのまま
-	if (canCrouch || !HasHeadroomToStand())
-	{
-		return;
-	}
-
-	playerCollider->SetHalfExtents(normalColliderHalfExtents);
-	playerCollider->SetOffset(normalColliderOffset);
-
-	isCrouching = false;
-}
-
 void PlayerController::HandleDropThrough(const float deltaTime)
 {
 	if (rb == nullptr || playerCollider == nullptr || keyboard == nullptr)
@@ -1940,13 +1510,8 @@ void PlayerController::HandleDropThrough(const float deltaTime)
 		keyboard->KeyIsPressed(KEY_DOWN_ARROW) ||
 		Gamepad::Get().IsDownPressed();
 
-	// ダッシュ中の下入力はスライディングに使う（HandleSlideInput が先に処理している）。
-	// 見た目２にはスライディングが無いので、ダッシュ中でも抜けられるようにする
-	const bool isDownUsedForSlide = Look::current != 2 && (isDashing || isSliding);
-
 	const bool wantsDrop =
 		isDownHeld &&
-		!isDownUsedForSlide &&
 		!isDead &&
 		!isWallTopTransitioning &&
 		movementMode == MovementMode::Normal;
@@ -2007,11 +1572,10 @@ void PlayerController::HandleDropThrough(const float deltaTime)
 	}
 }
 
-// 見た目２（ダンゴムシ）：ダッシュ中と空中では丸まる（メトロイドのモーフボールのように）。
+// ダンゴムシは、ダッシュ中と空中では丸まる（メトロイドのモーフボールのように）。
 //
-// 当たり判定の差し替えはしゃがみ・スライディングと同じ考え方で、
 // 丸まる直前の形を normalCollider* におぼえ、解くときにそこへ戻す。
-// 丸まりの形は rollCollider*（編集モードで調整、見た目ごとのシーン JSON に保存）
+// 丸まりの形は rollCollider*（編集モードで調整、シーンの JSON に保存）
 void PlayerController::UpdateRoll(const float deltaTime)
 {
 	curlTimer = (std::max)(0.f, curlTimer - deltaTime);
@@ -2027,10 +1591,7 @@ void PlayerController::UpdateRoll(const float deltaTime)
 	const bool isReallyAirborne = !isGrounded && coyoteTimer <= 0.f;
 
 	const bool wantsRoll =
-		Look::current == 2 &&
 		!isDead &&
-		!isSliding &&
-		!isCrouching &&
 		(isDashing || isReallyAirborne);
 
 	// 当たり判定の形を変えるとき、足元（判定の下端）の高さを変えない。
@@ -2078,8 +1639,7 @@ void PlayerController::UpdateRoll(const float deltaTime)
 		return;
 	}
 
-	// 見た目を切り替えたなどで丸まる理由が無くなっても、
-	// 立つ場所が空くまでは丸まったままにする。
+	// 丸まる理由が無くなっても、立つ場所が空くまでは丸まったままにする。
 	// 低い隙間の中で解くと、立った形が天井や壁に埋まって動けなくなるため
 	float unrollShiftX = 0.f;
 
@@ -2164,167 +1724,6 @@ bool PlayerController::HasRoomToUnroll(float& shiftX) const
 	return false;
 }
 
-void PlayerController::HandleSlideInput()
-{
-	if (keyboard == nullptr || rb == nullptr || playerCollider == nullptr)
-	{
-		return;
-	}
-
-	// 仕様書 第2章：X / ↓ / S。コントローラーは B と下入力
-	const bool isSlideTriggered =
-		keyboard->KeyIsTriggered('X') ||
-		keyboard->KeyIsTriggered('S') ||
-		keyboard->KeyIsTriggered(KEY_DOWN_ARROW) ||
-		Gamepad::Get().IsSlideTriggered() ||
-		// しゃがんだままダッシュを押したら、まずスライディングを出す
-		(isCrouching && dashTriggeredThisFrame);
-
-	// 仕様書 第9章：地上でダッシュ中のときだけ出せる
-	// 丸まっている間はスライディングしない。
-	// どちらも当たり判定を差し替えるので、重なると「戻す形」が食い違う
-	// 見た目２にはスライディングが無い（しゃがみと合わせて外した）
-	if (Look::current == 2 ||
-		!isSlideTriggered ||
-		isSliding || !isDashing || !isGrounded || isDead || isRolled)
-	{
-		return;
-	}
-
-	// スライド開始
-	isSliding = true;
-	slideTimer = slideDuration;
-
-	// 仕様書 第9章：スタミナが足りなくても出せる。足りない分は0まで減らす
-	slideStaminaWasShort = false;
-
-	if (stamina != nullptr)
-	{
-		slideStaminaWasShort =
-			stamina->GetCurrentStamina() < slideStaminaCost;
-
-		stamina->Drain(slideStaminaCost);
-	}
-
-	// ダッシュしている向きへ進む（途中で変えられない）
-	slideDirection = dashDirection;
-
-	// スライド前の形をここでおぼえ直す。
-	//
-	// Awake 時点の値を使うと、シーンに保存された当たり判定
-	//（Game.json の collider）や、編集モードで調整した形が
-	// 反映されず、スライドが終わったときに
-	// プレハブの形へ戻ってしまう。
-	// 大きさやオフセットが違うと、その差の分だけ
-	// 立ち位置がずれ、「下へ下がったまま戻らない」になる
-	// しゃがみ中からスライドへ移るときはおぼえ直さない。
-	// しゃがみの形を「通常の形」として記録してしまうため
-	if (!isCrouching)
-	{
-		normalColliderHalfExtents = playerCollider->GetHalfExtents();
-		normalColliderOffset = playerCollider->GetOffset();
-	}
-
-	isCrouching = false;
-
-	const float slideHalfHeight =
-		normalColliderHalfExtents.y * slideHeightRatio;
-
-	playerCollider->SetHalfExtents({
-		normalColliderHalfExtents.x,
-		slideHalfHeight
-		});
-
-	// 当たり判定の下端を維持する
-	playerCollider->SetOffset({
-		normalColliderOffset.x,
-		normalColliderOffset.y -
-			(normalColliderHalfExtents.y - slideHalfHeight)
-		});
-}
-
-// スライド中の移動
-void PlayerController::HandleSlideMovement(float deltaTime)
-{
-	if (rb == nullptr)
-	{
-		EndSlide();
-		return;
-	}
-
-	// スライド時間を減らす
-	slideTimer -= deltaTime;
-
-	// 仕様書 第9章：時間が終わっても、頭上が空くまで延長する。
-	//
-	// 頭上が無いときに立ち上がらせると、
-	// 1 マスの隙間の中で天井に埋まって止まる。
-	// 滞空中に滑り続ける問題は、重力側（ApplyFallGravity）で抑える
-	if (slideTimer <= 0.f)
-	{
-		const bool hasHeadroom = HasHeadroomToStand();
-
-		if (hasHeadroom)
-		{
-			EndSlide();
-			return;
-		}
-
-		// 延長中は時間を0で止めるだけ。追加のスタミナ消費はしない
-		slideTimer = 0.f;
-	}
-
-	// 向いている方向へ進む
-	DirectX::XMFLOAT2 velocity = rb->GetVelocity();
-
-	// スライディングの速さはダッシュ速度への倍率で決める。
-	// 固定値だと、ダッシュを速くしたときに
-	// スライディングのほうが遅くなってしまう
-	float slideCurrentSpeed = moveSpeed;
-
-	if (speedBoost != nullptr)
-	{
-		slideCurrentSpeed = speedBoost->GetMoveSpeed(moveSpeed);
-	}
-
-	slideCurrentSpeed *= dashSpeedMultiplier * slideSpeedMultiplier;
-
-	velocity.x = slideDirection * slideCurrentSpeed;
-
-	rb->SetVelocity(velocity);
-}
-
-
-// スライドを終了して当たり判定を元に戻す
-void PlayerController::EndSlide()
-{
-	if (playerCollider != nullptr)
-	{
-		// 元の当たり判定の大きさに戻す
-		playerCollider->SetHalfExtents(normalColliderHalfExtents);
-
-		// 元の当たり判定の位置に戻す
-		playerCollider->SetOffset(normalColliderOffset);
-	}
-
-	isSliding = false;
-	slideTimer = 0.f;
-
-	// 仕様書 第9章：滑り切ってから、ダッシュを続けるか解除するかを決める
-	const bool isDashHeld =
-		IsMouseDashHeld() ||
-		(keyboard != nullptr && keyboard->KeyIsPressed(KEY_SHIFT));
-
-	const bool isStaminaEmpty = stamina != nullptr && stamina->IsEmpty();
-
-	if (isDashing && (!isDashHeld || slideStaminaWasShort || isStaminaEmpty))
-	{
-		EndDash();
-	}
-
-	slideStaminaWasShort = false;
-}
-
 // 空中でSキーを押すと急降下する
 void PlayerController::HandleDive()
 {
@@ -2381,12 +1780,6 @@ void PlayerController::HandleMovement(float deltaTime)
 		return;
 	}
 
-	// スライド中はスライド専用の移動を行う
-	if (isSliding)
-	{
-		HandleSlideMovement(deltaTime);
-		return;
-	}
 	const AABB playerAABB = playerCollider->GetWorldAABB();
 	// 壁の上端を越えるときの移動方向
 	// 仕様書 第7章：壁をのぼるのはダッシュ中だけなので、
@@ -2608,18 +2001,11 @@ void PlayerController::HandleMovement(float deltaTime)
 		// ここだけは記憶ではなく生の接触を見る。
 		// 記憶で判定すると、壁を離れた直後の何も無い場所で
 		// ノックバックしてしまう
-		// 乗り越えられる段差は壁として扱わない。
-		//
-		// 1 マスの段差も当たり判定の上では壁なので、
-		// ここで弾くとノックバックしてダッシュが切れてしまう。
-		// 登れる段差かどうかを先に調べて、登れるなら見逃す
 		const bool isDashingIntoWall =
 			isDashing &&
 			isTouchingWallRaw &&
 			!isTouchingBreakableWall &&
-			dashDirection * wallNormal.x < 0.f &&
-			stepUpRemaining <= 0.f &&
-			!CanStepUpNow();
+			dashDirection * wallNormal.x < 0.f;
 
 		if (isDashingIntoWall && isOnFloorNow)
 		{
@@ -2643,7 +2029,7 @@ void PlayerController::HandleMovement(float deltaTime)
 	// 仕様書 第7章：空中でダッシュ中に壁へ当たると、自動で登る
 	// 専用のキーも、加速の能力も要らない
 	//
-	// → 壁のぼりは無しにした（見た目１・２とも）。
+	// → 壁のぼりは無しにした。
 	// 戻すときは canDashWallClimb を true にする。登る処理そのものは残してある
 	constexpr bool canDashWallClimb = false;
 
@@ -2651,29 +2037,9 @@ void PlayerController::HandleMovement(float deltaTime)
 		canDashWallClimb &&
 		isDashing &&
 		!isGrounded &&
-		wallKickLockTimer <= 0.f &&
 		isTouchingWall &&
 		wallClimbDirection != 0.f &&
 		!isMovingAwayFromWall;
-
-	// 仕様書 第8章：壁のぼり中（天井で止まっている間も含む）に Space で壁キック
-	// 見た目２（ダンゴムシ）はジャンプできないので、ジャンプボタンの壁キックも出さない
-	if (isDashing && !isGrounded && isTouchingWall &&
-		!isMovingAwayFromWall && keyboard != nullptr &&
-		Look::current != 2)
-	{
-		const bool isKickTriggered =
-			keyboard->KeyIsTriggered(KEY_SPACE) ||
-			keyboard->KeyIsTriggered('W') ||
-			keyboard->KeyIsTriggered(KEY_UP_ARROW) ||
-			Gamepad::Get().IsJumpTriggered();
-
-		if (isKickTriggered)
-		{
-			DoWallKick(wallNormal);
-			return;
-		}
-	}
 
 	// 実際に壁を登っている最中か
 	const bool isWallRunning = isWallClimbInput;
@@ -2714,7 +2080,6 @@ void PlayerController::HandleMovement(float deltaTime)
 		if (isWallRunning)
 		{
 			// 仕様書 第7章：登っている途中で天井に頭をぶつけたら落ちる
-			// 落ち始めるまでの短い間は、壁キックで逃げられる
 			ceilingHangTimer = ceilingHangDuration;
 			endDashAfterCeilingHang = true;
 
@@ -2726,7 +2091,7 @@ void PlayerController::HandleMovement(float deltaTime)
 		}
 		else
 		{
-			// 通常ジャンプなどで天井にぶつかった場合
+			// ばねで跳んだときなどに天井にぶつかった場合
 			const float upSpeed = rb->GetVelocity().y;
 
 			// 上へ向かっているときだけ、少しその高さにとどまる。
@@ -2734,10 +2099,11 @@ void PlayerController::HandleMovement(float deltaTime)
 			if (upSpeed > 0.f)
 			{
 				// ぶつかったときの勢いに応じて、とどまる時間を変える。
-				// 軽く当たっただけならすぐ落ち、全力で当たると最大までとどまる
-				const float ratio = jumpPower > 0.f
-					? std::min(1.f, upSpeed / jumpPower)
-					: 1.f;
+				// 軽く当たっただけならすぐ落ち、全力で当たると最大までとどまる。
+				// 1020 は、ジャンプを消す前に基準にしていたジャンプの初速
+				//（重力 2600・高さ 200 の √(2 × 2600 × 200)）。とどまり方を変えないよう同じ値にしている
+				constexpr float fullHangUpSpeed = 1020.f;
+				const float ratio = std::min(1.f, upSpeed / fullHangUpSpeed);
 
 				ceilingHangTimer = ceilingHangDuration * ratio;
 
@@ -3067,18 +2433,12 @@ void PlayerController::HandleNormalMovement(float deltaTime)
 		currentMoveSpeed = moveSpeed;
 	}
 
-	// しゃがみ中はゆっくりだけ動ける
-	if (isCrouching)
-	{
-		currentMoveSpeed *= crouchSpeedMultiplier;
-	}
-
 	// ダッシュ中だけ速度を上げる
 	if (isDashing)
 	{
 		currentMoveSpeed *= GetDashMultiplier();
 
-		// ダッシュジャンプの飛距離を抑えるため、空中では別の倍率をかける
+		// ばねで跳んだときの飛距離を抑えるため、空中では別の倍率をかける
 		if (!isGrounded)
 		{
 			currentMoveSpeed *= dashJumpAirSpeedMultiplier;
@@ -3240,9 +2600,6 @@ void PlayerController::HandleNormalMovement(float deltaTime)
 	}
 
 	if (tightGapClearance > 0.f &&
-		!isSliding &&
-		!isCrouching &&
-		stepUpRemaining <= 0.f &&
 		playerCollider != nullptr &&
 		targetVelocityX != 0.f)
 	{
@@ -3336,15 +2693,8 @@ void PlayerController::HandleAnimation()
 	// 壁にぶつかってノックバックしている間は向きを変えない。
 	//
 	// 押し戻されて横速度が逆向きになるため、速度だけで決めると
-	// ぶつかった瞬間に振り返ってしまう。壁を見たまま弾かれたい。
-	//
-	// スライディング中も同じで、行き止まりで押し戻されても向きは変えない
-	const bool canTurn = wallHitLockTimer <= 0.f && !isSliding;
-
-	if (isSliding)
-	{
-		isFacingRight = slideDirection >= 0.f;
-	}
+	// ぶつかった瞬間に振り返ってしまう。壁を見たまま弾かれたい
+	const bool canTurn = wallHitLockTimer <= 0.f;
 
 	// プレイヤーの移動している方向に向きを更新する。
 	if (canTurn && velocityX > moveThreshold)
@@ -3356,81 +2706,10 @@ void PlayerController::HandleAnimation()
 		isFacingRight = false;
 	}
 
-	if (Look::current == 2)
-	{
-		HandleAnimationLook2(velocityX);
-		return;
-	}
-
-	const char* nextAnimation = nullptr;
-
-	if (isSliding)
-	{
-		// スライドを始めたときに向いていた方向
-		nextAnimation = slideDirection >= 0.0f ? "SlideRight" : "SlideLeft";
-	}
-
-	else if (isCrouching)
-	{
-		// しゃがみ専用の絵は無いので、スライディングの絵を使う
-		nextAnimation = isFacingRight ? "SlideRight" : "SlideLeft";
-	}
-
-	else if (isRolled)
-	{
-		// 見た目２の丸まり。ダッシュ中はダッシュの向き、空中は向いている方へ転がす
-		const bool rollRight = isDashing ? dashDirection >= 0.0f : isFacingRight;
-		nextAnimation = rollRight ? "RollRight" : "RollLeft";
-	}
-
-	else if (isDashing)
-	{
-		//実際の移動中ではなく、ダッシュ開始時に向いていた方向
-		nextAnimation = dashDirection >= 0.0f ? "DashRight" : "DashLeft";
-	}
-
-	else if (!isGrounded)
-	{
-		if (isFacingRight)
-		{
-			nextAnimation = "JumpRight";
-		}
-		else
-		{
-			nextAnimation = "JumpLeft";
-		}
-	}
-	else if (std::abs(velocityX) > moveThreshold)
-	{
-		if (isFacingRight)
-		{
-			nextAnimation = "WalkRight";
-		}
-		else
-		{
-			nextAnimation = "WalkLeft";
-		}
-	}
-	else
-	{
-		if (isFacingRight)
-		{
-			nextAnimation = "StaticRight";
-		}
-		else
-		{
-			nextAnimation = "StaticLeft";
-		}
-	}
-
-	if (anim->GetCurrAnimName() != nextAnimation)
-	{
-		anim->SetCurrAnimation(nextAnimation);
-	}
+	SelectAnimation(velocityX);
 }
 
-
-// 見た目２（ダンゴムシ）のアニメの選び方。上から順に、当てはまった最初のものを出す。
+// ダンゴムシのアニメの選び方。上から順に、当てはまった最初のものを出す。
 //
 //   1. 丸まっている
 //        丸まりかけの途中 → Curl（1 回だけ）
@@ -3441,11 +2720,11 @@ void PlayerController::HandleAnimation()
 //        横に動いている   → Walk
 //        止まっている     → Static
 //
-// キツネと同じ分岐（ダッシュ・ジャンプ・スライディング）に乗せていたときは、
+// 前のキツネと同じ分岐（ダッシュ・ジャンプ・スライディング）に乗せていたときは、
 // コヨーテタイムの間だけ「空中＝ジャンプの絵」になったり、
 // 止まっているのに玉が回ったりして、よく分からない絵が一瞬出ていた。
-// 見た目２の状態は「丸まっているか、立っているか」の 2 つだけなので、それだけで決める
-void PlayerController::HandleAnimationLook2(const float velocityX)
+// 状態は「丸まっているか、立っているか」の 2 つだけなので、それだけで決める
+void PlayerController::SelectAnimation(const float velocityX)
 {
 	// HandleAnimation と同じ、向きを変えない程度の小さな速さ
 	constexpr float moveThreshold = 0.1f;
@@ -3619,47 +2898,10 @@ void PlayerController::OnCollisionEnter2D(
 		-manifold.normal.y
 	};
 
-	// 壁との衝突か確認する
-	const bool isWallCollision = std::abs(normal.x) > 0.5f;
-
-	// ダッシュしながら壊れる壁へ横からぶつかった場合は、
-	// 何より先に壊す。
-	//
-	// 先にスライドの壁処理を通すと、最初の 1 マスを壊した時点で
-	// 滑りが終わってしまい、次のマスにはダッシュでぶつかることになる。
-	// その結果「壁への衝突」と判定されてノックバックする
+	// ダッシュしながら壊れる壁へ横からぶつかった場合は、何より先に壊す
 	if (TryBreakWall(other))
 	{
 		return;
-	}
-
-	// スライド中に壁へぶつかったときの処理。
-	//
-	// 1 マスの隙間を滑るとき、天井タイルの角から
-	// 横向きの法線が出て「壁にぶつかった」と誤判定され、
-	// 滑りがその場で止まってしまう。天井なら無視する
-	if (isSliding && isWallCollision && !IsCeilingContact(other))
-	{
-		// 行き止まり。滑りを打ち切って、ダッシュを解除し、しゃがみへ移る。
-		//
-		// EndSlide() を使わないのは、あれが当たり判定を
-		// 通常の高さへ戻してしまうため。
-		// しゃがみはスライディングと同じ高さなので、縮めたまま引き継ぐ。
-		// 戻すべき形は normalCollider* に残っているので、
-		// 下を離せば UpdateCrouch() が頭上を見て立ち上がらせる
-		isSliding = false;
-		slideTimer = 0.f;
-		slideStaminaWasShort = false;
-		isCrouching = true;
-
-		EndDash();
-
-		if (rb != nullptr)
-		{
-			auto velocity = rb->GetVelocity();
-			velocity.x = 0.f;
-			rb->SetVelocity(velocity);
-		}
 	}
 
 	// 壁を壊す能力を持っているか記録する
@@ -3902,14 +3144,10 @@ void PlayerController::RespawnAtInitialPosition()
 	}
 }
 
-void PlayerController::HandleJump(float deltaTime)
+// 地面を離れてからの猶予（コヨーテタイム）を進める。
+// ジャンプは無いが、丸まり（UpdateRoll）・切り返し・壁への衝突の「まだ地上」の判定に使っている
+void PlayerController::UpdateCoyoteTimer(const float deltaTime)
 {
-	if (rb == nullptr || keyboard == nullptr)
-	{
-		return;
-	}
-
-	// 地面にいる間はジャンプ猶予時間をリセット
 	if (isGrounded)
 	{
 		coyoteTimer = coyoteTime;
@@ -3918,115 +3156,11 @@ void PlayerController::HandleJump(float deltaTime)
 	{
 		coyoteTimer = std::max(0.f, coyoteTimer - deltaTime);
 	}
-
-
-	// 仕様書 第2章：Space / W / ↑
-	const Gamepad& pad = Gamepad::Get();
-
-	// 見た目２（ダンゴムシ）はジャンプできない仕様。
-	// 入力だけを無かったことにして、猶予時間や落下の処理はそのまま通す
-	const bool canJump = Look::current != 2;
-
-	const bool isJumpTriggered = canJump && (
-		keyboard->KeyIsTriggered(KEY_SPACE) ||
-		keyboard->KeyIsTriggered('W') ||
-		keyboard->KeyIsTriggered(KEY_UP_ARROW) ||
-		pad.IsJumpTriggered());
-
-	const bool isJumpPressed = canJump && (
-		keyboard->KeyIsPressed(KEY_SPACE) ||
-		keyboard->KeyIsPressed('W') ||
-		keyboard->KeyIsPressed(KEY_UP_ARROW) ||
-		pad.IsJumpPressed());
-
-	// Celeste の Input.Jump.Check。頂点で重力を軽くする判定に使う
-	isJumpButtonHeld = isJumpPressed;
-
-	// Celeste の varJumpTimer にあたる、飛び出してからの時間
-	if (isJumpHeld)
-	{
-		jumpHoldTimer += deltaTime;
-	}
-
-	// 仕様書 第4章：押している間だけ上昇し、離すと上昇が止まる
-	if (isJumpHeld)
-	{
-		const DirectX::XMFLOAT2 velocity = rb->GetVelocity();
-
-		if (velocity.y <= 0.f)
-		{
-			isJumpHeld = false;
-		}
-		else if (!isJumpPressed)
-		{
-			// 離しても、最小ジャンプ高度までは上がるように速度を残す
-			float minSpeed = 0.f;
-
-			if (minJumpHeight > 0.f && normalGravity > 0.f)
-			{
-				minSpeed =
-					std::sqrt(2.f * normalGravity * minJumpHeight);
-			}
-
-			rb->SetVelocity(
-				{ velocity.x, std::min(velocity.y, minSpeed) });
-
-			isJumpHeld = false;
-		}
-		else if (isDashing && stamina != nullptr)
-		{
-			// 仕様書 第6章：ダッシュ中のジャンプは押していた時間に比例して減る
-			stamina->Drain(jumpStaminaPerSecond * deltaTime);
-		}
-	}
-
-	// 先行入力：押した瞬間を少しの間おぼえておく
-	if (isJumpTriggered)
-	{
-		jumpBufferTimer = jumpBufferTime;
-	}
-	else
-	{
-		jumpBufferTimer = std::max(0.f, jumpBufferTimer - deltaTime);
-	}
-
-	// 通常のジャンプ
-	if (coyoteTimer > 0.f && jumpBufferTimer > 0.f)
-	{
-		{
-			DirectX::XMFLOAT2 velocity = rb->GetVelocity();
-
-			// ダッシュ中はジャンプの高さを別に調整できる
-			velocity.y = isDashing
-				? jumpPower * dashJumpHeightMultiplier
-				: jumpPower;
-
-			rb->SetVelocity(velocity);
-
-			// Celeste: varJumpTimer = VarJumpTime;
-			jumpHoldTimer = 0.f;
-
-			ApplyJumpStretch();
-
-			//ジャンプ時にジャンプ音を鳴らす
-			if (playerAudio != nullptr)
-			{
-				playerAudio->PlayJump();
-			}
-
-			isGrounded = false;
-			coyoteTimer = 0.f;
-			jumpBufferTimer = 0.f;
-			isJumpHeld = true;
-		}
-
-	}
 }
 
 // ばねで跳ね上げる（SpringComponent から呼ぶ）。
 //
-// ジャンプと違い、ボタンを離しても上昇を止めない（isJumpHeld を立てない）。
-// 見た目２のダンゴムシはジャンプできないので、ボタンに関係なく同じ高さまで上がる必要がある
+// ダンゴムシはジャンプできないので、ボタンに関係なく同じ高さまで上がる
 void PlayerController::BounceFromSpring(const float height, const GameObject* spring)
 {
 	if (rb == nullptr || isDead)
@@ -4040,7 +3174,7 @@ void PlayerController::BounceFromSpring(const float height, const GameObject* sp
 	const bool isSameSpringAgain = spring != nullptr && spring == lastBouncedSpring;
 	lastBouncedSpring = spring;
 
-	if (isSameSpringAgain && isDashing && !isSliding)
+	if (isSameSpringAgain && isDashing)
 	{
 		EndDash();
 	}
@@ -4049,9 +3183,9 @@ void PlayerController::BounceFromSpring(const float height, const GameObject* sp
 	//
 	// ダッシュは空中では解除できず、向きも地上でしか変えられない（dashTurnOnlyOnGround）。
 	// ところがばねは床に着く前に跳ね上げるので、壁ぎわのばねへダッシュで突っ込むと
-	// 「壁を押したまま跳ねる → ばねに落ちる → また跳ねる」を、スタミナが尽きるまで抜けられなかった。
+	// 「壁を押したまま跳ねる → ばねに落ちる → また跳ねる」を抜けられなかった。
 	// ここで、離していればダッシュを解除し、逆へ入れていればその向きに変える
-	if (isDashing && !isSliding)
+	if (isDashing)
 	{
 		const bool isDashHeld =
 			IsMouseDashHeld() ||
@@ -4093,20 +3227,17 @@ void PlayerController::BounceFromSpring(const float height, const GameObject* sp
 
 	const float speed = gravity > 0.f
 		? std::sqrt(2.f * gravity * (std::max)(height, 0.f))
-		: jumpPower;
+		: 0.f;
 
 	DirectX::XMFLOAT2 velocity = rb->GetVelocity();
 	velocity.y = speed;
 	rb->SetVelocity(velocity);
 
-	// 地上・ジャンプまわりの状態を「飛び出した直後」にそろえる。
-	// 残っていると、次のフレームで接地扱いになったり先行入力のジャンプが出たりする
+	// 地上まわりの状態を「飛び出した直後」にそろえる。
+	// 残っていると、次のフレームで接地扱いになる
 	isGrounded = false;
 	coyoteTimer = 0.f;
-	jumpBufferTimer = 0.f;
-	isJumpHeld = false;
 	ceilingHangTimer = 0.f;
-	stepUpRemaining = 0.f;
 
 	ApplyJumpStretch();
 
@@ -4121,11 +3252,6 @@ void PlayerController::LaunchFromSideSpring(const float directionX, const float 
 	if (rb == nullptr || isDead || directionX == 0.f)
 	{
 		return;
-	}
-
-	if (isSliding)
-	{
-		EndSlide();
 	}
 
 	// ダッシュ中なら、弾かれた向きへダッシュを続ける（空中では向きを変えられないため、ここで変える）
@@ -4152,8 +3278,6 @@ void PlayerController::LaunchFromSideSpring(const float directionX, const float 
 
 	isGrounded = false;
 	coyoteTimer = 0.f;
-	jumpBufferTimer = 0.f;
-	stepUpRemaining = 0.f;
 
 	if (playerAudio != nullptr)
 	{
@@ -4184,11 +3308,6 @@ void PlayerController::BeginGoalClear(const int startId)
 
 	// ゴールしたら、解除できない設定でも解除する
 	EndDash(true);
-
-	if (isSliding)
-	{
-		EndSlide();
-	}
 
 	// クリアの紙吹雪。死んだときの破片（SpawnDeathExplosion）と同じ部品を、上へ噴き上げる向きで使う
 	Scene* scene = owner->GetContext().gameScene;
@@ -4426,12 +3545,6 @@ void PlayerController::Respawn()
 
 void PlayerController::WarpToPosition(const DirectX::XMFLOAT3& position)
 {
-	//スライド中なら、当たり判定を通常状態に戻す
-	if (isSliding)
-	{
-		EndSlide();
-	}
-
 	owner->GetTransform()->SetPosition(position);
 
 	if (rb != nullptr)
@@ -4476,36 +3589,9 @@ void PlayerController::WarpToPosition(const DirectX::XMFLOAT3& position)
 	}
 }
 
-//チェックポイントや加速装置に触れたとき
-void PlayerController::RecoverStamina()
-{
-	if (stamina != nullptr)
-	{
-		stamina->Recover(stamina->GetMaxStamina());
-	}
-}
-
-//スタミナ残量を、最大値に対しての割合で
-float PlayerController::GetStaminaRatio() const
-{
-	if (stamina == nullptr)
-	{
-		return 0.0f;
-	}
-
-	return stamina->GetRatio();
-}
-
-//最小発動量を下回っていないかどうか
-bool PlayerController::CanStartStaminaAction() const
-{
-	return stamina != nullptr && stamina->CanStartAction();
-}
-
 bool PlayerController::TryActivateAccelerationDevice(const GameObject* device)
 {
 	//ダッシュ中でないなら何も起こらない
-	// スタミナが無い（見た目２）ときも加速はする。回復の RecoverStamina は nullptr でも安全
 	if (!isDashing || IsDead() || device == nullptr || speedBoost == nullptr)
 	{
 		return false;
@@ -4519,9 +3605,6 @@ bool PlayerController::TryActivateAccelerationDevice(const GameObject* device)
 
 	//既存の加速処理でスタックを増やす
 	speedBoost->AddStack();
-
-	//加速と同時に一度だけスタミナ回復
-	RecoverStamina();
 
 	return true;
 }

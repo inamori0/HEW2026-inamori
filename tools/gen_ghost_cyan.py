@@ -1,17 +1,13 @@
-# gen_ghost_cyan.py — ダッシュの残像（水色）。加速しているときは虹色（player_ghost_r など）
+# gen_ghost_cyan.py — ダッシュの残像（水色）。加速しているときは虹色（dango_ghost_r など）
 #
 #   py -3 tools/gen_ghost_cyan.py
 #
 # 出力：
-#   assets/player/player_ghost_c.png         見た目１（キツネ）
-#   assets/look2/player/dango_ghost_c.png    見た目２（ダンゴムシ）
+#   assets/look2/player/dango_ghost_c.png
 #
-# 通常の残像（player_ghost.png / dango_ghost.png、白の 4 段階）の色を、
+# 通常の残像（dango_ghost.png、白の 4 段階）の色を、
 # 段階ごとに水色の 4 段階へ 1 対 1 で置き換えて作る。
 #
-# build_fox.py の RAMPS に足して走らせ直す方法は使わない。
-# build_fox.py は今のキツネの絵をそのまま再現しなくなっていて、
-# 走らせるとキツネの絵が全部書き換わってしまうため（2026-12 に確認）。
 # 置き換えは段階ごとの完全一致なので、形も明るさの並びも元の残像と同じになる。
 
 import os
@@ -21,7 +17,7 @@ from PIL import Image
 
 import pixel
 
-# 元の残像の 4 段階（build_fox.py / build_dango.py の RAMPS[''] と同じ）
+# 元の残像の 4 段階（build_dango.py の RAMPS[''] と同じ）
 WHITE_RAMP = [(205, 205, 255), (236, 236, 255), (243, 243, 255), (249, 249, 255)]
 
 # 水色の 4 段階。暗い → 明るいの順で、元の段階と同じ位置に入る。
@@ -46,7 +42,5 @@ def recolor(src, dst):
     print('  →', os.path.relpath(dst, pixel.ROOT), im.size)
 
 if __name__ == '__main__':
-    recolor(pixel.asset('player', 'player_ghost.png'),
-            pixel.asset('player', 'player_ghost_c.png'))
     recolor(pixel.asset('look2', 'player', 'dango_ghost.png'),
             pixel.asset('look2', 'player', 'dango_ghost_c.png'))

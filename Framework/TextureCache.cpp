@@ -3,7 +3,7 @@
 
 #include "TextureCache.h"
 #include "stb_image.h"
-#include "LookSettings.h"
+#include "AssetPath.h"
 
 std::unordered_map<std::wstring, Microsoft::WRL::ComPtr<ID3D11ShaderResourceView>> TextureCache::cache;
 
@@ -29,9 +29,8 @@ namespace
 
 ID3D11ShaderResourceView* TextureCache::Load(Renderer& renderer, const std::wstring& requestedPath)
 {
-	// 見た目２の絵があれば、そちらを読む（LookSettings.h）。
-	// 覚えておくのも置き換えた後のパスなので、見た目を切り替えても取り違えない
-	const std::wstring path = Look::ResolveAsset(requestedPath);
+	// assets/look2/ に同じ名前の絵があれば、そちらを読む（AssetPath.h）
+	const std::wstring path = AssetPath::Resolve(requestedPath);
 
 	auto it = cache.find(path);
 	if (it != cache.end())

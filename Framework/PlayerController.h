@@ -10,7 +10,6 @@ class Rigidbody2DComponent;
 class AnimatorComponent;
 class PlayerAudioComponent;
 class BoxCollider2D;
-class StaminaComponent;
 
 // サンプル用の基本的なプレイヤー操作
 // WASDで上下左右に移動し、敵に触れるとHPが減る
@@ -52,7 +51,6 @@ public:
 	bool IsGrounded() const { return isGrounded; }
 	float GetDashDirection() const { return dashDirection; }
 	float GetInputX() const { return inputX; }
-	float GetWallKickLockTimer() const { return wallKickLockTimer; }
 
 	float GetHP() const { return hp; }
 	float GetMaxHP() const { return maxHP; }
@@ -83,19 +81,7 @@ public:
 	// 仕様書 第7章：壁のぼりの速さ（ダッシュ速度にさらに掛ける倍率）
 	float wallClimbSpeedMultiplier = 1.0f;
 
-	// 仕様書 第6章：スタミナの消費量
-	float dashStaminaPerSecond = 22.f;  // ダッシュ中（毎秒）
-	float jumpStaminaPerSecond = 30.f;  // ダッシュ中ジャンプ（押している間・毎秒）
-	float slideStaminaCost = 25.f;      // スライディング1回
-
-	// 仕様書 第9章：スライディング中の高さ（通常の高さに対する比率）
-	float slideHeightRatio = 0.5f;
-
-	// しゃがみ中の歩く速さ（通常比）。
-	// 当たり判定の高さはスライディングと同じ slideHeightRatio を使う
-	float crouchSpeedMultiplier = 0.4f;
-
-	// 見た目２（ダンゴムシ）：ダッシュ中と空中では丸まる。そのときの当たり判定。
+	// ダッシュ中と空中では丸まる。そのときの当たり判定。
 	// 単位は普段のコライダーと同じ「スケールに対する比率」。編集モードから調整する。
 	// 初期値は丸まった絵（直径 20 ドット、64 ドットのコマ）に合わせた：
 	//   半径 0.15 ≒ 19 / 64 / 2（絵のふちより少し内側）
@@ -104,7 +90,7 @@ public:
 	DirectX::XMFLOAT2 rollColliderOffset = { 0.f, -0.234f };
 
 	// この高さ（ワールド座標の y）より体が全部下へ落ちたら、開始位置へ戻す。
-	// 編集モードで赤い線として見え、つかんで上下に動かせる。シーンの JSON（見た目ごと）に保存。
+	// 編集モードで赤い線として見え、つかんで上下に動かせる。シーンの JSON に保存。
 	// 初期値 -1620 は、StageBackground8（中心 y -1080、高さ 1080）の下端
 	static constexpr float defaultFallLimitY = -1620.f;
 	static inline float fallLimitY = defaultFallLimitY;
@@ -151,14 +137,14 @@ public:
 	static constexpr float goalSkipLockTime = 0.1f;
 
 	// 立っているときの当たり判定の形。
-	// 丸まり・スライディング・しゃがみの間はコライダーが一時的に別の形なので、
+	// 丸まりの間はコライダーが一時的に別の形なので、
 	// 保存するときはこちらを使う（でないと縮んだ形が保存されてしまう）。
 	// 一時的な形でなければ false を返す
 	bool GetStandColliderShape(
 		DirectX::XMFLOAT2& outHalfExtents,
 		DirectX::XMFLOAT2& outOffset) const
 	{
-		if (!isRolled && !isSliding && !isCrouching)
+		if (!isRolled)
 		{
 			return false;
 		}
@@ -168,12 +154,6 @@ public:
 		return true;
 	}
 
-	// 仕様書 第8章：壁キック（毎回同じ向き・強さで飛ぶ）
-	float wallKickSpeedX = 480.f;        // 壁と反対側へ飛ぶ速さ
-	float wallKickSpeedY = 780.f;        // 上へ飛ぶ速さ
-	float wallKickStaminaCost = 9.f;     // 1回の消費
-	float wallKickLockDuration = 0.12f;  // 蹴った直後に壁をつかみ直さない時間
-
 	//横方向の慣性
 	float horizontalInertia = 0.f;
 
@@ -182,7 +162,7 @@ public:
 	// コライダーの高さは 1 マス（64px）ちょうどなので、
 	// 1 マスの隙間は余裕ゼロで入ることになる。
 	// 入れてしまうと床と天井に交互に押し返されて震えるので、
-	// 壁と同じように手前で止める。通りたいならスライディングを使う
+	// 壁と同じように手前で止める
 	float tightGapClearance = 6.f;
 
 	// 隙間の手前で止めたあと、この間は同じ向きへ進めない。
@@ -216,44 +196,18 @@ public:
 
 	// 一度ダッシュしたら、ゴールするか復帰する（スタートからやり直す）まで解除できないようにするか。
 	// 試しに遊んで比べるための設定で、編集モードのチェックで切り替える。
-	// 初期値 false は、この設定を入れる前の動き（離せば解除・スタミナ切れで解除など）と同じにするため
+	// 初期値 false は、この設定を入れる前の動き（離せば解除・壁にぶつかれば解除など）と同じにするため
 	bool dashCannotEnd = false;
 
 	void OnCollisionStay2D(const GameObject& other) override;
 	void OnCollisionExit2D(const GameObject& other) override;
 
-	// ジャンプ設定
+	// 重力と落下の設定。ジャンプは無い（ばねで跳ぶ・落ちるときに使う）
 	//
-	// 【タイル基準の設計ルール】1 マス = 64px
-	//   登れる段差      : 2 マスまで。3 マス以上は壁のぼり・壁キックが必要
-	//   歩きジャンプ  : 2 マスの穴まで。崖際で踏み切れば 3 マスも越える
-	//   ダッシュジャンプ: 4 マスの穴まで。5 マスは越えられない
-	//   滞空時間        : 約 0.6 秒（上昇 0.35 秒 + 落下 0.26 秒）
-	//
-	// 歩きジャンプの到達距離は 300px/秒 × 0.612 秒 = 184px（3 マス = 192px に 8px 届かない）。
-	// ただし踏み切りをコヨーテタイム（0.08 秒）まで遅らせると 24px 先へ進めるため、
-	// 208px まで届き 3 マスも越えられる。これはバグでなく、崖際踏み切りの
-	// テクニックとして認めた仕様。通れない穴として使うなら 4 マス以上を置く。
-	// （ダッシュは 450px/秒 × 0.612 = 276px。コヨーテ込み 312px でも 5 マス = 320px は無理）
-float maxJumpHeight = 160.f;    // 最大ジャンプ高度（2.5 マス）
-
-// 最小ジャンプ高度。キーを一瞬で離しても、これだけは上がる
-float minJumpHeight = 40.f;
-
 // 上昇中の重力倍率。小さいほど上がり際がふわっとする
 float riseGravityMultiplier = 1.f;
 
-// 頂点付近の重力倍率。小さいほど頂点で浮く時間が伸びる
-float apexGravityMultiplier = 1.f;
-
-// これより縦の速さが小さい間を「頂点付近」とみなす
-float apexThreshold = 120.f;
-
-// ジャンプの先行入力。着地する少し前に押しても受け付ける時間
-float jumpBufferTime = 0.1f;
-
 // 重力。編集モードから直接決める
-// 2600 で jumpPower は約 912、頂点まで約 0.35 秒
 float normalGravity = 2600.f;
 
 // 落ちている間だけ重力に掛ける倍率（1 で上昇と同じ）
@@ -263,29 +217,14 @@ float fallGravityMultiplier = 1.8f;
 // 1200 なら 60fps で 1 フレーム 20px。1 マス（64px）より十分小さい
 float maxFallSpeed = 1200.f;
 
-// ダッシュジャンプの調整。
-// ダッシュ中にジャンプすると、横速度 × 滞空時間の分だけ
-// そのまま飛んでしまうので、高さ・横速度・重力を別々に抑えられるようにする
+// ダッシュ中にばねで跳んだときの調整。
+// 横速度 × 滞空時間の分だけそのまま飛んでしまうので、横速度・重力を別々に抑えられるようにする
 //
-// ジャンプの初速にかける倍率
-float dashJumpHeightMultiplier = 1.f;
-
 // ダッシュ中、空中での横速度にかける倍率
 float dashJumpAirSpeedMultiplier = 0.8f;
 
 // ダッシュ中、空中での重力にかける倍率
 float dashJumpGravityMultiplier = 1.5f;
-
-// ダッシュ中の段差乗り越え。
-//
-// 1 マス（64px）までの段差は、ジャンプしなくても自動で乗り越える。
-// 足元の角の補正とは別物で、あちらは半マスまでの「引っかかり取り」。
-// こちらは仕様としての移動手段なので、高さを分けてある
-float dashStepUpHeight = 68.f;
-
-// 乗り越えるときに体を持ち上げる速さ。
-// 一瞬で瞬間移動させると飛んで見えるので、数フレームかけて上げる
-float dashStepUpSpeed = 900.f;
 
 // 足元の角の補正（Celeste: DashCornerCorrection = 4）。
 // Celeste は 1 マス 8px で 4px なので、半マス。
@@ -300,14 +239,10 @@ float ledgeAssistMaxVerticalSpeed = 150.f;
 // 同じく 4px × 8 = 32px
 float cornerCorrectionWidth = 32.f;
 
-// 飛び出してからこの間に天井へ当たっても、長押しの伸びを残す
-//（Celeste: CeilingVarJumpGrace = 0.05）
-float ceilingVarJumpGrace = 0.05f;
-
 // スクワッシュ＆ストレッチ（Celeste の Sprite.Scale）。
 // 見た目だけが伸び縮みし、当たり判定の大きさは変わらない
 //
-// ジャンプした瞬間の伸び（Celeste: new Vector2(.6f, 1.4f)）
+// ばねで跳ねた瞬間の伸び（Celeste のジャンプ: new Vector2(.6f, 1.4f)）
 float jumpStretchX = 0.6f;
 float jumpStretchY = 1.4f;
 
@@ -321,15 +256,12 @@ float landSquashMaxSpeed = 1400.f;
 // 1 に戻る速さ（Celeste: Calc.Approach(..., 1.75f * dt)）
 float squashRecoverSpeed = 1.75f;
 
-float jumpToApexTime = 0.625f;  // 重力と高さから決まる、最高地点までの時間
-
-float jumpPower = 500.f;        // 重力と高さから決まるジャンプ速度
-
-void UpdateJumpSettings();
+// 重力を物理へ渡す。編集モードで重力を変えたときにも呼ぶ
+void ApplyGravity();
 	// プレイヤーをゲーム開始位置へ戻す。
 	void RespawnAtInitialPosition();
 
-	// 通常ジャンプで天井にぶつかった後の滞空時間
+	// ばねで跳んで天井にぶつかった後の滞空時間
 	float ceilingHangTimer = 0.f;
 
 	// 天井にぶつかってから落下を始めるまでの時間
@@ -350,14 +282,6 @@ void UpdateJumpSettings();
 			:0.0f;
 	}
 
-	//スタミナ残量の割合取得
-	float GetStaminaRatio() const;
-
-	//最小発動量以上のスタミナがあるかどうか
-	bool CanStartStaminaAction() const;
-
-	//試用のスタミナ関連の関数など（不都合ならけして）
-	void RecoverStamina();
 	bool TryActivateAccelerationDevice(const GameObject* device);
 
 private:
@@ -374,12 +298,11 @@ private:
 	void HandleInput();
 	void HandleMovement(float deltaTime);
 	void HandleAnimation();
-	void HandleJump(float deltaTime);      // ジャンプ処理
+	void UpdateCoyoteTimer(float deltaTime);
 	void Respawn();
 	void HandleDash();
 	// force：解除できない設定（dashCannotEnd）でも解除する。ゴールしたときに使う
 	void EndDash(bool force = false);
-	void UpdateStamina(float deltaTime);
 
 	// ダッシュの速度を少しずつ上げる
 	void UpdateDashRamp(float deltaTime);
@@ -387,7 +310,7 @@ private:
 	// 落ちている間だけ重力を強くする
 	void ApplyFallGravity();
 
-	// 立ち上がれる高さが頭上にあるか（スライディングの延長に使う）
+	// 立てる高さが頭上にあるか（壁の上端へ乗るときに使う）
 	bool HasHeadroomToStand() const;
 
 	// 記憶している壁が、まだ本当に横にあるか調べる
@@ -418,7 +341,7 @@ private:
 
 	// 前のフレームに HandleNormalMovement が決めた横速度。
 	// 物理が段差の角で横速度を 0 に潰すことがあるので、rb の速度ではなく、こちらで「進んでいた向き」を見る
-	// （TryLedgeAssist・FindStepUpLift が、切り返しで滑っている最中に逆へ持ち上げないようにするため）
+	// （TryLedgeAssist が、切り返しで滑っている最中に逆へ持ち上げないようにするため）
 	float lastMoveVelocityX = 0.f;
 
 	// 前のフレームの HandleNormalMovement で接地していたか（着地したフレームを見分ける）
@@ -431,24 +354,7 @@ private:
 	// 暗転の円の中心を、今のプレイヤーの画面位置に合わせる
 	void UpdateTransitionCenter() const;
 
-	// ダッシュ中の段差乗り越え
-	void TryDashStepUp(float deltaTime);
-
-	// 進む先に乗り越えられる段差があるか。
-	// あれば必要な持ち上げ量を返す（無ければ 0）
-	float FindStepUpLift(float deltaTime, float& outDirection) const;
-
-	// 段差の探索を 1 フレームに 1 回だけ行い、結果を取っておく。
-	//
-	// この探索は IsAreaFree を 30 回以上呼ぶ。
-	// 壁への衝突判定と持ち上げ処理の両方から毎フレーム呼ぶと、
-	// それだけでフレーム時間が倍以上に跳ねる
-	void UpdateStepUpQuery(float deltaTime);
-
-	// 今まさに段差を乗り越えられる状態か
-	bool CanStepUpNow() const { return cachedStepUpLift > 0.f; }
-
-	// 周りの地形の矩形を集め直す。
+	// 周りの地形の矩形を集め直す（1 フレームに 1 回）。
 	//
 	// IsAreaFree はフレームあたり 100 回以上呼ばれる。
 	// そのたびにシーン全体（800 個超）を走査して
@@ -482,17 +388,8 @@ private:
 	// スクワッシュ＆ストレッチを更新し、1 へ戻す
 	void UpdateSquashAndStretch(float deltaTime);
 
-	// ジャンプや壁キックの瞬間に縦へ伸ばす
+	// ばねで跳ねた瞬間に縦へ伸ばす
 	void ApplyJumpStretch();
-
-	// 仕様書 第8章：壁のぼり中のジャンプ
-	void DoWallKick(const DirectX::XMFLOAT2& wallNormal);
-
-	// スライド
-	void HandleSlideInput();
-
-	// 通常状態で下を押している間のしゃがみ
-	void UpdateCrouch();
 
 	// 下（S / ↓ / パッドの下）を押している間は、すり抜け床をすり抜ける
 	void HandleDropThrough(float deltaTime);
@@ -500,12 +397,11 @@ private:
 	// 下を押してすり抜けている最中か（離した瞬間を知るため）
 	bool isHoldingDropThrough = false;
 
-	// 見た目２：ダッシュ中と空中で丸まり、当たり判定を丸まりの形にする
+	// ダッシュ中と空中で丸まり、当たり判定を丸まりの形にする
 	void UpdateRoll(float deltaTime);
 
-	// 見た目２のアニメの選び方（HandleAnimation から呼ぶ）。
-	// キツネと同じ分岐に足していくと、どの状態でどの絵が出るか追えなくなったので分けた
-	void HandleAnimationLook2(float velocityX);
+	// アニメの選び方（HandleAnimation から呼ぶ）
+	void SelectAnimation(float velocityX);
 
 	// 丸まりかけ・開きかけの絵を流している残り時間。
 	// 長さは PrefabRegistry.cpp の Curl（2 コマ / 20fps）・Uncurl（3 コマ / 20fps）と同じ
@@ -529,8 +425,6 @@ private:
 
 	// クリア演出が終わったときに、行き先を復帰地点にして暗転を始める
 	void FinishGoalClear();
-	void HandleSlideMovement(float deltaTime);
-	void EndSlide();
 
 	void HandleNormalMovement(float deltaTime);
 
@@ -539,15 +433,6 @@ private:
 	bool isDiving = false;
 
 	bool isDashing = false;//ダッシュ中か調べる
-
-	// スライド中か
-	bool isSliding = false;
-
-	// スライディング発動時にスタミナが足りなかったか（滑り切ったらダッシュ解除）
-	bool slideStaminaWasShort = false;
-
-	// ジャンプキーを押し続けているか（高さ可変ジャンプ用）
-	bool isCrouching = false;
 
 	// ダッシュのオーブを取ったか。シーンを作り直すと（プレイを始め直すと）取っていない状態に戻る
 	bool hasDashOrb = false;
@@ -558,9 +443,6 @@ private:
 	float dropThroughTimer = 0.f;
 	static constexpr float dropThroughDuration = 0.3f;
 
-	// このフレームにダッシュボタンが押されたか
-	bool dashTriggeredThisFrame = false;
-
 	// ダッシュは Shift か、マウスの左クリック（Z はやめた）。
 	// Mouse には「押した瞬間」が無いので、前のフレームの状態と比べて出す
 	bool IsMouseDashHeld() const;
@@ -569,15 +451,6 @@ private:
 	bool wasGoalSkipMouseHeld = false;
 	// 待ちの間に押された早送りを覚えておく
 	bool isGoalSkipRequested = false;
-
-	bool isJumpHeld = false;
-
-	// ジャンプしてからの時間（Celeste の varJumpTimer にあたる）
-	float jumpHoldTimer = 0.f;
-
-	// ジャンプボタンを今押しているか。
-	//（Celeste の Input.Jump.Check。頂点で重力を軽くする判定に使う）
-	bool isJumpButtonHeld = false;
 
 	// 今の伸縮具合。{1,1} で等倍
 	DirectX::XMFLOAT2 squashScale = { 1.f, 1.f };
@@ -588,12 +461,6 @@ private:
 
 	// 空中にいる間の横速度。着地したフレームは物理が横速度を潰すので、切り返しの慣性はこちらを見る
 	float lastAirHorizontalSpeed = 0.f;
-
-	// 先行入力の残り時間
-	float jumpBufferTimer = 0.f;
-
-	// 壁キック直後に同じ壁をつかみ直さないための時間
-	float wallKickLockTimer = 0.f;
 
 	// 壁に押し付けているときの、壁へ向かう速さの上限。
 	// 大きいとめり込んで、タイルの境目で引っかかる
@@ -615,17 +482,9 @@ private:
 	// 近くの地形の矩形。1 フレームに 1 回だけ作り直す
 	std::vector<AABB> solidBoxes;
 
-	// その場で見つけた段差（0 なら乗り越えられない）
-	float cachedStepUpLift = 0.f;
-	float cachedStepUpDirection = 0.f;
-
 	// 狭い隙間を止めている間のタイマーと向き
 	float tightGapBlockTimer = 0.f;
 	float tightGapBlockDirection = 0.f;
-
-	// 段差乗り越えの残り高さと向き
-	float stepUpRemaining = 0.f;
-	float stepUpDirection = 0.f;
 
 	float wallMemoryTimer = 0.f;
 	float wallMemoryNormalX = 0.f;
@@ -640,18 +499,6 @@ private:
 
 	// 壁のぼり中に天井へぶつかった：滞空が終わったらダッシュを解除する
 	bool endDashAfterCeilingHang = false;
-
-	// スライドの残り時間
-	float slideTimer = 0.f;
-
-	// スライド継続時間
-	float slideDuration = 0.35f;
-
-	// スライド速度
-	float slideSpeedMultiplier = 1.f;
-
-	// スライドする方向
-	float slideDirection = 1.f;
 
 	// 通常時の当たり判定を保存
 	DirectX::XMFLOAT2 normalColliderHalfExtents = {};
@@ -737,21 +584,14 @@ private:
 
 	void WarpToPosition(const DirectX::XMFLOAT3& position);
 
-	//スタミナ用
-	StaminaComponent* stamina = nullptr;
-
 	//現在のダッシュ中に使った加速装置を記録
 	std::unordered_set<const GameObject*> usedAccelerationDevice;
 
 
 public:
 	// 編集モードから調整するための参照
-	float& SlideDurationRef() { return slideDuration; }
-	float& SlideSpeedMultiplierRef() { return slideSpeedMultiplier; }
 	float& CoyoteTimeRef() { return coyoteTime; }
 
 	// 保存するときに読むためのもの
-	float GetSlideDuration() const { return slideDuration; }
-	float GetSlideSpeedMultiplier() const { return slideSpeedMultiplier; }
 	float GetCoyoteTime() const { return coyoteTime; }
 };

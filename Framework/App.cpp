@@ -4,7 +4,6 @@
 #include "CollisionTests.h"
 #include "GameObject.h"
 #include "GameScene.h"
-#include "LookSettings.h"
 #include "Material.h"
 #include "ModelReader.h"
 #include "MonoBehavior.h"
@@ -88,10 +87,6 @@ void App::Init()
 	sceneManager.Register<TitleScene>("Title");
 	sceneManager.Register<GameScene>("Game");
 	sceneManager.Register<ResultScene>("Result");
-
-	// 前回選んでいた見た目で始める。最初のシーンを読む前に決めておかないと、
-	// 違う見た目のステージを読んでしまう
-	Look::Load();
 
 	sceneManager.RequestChange(sceneManager.IsRegistered(cmdLine) ? cmdLine : "Title");
 

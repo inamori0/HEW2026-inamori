@@ -3,13 +3,12 @@
 #   py -3 tools/gen_gravity.py
 #
 # 下に支えが無くなると落ちてくるもの（GravityBodyComponent）の絵。
-# ふつうのばね（gen_spring.py）・壊れる壁（gen_objects.py、見た目２は build_look2.py）の絵を土台にして、
-# 「下へ落ちる」印の下向きの山形（∨）を描き足す。土台の絵を読むので、それらより後に走らせること。
-# 見た目１・見た目２の両方を作る。
+# ふつうのばね・壊れる壁（どちらも build_look2.py が作る assets/look2/ の絵）を土台にして、
+# 「下へ落ちる」印の下向きの山形（∨）を描き足す。土台の絵を読むので、それより後に走らせること。
 #
 # 速く出る針の罠（gen_spike_trap.py）の上向きの二重矢印と対になる印にしてある。
 #
-# 出力（assets/ と assets/look2/）：
+# 出力（assets/look2/）：
 #   tile_breakable_gravity.png      重力つきの壊れる壁。真ん中に下向きの二重の山形
 #   tile_spring_gravity.png         重力つきのばね（3 コマ。コマの並びは tile_spring.png と同じなので JSON は共通）
 #                                   土台を重りの色にして、下向きの山形を入れる
@@ -21,16 +20,10 @@ from PIL import Image
 import pixel
 from pixel import S
 
-# 見た目ごとの色。
-#   mark：山形の色。見た目１は金（速い針の罠の矢印と同じ）、見た目２は橙の壁に映える暗い青緑
+# 色。
+#   mark：山形の色。橙の壁に映える暗い青緑
 #   weight_top / weight：ばねの土台（重り）の上の段と中身
 COLORS = {
-    '': {
-        'mark': (0xf2, 0xc1, 0x4e),
-        'spring_mark': (0xf2, 0xc1, 0x4e),
-        'weight_top': (0x6a, 0x6a, 0x7a),
-        'weight': (0x40, 0x40, 0x4e),
-    },
     'look2': {
         'mark': (0x0f, 0x45, 0x41),
         'spring_mark': (0xf6, 0xa6, 0x48),
@@ -96,8 +89,7 @@ def make(where):
 
 if __name__ == '__main__':
     tiles = []
-    for where in ('', 'look2'):
-        tiles += make(where)
+    tiles += make('look2')
 
     # 主人公と並べて、情報量が多すぎないか確かめる
     pixel.preview(tiles, 'preview_gravity.png')

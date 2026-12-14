@@ -529,9 +529,6 @@
     <ClInclude Include="GoalComponent.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="StaminaComponent.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
     <ClInclude Include="AccelerationDeviceComponent.h">
       <Filter>Header Files</Filter>
     </ClInclude>
