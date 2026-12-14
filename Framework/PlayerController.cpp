@@ -3947,10 +3947,24 @@ void PlayerController::BounceFromSpring(const float height, const GameObject* sp
 		else if (inputX != 0.f)
 		{
 			dashDirection = inputX;
+
+			// 向きを変えるだけだと、空中の慣性で前の勢いがしばらく残り、
+			// 逆へ入れていても少し流されてから向きが変わっていた。
+			// ばねを踏んだ瞬間は慣性を無視して、横の速度を入力の向きへすぐ切り替える。
+			// 速さは空中のダッシュの速さ（HandleNormalMovement と同じ決め方）にし、
+			// それより速く飛んでいたときはその速さを保つ（ばねで減速させない）
+			const float baseSpeed = speedBoost != nullptr
+				? speedBoost->GetMoveSpeed(moveSpeed)
+				: moveSpeed;
+			const float airDashSpeed =
+				baseSpeed * GetDashMultiplier() * dashJumpAirSpeedMultiplier;
+
+			DirectX::XMFLOAT2 turnedVelocity = rb->GetVelocity();
+			turnedVelocity.x = dashDirection * (std::max)(std::abs(turnedVelocity.x), airDashSpeed);
+			rb->SetVelocity(turnedVelocity);
 		}
 	}
 
-	// 上昇中にかかる重力（ApplyFallGravity と同じ決め方）から、height まで届く初速を出す。
 	// v = √(2gh)
 	float gravity = normalGravity * riseGravityMultiplier;
 
