@@ -36,6 +36,7 @@
 #include "DashOrbComponent.h"
 #include "SceneLayout.h"
 #include "TutorialSignComponent.h"
+#include "AfterImageComponent.h"
 #include "GoalComponent.h"
 #include "StartPointComponent.h"
 
@@ -1313,6 +1314,25 @@ void EditorUI::DrawInspector(Scene& scene)
 				&player->landSquashMaxSpeed, 10.f, 100.f, 3000.f);
 			ImGui::DragFloat(
 				"元に戻る速さ", &player->squashRecoverSpeed, 0.05f, 0.2f, 10.f);
+		}
+
+		ImGui::PopID();
+
+		// ------------------------------------------------ 残像
+		ImGui::PushID(categoryId++);
+
+		if (auto* afterImage = selectedObjRef.GetComponent<AfterImageComponent>())
+		{
+			if (ImGui::CollapsingHeader("残像（ダッシュ中）"))
+			{
+				ImGui::DragFloat("置く間かく（秒）", &afterImage->interval, 0.005f, 1.f / 60.f, 0.5f, "%.3f");
+				ImGui::DragFloat("消えるまで（秒）", &afterImage->life, 0.01f, 0.f, 2.f, "%.2f");
+				ImGui::DragFloat("加速 1 段階ごとに細かく（倍）", &afterImage->densityPerStack, 0.05f, 0.f, 5.f, "%.2f");
+				ImGui::DragFloat("加速 1 段階ごとに長く（倍）", &afterImage->lifePerStack, 0.05f, 0.f, 5.f, "%.2f");
+
+				// 残像の数は遊ぶモードに入るときに決まる（AfterImageComponent::Start）
+				ImGui::TextDisabled("増やした分の残像は、遊ぶモードに入り直すと出る");
+			}
 		}
 
 		ImGui::PopID();

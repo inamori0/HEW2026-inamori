@@ -13,6 +13,7 @@
 #include "CameraController.h"
 #include "StageAreas.h"
 #include "SpeedBoostComponent.h"
+#include "AfterImageComponent.h"
 #include "Rigidbody2DComponent.h"
 #include "WarpComponent.h"
 #include "GoalComponent.h"
@@ -141,6 +142,16 @@ namespace
 				Round3(player->squashRecoverSpeed);
 			playerSettings["cornerCorrectionWidth"] =
 				Round3(player->cornerCorrectionWidth);
+
+			// ダッシュの残像（AfterImageComponent）。プレイヤーの見た目の調整なので、ここに一緒に置く
+			if (const AfterImageComponent* afterImage =
+				obj.GetComponent<AfterImageComponent>())
+			{
+				playerSettings["afterImageInterval"] = Round3(afterImage->interval);
+				playerSettings["afterImageLife"] = Round3(afterImage->life);
+				playerSettings["afterImageDensityPerStack"] = Round3(afterImage->densityPerStack);
+				playerSettings["afterImageLifePerStack"] = Round3(afterImage->lifePerStack);
+			}
 
 			// 横慣性を保存
 			playerSettings["horizontalInertia"] = Round3(player->horizontalInertia);
@@ -503,6 +514,15 @@ namespace
 				readFloat(
 					"cornerCorrectionWidth",
 					player->cornerCorrectionWidth);
+
+				if (AfterImageComponent* afterImage =
+					obj->GetComponent<AfterImageComponent>())
+				{
+					readFloat("afterImageInterval", afterImage->interval);
+					readFloat("afterImageLife", afterImage->life);
+					readFloat("afterImageDensityPerStack", afterImage->densityPerStack);
+					readFloat("afterImageLifePerStack", afterImage->lifePerStack);
+				}
 
 				readFloat(
 					"riseGravityMultiplier",
