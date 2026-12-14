@@ -3057,8 +3057,20 @@ void PlayerController::HandleNormalMovement(float deltaTime)
 	// 接地はコヨーテタイムの残りも見る。
 	// タイルの継ぎ目では isGrounded が 1 フレームだけ落ちることがあり、
 	// そのフレームだけ慣性が外れて、滑っている途中で一瞬で向きが変わっていた（「時々慣性が効かない」）
+	//
+	// ダッシュ中だけでなく、ダッシュの勢いが残っている間も切り返しとみなす。
+	// 空中ではダッシュを解除できないので、空中でボタンを離していると着地した瞬間に解除される。
+	// そのとき逆へ入れていると、歩きの慣性（horizontalInertia、0）で 1 フレームで向きが変わり、
+	// 着地した瞬間の切り返しだけ慣性が効かなかった。
+	// 歩きの速さより速く動いている、または切り返しの途中（wasTurningOnGround）なら続ける。
+	// 途中で歩きの速さを下回っても、そこで急に向きが変わらないようにするため
+	const bool hasDashMomentum =
+		isDashing ||
+		wasTurningOnGround ||
+		std::abs(rb->GetVelocity().x) > currentMoveSpeed;
+
 	const bool isTurningOnGround =
-		isDashing &&
+		hasDashMomentum &&
 		(isGrounded || coyoteTimer > 0.f) &&
 		dashTurnInertia > 0.f &&
 		rb->GetVelocity().x * moveDirection < 0.f;
