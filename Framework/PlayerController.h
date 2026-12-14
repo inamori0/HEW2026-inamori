@@ -392,6 +392,14 @@ private:
 	// 前のフレームで切り返し中だったか。切り返しに入った瞬間に音を鳴らすのに使う
 	bool wasTurningOnGround = false;
 
+	// 前のフレームに HandleNormalMovement が決めた横速度。
+	// 物理が段差の角で横速度を 0 に潰すことがあるので、rb の速度ではなく、こちらで「進んでいた向き」を見る
+	// （TryLedgeAssist・FindStepUpLift が、切り返しで滑っている最中に逆へ持ち上げないようにするため）
+	float lastMoveVelocityX = 0.f;
+
+	// 前のフレームの HandleNormalMovement で接地していたか（着地したフレームを見分ける）
+	bool wasGroundedForMove = false;
+
 	// 次の砂ぼこりまでの時間と、出した数（飛ばし方を 1 つずつ変える種）
 	float turnDustTimer = 0.f;
 	int turnDustCount = 0;
@@ -553,6 +561,9 @@ private:
 	// 着地を見つけるための前フレームの接地状態と、空中での縦速度
 	bool wasGroundedForSquash = false;
 	float lastAirVerticalSpeed = 0.f;
+
+	// 空中にいる間の横速度。着地したフレームは物理が横速度を潰すので、切り返しの慣性はこちらを見る
+	float lastAirHorizontalSpeed = 0.f;
 
 	// 先行入力の残り時間
 	float jumpBufferTimer = 0.f;

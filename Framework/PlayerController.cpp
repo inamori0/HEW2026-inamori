@@ -390,6 +390,12 @@ float PlayerController::FindStepUpLift(
 		return 0.f;
 	}
 
+	// 切り返しで滑っている最中は、新しい向きの段差へ乗り越えない（TryLedgeAssist と同じ理由）
+	if (lastMoveVelocityX * direction < 0.f)
+	{
+		return 0.f;
+	}
+
 	const AABB box = playerCollider->GetWorldAABB();
 
 	constexpr float stepSkin = 1.0f;
@@ -492,6 +498,14 @@ void PlayerController::TryLedgeAssist(const float deltaTime)
 	}
 
 	if (direction == 0.f)
+	{
+		return;
+	}
+
+	// 進んでいる向きと逆を見ているとき（切り返しで滑っている最中）は補正しない。
+	// 着地した瞬間は足が床にわずかにめり込むので、逆を入れていると「逆側に段差がある」と見えて
+	// 持ち上げ、横速度も逆向きの全速にしていた。着地と同時に逆を入れると慣性が効かなかった原因
+	if (lastMoveVelocityX * direction < 0.f)
 	{
 		return;
 	}
@@ -723,6 +737,7 @@ void PlayerController::UpdateSquashAndStretch(const float deltaTime)
 	if (!isGrounded && rb != nullptr)
 	{
 		lastAirVerticalSpeed = rb->GetVelocity().y;
+		lastAirHorizontalSpeed = rb->GetVelocity().x;
 	}
 
 	// Celeste の Calc.Approach。毎秒 squashRecoverSpeed の割合で 1 に戻す
@@ -3054,6 +3069,17 @@ void PlayerController::HandleNormalMovement(float deltaTime)
 	// 向きが変わるので、急停止して見えなくなる
 	float inertia = horizontalInertia;
 
+	// 今の横速度。着地したフレームだけは、空中にいた最後のフレームの横速度を使う。
+	// 着地した瞬間は物理が横速度をほぼ 0 に潰す（-412 が -5 になっていた）。
+	// そのまま見ると、切り返しで滑っている最中に着地したとき「もう止まった」と見えて、
+	// その場で逆向きの全速になっていた（着地と同時に逆へ入れると慣性が効かない）
+	const bool isLandingFrame = isGrounded && !wasGroundedForMove;
+	wasGroundedForMove = isGrounded;
+
+	const float currentVelocityX = isLandingFrame
+		? lastAirHorizontalSpeed
+		: rb->GetVelocity().x;
+
 	// 接地はコヨーテタイムの残りも見る。
 	// タイルの継ぎ目では isGrounded が 1 フレームだけ落ちることがあり、
 	// そのフレームだけ慣性が外れて、滑っている途中で一瞬で向きが変わっていた（「時々慣性が効かない」）
@@ -3067,13 +3093,15 @@ void PlayerController::HandleNormalMovement(float deltaTime)
 	const bool hasDashMomentum =
 		isDashing ||
 		wasTurningOnGround ||
-		std::abs(rb->GetVelocity().x) > currentMoveSpeed;
+		std::abs(currentVelocityX) > currentMoveSpeed;
 
+	// 地上で始まった切り返しは、途中で足場の端から落ちても最後まで続ける。
+	// 空中の慣性（horizontalInertia）は 0 なので、落ちた瞬間に向きが変わってしまっていた
 	const bool isTurningOnGround =
 		hasDashMomentum &&
-		(isGrounded || coyoteTimer > 0.f) &&
+		(isGrounded || coyoteTimer > 0.f || wasTurningOnGround) &&
 		dashTurnInertia > 0.f &&
-		rb->GetVelocity().x * moveDirection < 0.f;
+		currentVelocityX * moveDirection < 0.f;
 
 	if (isTurningOnGround)
 	{
@@ -3128,8 +3156,6 @@ void PlayerController::HandleNormalMovement(float deltaTime)
 		// 慣性の値が大きいほど、目標速度にゆっくり近づく
 		const float rate =
 			1.f - std::exp(-deltaTime / inertia);
-
-		const float currentVelocityX = rb->GetVelocity().x;
 
 		newVelocityX = currentVelocityX
 			+ (targetVelocityX - currentVelocityX) * rate;
@@ -3221,6 +3247,8 @@ void PlayerController::HandleNormalMovement(float deltaTime)
 		newVelocityX,
 		rb->GetVelocity().y
 		});
+
+	lastMoveVelocityX = newVelocityX;
 
 	// 仕様書 第5章：方向を変えられるのは地上だけ。
 	// 編集モードのチェック（dashTurnOnlyOnGround）を外すと空中でも変えられる
