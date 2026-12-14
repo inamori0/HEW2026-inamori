@@ -1198,6 +1198,11 @@ void EditorUI::DrawInspector(Scene& scene)
 				? "ダッシュの向きを変えられるのは地上だけ"
 				: "空中でも入力した方へ向きを変える");
 
+			ImGui::Checkbox("一度ダッシュしたら解除できない（テスト）", &player->dashCannotEnd);
+			ImGui::TextDisabled(player->dashCannotEnd
+				? "ゴールするか、死んで・落ちてスタートからやり直すまで解除しない"
+				: "今まで通り（離す・スタミナ切れ・壁にぶつかるなどで解除）");
+
 			ImGui::SeparatorText("段差の乗り越え");
 			ImGui::DragFloat(
 				"越えられる段差の高さ",

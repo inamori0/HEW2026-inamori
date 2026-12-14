@@ -197,6 +197,11 @@ public:
 	// 初期値 true は、この設定を入れる前の動き（向きを変えられるのは地上だけ）と同じにするため
 	bool dashTurnOnlyOnGround = true;
 
+	// 一度ダッシュしたら、ゴールするか復帰する（スタートからやり直す）まで解除できないようにするか。
+	// 試しに遊んで比べるための設定で、編集モードのチェックで切り替える。
+	// 初期値 false は、この設定を入れる前の動き（離せば解除・スタミナ切れで解除など）と同じにするため
+	bool dashCannotEnd = false;
+
 	void OnCollisionStay2D(const GameObject& other) override;
 	void OnCollisionExit2D(const GameObject& other) override;
 
@@ -355,7 +360,8 @@ private:
 	void HandleJump(float deltaTime);      // ジャンプ処理
 	void Respawn();
 	void HandleDash();
-	void EndDash();
+	// force：解除できない設定（dashCannotEnd）でも解除する。ゴールしたときに使う
+	void EndDash(bool force = false);
 	void UpdateStamina(float deltaTime);
 
 	// ダッシュの速度を少しずつ上げる

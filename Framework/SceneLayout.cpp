@@ -128,6 +128,7 @@ namespace
 			playerSettings["dashTurnInertia"] =
 				Round3(player->dashTurnInertia);
 			playerSettings["dashTurnOnlyOnGround"] = player->dashTurnOnlyOnGround;
+			playerSettings["dashCannotEnd"] = player->dashCannotEnd;
 			playerSettings["dashStepUpHeight"] =
 				Round3(player->dashStepUpHeight);
 			playerSettings["dashStepUpSpeed"] =
@@ -525,6 +526,12 @@ namespace
 					it != playerSettingsIt->end() && it->is_boolean())
 				{
 					player->dashTurnOnlyOnGround = it->get<bool>();
+				}
+
+				if (const auto it = playerSettingsIt->find("dashCannotEnd");
+					it != playerSettingsIt->end() && it->is_boolean())
+				{
+					player->dashCannotEnd = it->get<bool>();
 				}
 				readFloat(
 					"dashStepUpHeight",

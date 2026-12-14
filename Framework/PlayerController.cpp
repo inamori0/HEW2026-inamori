@@ -1263,8 +1263,16 @@ int PlayerController::GetBoostStack() const
 }
 
 // 仕様書 第5章：ダッシュの解除（加速段階も0に戻る）
-void PlayerController::EndDash()
+void PlayerController::EndDash(const bool force)
 {
+	// 解除できない設定のときは、ボタンを離した・スタミナ切れ・壁にぶつかったなど、
+	// ふだん解除する場面をすべてここで止める。呼ぶ側を 1 つずつ分けると漏れるため。
+	// 復帰（RespawnAtCheckPoint など）は isDashing を直接 false にするので、ここを通らずに解除される
+	if (dashCannotEnd && !force)
+	{
+		return;
+	}
+
 	isDashing = false;
 	usedAccelerationDevice.clear();
 
@@ -4078,7 +4086,8 @@ void PlayerController::BeginGoalClear(const int startId)
 	wasGoalSkipMouseHeld = mouse != nullptr && (mouse->LeftPressed() || mouse->RightPressed());
 	isGoalSkipRequested = false;
 
-	EndDash();
+	// ゴールしたら、解除できない設定でも解除する
+	EndDash(true);
 
 	if (isSliding)
 	{
