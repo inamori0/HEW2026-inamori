@@ -1490,7 +1490,7 @@ void EditorUI::DrawInspector(Scene& scene)
 					row.keys = keyBuffer;
 				}
 
-				// 矢印や Shift などは日本語入力で出しにくい（全角になると読めない）ので、押せば末尾に足せるようにする。
+				// Shift やトリガーなどの名前は日本語入力で打ちにくい（全角になると読めない）ので、押せば末尾に足せるようにする。
 				// すでにキーがあれば「/」を挟む。挟まないと「S↓」が 1 つのキーとみなされ「?」になっていた
 				const auto addKey = [&row](const char* key)
 					{
@@ -1502,19 +1502,10 @@ void EditorUI::DrawInspector(Scene& scene)
 						row.keys += key;
 					};
 
-				for (const char* arrow : { "↑", "↓", "←", "→" })
-				{
-					ImGui::SameLine();
-
-					if (ImGui::SmallButton(arrow))
-					{
-						addKey(arrow);
-					}
-				}
-
+				// 矢印のボタンは使わないので置かない（矢印は「↑」「UP」などと打てば今まで通り出る）。
+				// キーボードとコントローラーで段を分ける。1 段に全部並べると欄からはみ出す
 				for (const char* named : { "Shift", "Space", "Enter", "Click", "ZL", "ZR" })
 				{
-					// 横に並べすぎると欄からはみ出すので、Shift から矢印の下の段、ZL からさらに下の段に置く
 					if (std::string_view(named) != "Shift" && std::string_view(named) != "ZL")
 					{
 						ImGui::SameLine();
