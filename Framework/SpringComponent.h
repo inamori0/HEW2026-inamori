@@ -1,6 +1,7 @@
 ﻿#pragma once
 
 #include <algorithm>
+#include <cmath>
 
 #include "AnimatorComponent.h"
 #include "GameObject.h"
@@ -29,6 +30,12 @@ public:
 	// ダッシュの速さ（300 × 2.3 ≒ 690）より速くして、弾かれたと分かるようにする
 	static inline float sideBounceSpeed = 1100.0f;
 
+	// ダッシュで横から上向きのばねへ突っ込んだとき、反対方向が押されるのを待つ時間（秒）。全てのばねで共有する。
+	// 当たる瞬間に反対を押すと反対側へ大きく跳べる技があり、押すのが早すぎる分は切り返しのドリフトで救えている。
+	// 遅すぎる分を救うため、触れてからこの時間だけ跳ねずに待ち、その間に反対を押せばすぐ跳ねる。
+	// 押さなければ時間が切れたところで、今まで通り進んでいた向きのまま跳ねる。0 なら待たない
+	static inline float turnWaitTime = 0.15f;
+
 	// 弾く向き。0 は上向きのばね、+1 は右へ、-1 は左へ。プレハブが決める
 	float directionX = 0.f;
 
@@ -56,6 +63,22 @@ public:
 	void Update(const float deltaTime) override
 	{
 		cooldownTimer = (std::max)(0.f, cooldownTimer - deltaTime);
+
+		// 反対方向を待っている間：押されたらすぐ、時間が切れたらそのまま跳ねる。
+		// 止めている間はトリガーの接触が続かないこともあるので、ここでも見る
+		if (holdingPlayer != nullptr)
+		{
+			holdTimer -= deltaTime;
+
+			if (holdingPlayer->IsDead())
+			{
+				ReleaseHold(false);
+			}
+			else if (IsHeldTurnPressed() || holdTimer <= 0.f)
+			{
+				ReleaseHold(true);
+			}
+		}
 
 		if (bounceAnimTimer > 0.f)
 		{
@@ -117,8 +140,80 @@ private:
 			return;
 		}
 
+		// ダッシュで横から突っ込んできて、まだ反対方向を押していないなら、少しだけ待つ。
+		// 進んでいる向きは dashDirection ではなく速度で見る。地上で先に反対を押していると、
+		// dashDirection はもう新しい向きで、まだ滑ってきている最中のため
+		const float movingX = rb->GetVelocity().x;
+		const bool isTurnPressed = player->GetInputX() * movingX < 0.f;
+
+		// 「横から」：横に速く動いていて、縦にはほとんど動いていない。
+		// 上から落ちてきて踏んだとき（ダッシュジャンプで乗ったときなど）や、歩いて触れたときは待たない。
+		// 空中で止めて待たせると、落ちてきた勢いが急に消えて引っかかったように見えるため
+		constexpr float sideApproachSpeed = 400.0f;
+		constexpr float sideApproachMaxFallSpeed = 150.0f;
+
+		if (holdingPlayer == nullptr &&
+			turnWaitTime > 0.f &&
+			player->IsDashing() &&
+			std::abs(movingX) > sideApproachSpeed &&
+			std::abs(rb->GetVelocity().y) < sideApproachMaxFallSpeed &&
+			!isTurnPressed)
+		{
+			holdingPlayer = player;
+			holdTimer = turnWaitTime;
+			player->BeginSpringHold(turnWaitTime);
+			return;
+		}
+
+		// 待っている間は、反対を押すか時間が切れるまで跳ねない（時間切れは Update で跳ねる）
+		if (holdingPlayer == player)
+		{
+			if (!IsHeldTurnPressed())
+			{
+				return;
+			}
+
+			ReleaseHold(true);
+			return;
+		}
+
 		player->BounceFromSpring(bounceHeight, owner);
 		StartBounceAnim();
+	}
+
+	// 待っているプレイヤーが、止められる前に進んでいた向きと反対を押しているか
+	bool IsHeldTurnPressed() const
+	{
+		if (holdingPlayer == nullptr)
+		{
+			return false;
+		}
+
+		const float input = holdingPlayer->GetInputX();
+		const float dash = holdingPlayer->GetDashDirection();
+		return input != 0.f && input * dash < 0.f;
+	}
+
+	// 待つのをやめて跳ね上げる。bounce が false なら跳ねずに離すだけ（死んだときなど）
+	void ReleaseHold(const bool bounce)
+	{
+		PlayerController* player = holdingPlayer;
+		holdingPlayer = nullptr;
+		holdTimer = 0.f;
+
+		if (player == nullptr)
+		{
+			return;
+		}
+
+		player->EndSpringHold();
+
+		if (bounce && !player->IsDead())
+		{
+			// 反対を押していれば、BounceFromSpring の中でその向きへすぐ切り返す
+			player->BounceFromSpring(bounceHeight, owner);
+			StartBounceAnim();
+		}
 	}
 
 	void StartBounceAnim()
@@ -134,5 +229,9 @@ private:
 
 	AnimatorComponent* anim = nullptr;
 	float cooldownTimer = 0.f;
+
+	// 反対方向が押されるのを待っているプレイヤーと、待つ残り時間
+	PlayerController* holdingPlayer = nullptr;
+	float holdTimer = 0.f;
 	float bounceAnimTimer = 0.f;
 };

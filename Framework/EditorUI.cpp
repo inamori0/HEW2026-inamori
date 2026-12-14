@@ -1535,6 +1535,14 @@ void EditorUI::DrawInspector(Scene& scene)
 				&SpringComponent::sideBounceSpeed, 5.f, 0.f, 5000.f);
 
 			ImGui::TextDisabled("横向きのばね全部に効く");
+
+			ImGui::DragFloat(
+				"反対を押すのを待つ時間（秒）",
+				&SpringComponent::turnWaitTime, 0.005f, 0.f, 1.f);
+
+			ImGui::TextDisabled(SpringComponent::turnWaitTime > 0.f
+				? "ダッシュで横から突っ込んだとき、この間は跳ねずに待つ。反対を押せばすぐ反対側へ跳ぶ"
+				: "0：待たずにすぐ跳ねる");
 		}
 	}
 
