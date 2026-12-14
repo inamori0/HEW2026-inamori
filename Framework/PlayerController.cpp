@@ -3106,6 +3106,13 @@ void PlayerController::HandleNormalMovement(float deltaTime)
 	if (isTurningOnGround)
 	{
 		inertia = dashTurnInertia;
+
+		// 切り返しが始まった瞬間の速さを、ドリフトの出発点にする
+		if (!wasTurningOnGround)
+		{
+			driftStartSpeed = std::abs(currentVelocityX);
+			driftTimer = 0.f;
+		}
 	}
 
 	// 切り返しの慣性を、音と砂ぼこりで分かるようにする。
@@ -3159,6 +3166,21 @@ void PlayerController::HandleNormalMovement(float deltaTime)
 
 		newVelocityX = currentVelocityX
 			+ (targetVelocityX - currentVelocityX) * rate;
+	}
+
+	// 切り返し中はドリフト：前に進んでいた向きのまま、1 - (経過 / 時間)^2 で 0 まで落とす。
+	// 今の速さ（rb）から減らさないのは、地上では物理の摩擦も毎フレーム速さを削っていて、
+	// それを積み重ねると最初から強く減速してしまうため。
+	// 壁にぶつかったときは物理が横速度を 0 にするので、isTurningOnGround が外れてここに来ない。
+	// 0 になったら次のフレームで切り返しが終わり、新しい向きへ進む
+	if (isTurningOnGround && dashDriftTime > 0.f)
+	{
+		driftTimer += deltaTime;
+
+		const float progress = (std::min)(driftTimer / dashDriftTime, 1.f);
+		const float driftSpeed = driftStartSpeed * (1.f - progress * progress);
+
+		newVelocityX = -moveDirection * driftSpeed;
 	}
 
 	// 体とほぼ同じ高さしかない隙間には、立ったまま入らない。

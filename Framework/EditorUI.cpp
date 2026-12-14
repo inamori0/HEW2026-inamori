@@ -1193,6 +1193,13 @@ void EditorUI::DrawInspector(Scene& scene)
 			ImGui::TextDisabled(
 				"0 で即座に反転。大きいほど滑ってから向きが変わる");
 
+			ImGui::DragFloat(
+				"切り返しのドリフト（秒）",
+				&player->dashDriftTime, 0.01f, 0.f, 3.f);
+			ImGui::TextDisabled(player->dashDriftTime > 0.f
+				? "この時間をかけて滑って止まる。最初は減速せず、最後に強く止まる（上の慣性は使わない）"
+				: "0：上の「切り返しの慣性」で減速する");
+
 			ImGui::Checkbox("空中では向きを変えられない", &player->dashTurnOnlyOnGround);
 			ImGui::TextDisabled(player->dashTurnOnlyOnGround
 				? "ダッシュの向きを変えられるのは地上だけ"
