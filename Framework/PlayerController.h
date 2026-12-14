@@ -52,12 +52,6 @@ public:
 	bool IsGrounded() const { return isGrounded; }
 	float GetDashDirection() const { return dashDirection; }
 	float GetInputX() const { return inputX; }
-
-	// ばねの上で、反対方向が押されるのを待つ間だけ止めておく（SpringComponent の turnWaitTime）。
-	// 止めている間も入力は読むので、反対を押されたらばねがすぐ跳ね上げる
-	void BeginSpringHold(float duration);
-	void EndSpringHold() { springHoldTimer = 0.f; }
-	bool IsSpringHolding() const { return springHoldTimer > 0.f; }
 	float GetWallKickLockTimer() const { return wallKickLockTimer; }
 
 	float GetHP() const { return hp; }
@@ -414,9 +408,6 @@ private:
 
 	// 前のフレームで切り返し中だったか。切り返しに入った瞬間に音を鳴らすのに使う
 	bool wasTurningOnGround = false;
-
-	// ばねの上で止めておく残り時間（BeginSpringHold）
-	float springHoldTimer = 0.f;
 
 	// ドリフトを始めたときの横の速さと、始めてからの時間
 	float driftStartSpeed = 0.f;

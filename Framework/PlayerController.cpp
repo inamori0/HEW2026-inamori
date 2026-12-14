@@ -1278,19 +1278,6 @@ int PlayerController::GetBoostStack() const
 }
 
 // 仕様書 第5章：ダッシュの解除（加速段階も0に戻る）
-void PlayerController::BeginSpringHold(const float duration)
-{
-	springHoldTimer = (std::max)(0.f, duration);
-
-	// 待つ前の切り返しの途中が残っていると、跳ねたあとにドリフトが続いてしまう
-	wasTurningOnGround = false;
-
-	if (rb != nullptr)
-	{
-		rb->SetVelocity({ 0.f, 0.f });
-	}
-}
-
 float PlayerController::GetDriftSpeed() const
 {
 	if (dashDriftDeceleration <= 0.f || driftStartSpeed <= 0.f)
@@ -3046,16 +3033,6 @@ void PlayerController::HandleNormalMovement(float deltaTime)
 {
 	if (rb == nullptr)
 	{
-		return;
-	}
-
-	// ばねの上で、反対方向が押されるのを待っている間は止めておく。
-	// 横の速さを残すと待っている間にばねを通り過ぎてしまい、反対を押しても跳ねられないため。
-	// 縦も 0 にするのは、空中のばねに横から触れたときに落ちていかないようにするため
-	if (springHoldTimer > 0.f)
-	{
-		springHoldTimer = (std::max)(0.f, springHoldTimer - deltaTime);
-		rb->SetVelocity({ 0.f, 0.f });
 		return;
 	}
 

@@ -32,8 +32,10 @@ public:
 
 	// ダッシュで横から上向きのばねへ突っ込んだとき、反対方向が押されるのを待つ時間（秒）。全てのばねで共有する。
 	// 当たる瞬間に反対を押すと反対側へ大きく跳べる技があり、押すのが早すぎる分は切り返しのドリフトで救えている。
-	// 遅すぎる分を救うため、触れてからこの時間だけ跳ねずに待ち、その間に反対を押せばすぐ跳ねる。
-	// 押さなければ時間が切れたところで、今まで通り進んでいた向きのまま跳ねる。0 なら待たない
+	// 遅すぎる分を救うため、触れてからこの時間だけ当たり判定が無いものとして通り抜けさせ、
+	// その間に反対を押せば、その場ですぐ跳ねる（もうばねを通り過ぎていても跳ねる）。
+	// 押さなければ、時間が切れたときにまだ触れていれば今まで通り跳ね、通り過ぎていればそのまま抜ける。
+	// 止めて待たせると引っかかったように見えたので、透ける形にしている。0 なら待たない
 	static inline float turnWaitTime = 0.15f;
 
 	// 弾く向き。0 は上向きのばね、+1 は右へ、-1 は左へ。プレハブが決める
@@ -64,8 +66,10 @@ public:
 	{
 		cooldownTimer = (std::max)(0.f, cooldownTimer - deltaTime);
 
-		// 反対方向を待っている間：押されたらすぐ、時間が切れたらそのまま跳ねる。
-		// 止めている間はトリガーの接触が続かないこともあるので、ここでも見る
+		// 反対方向を待っている間：押されたら、もう離れていてもその場ですぐ跳ねる。
+		// 時間が切れたら、まだ触れていれば跳ね、通り過ぎていればそのまま見送る
+		sinceTouch += deltaTime;
+
 		if (holdingPlayer != nullptr)
 		{
 			holdTimer -= deltaTime;
@@ -74,9 +78,13 @@ public:
 			{
 				ReleaseHold(false);
 			}
-			else if (IsHeldTurnPressed() || holdTimer <= 0.f)
+			else if (IsHeldTurnPressed())
 			{
 				ReleaseHold(true);
+			}
+			else if (holdTimer <= 0.f)
+			{
+				ReleaseHold(sinceTouch <= touchGraceTime);
 			}
 		}
 
@@ -117,6 +125,9 @@ private:
 		{
 			return;
 		}
+
+		// 今も触れている（待ち時間が切れたときに、まだばねの上にいるかを見るため）
+		sinceTouch = 0.f;
 
 		if (directionX != 0.f)
 		{
@@ -161,19 +172,13 @@ private:
 		{
 			holdingPlayer = player;
 			holdTimer = turnWaitTime;
-			player->BeginSpringHold(turnWaitTime);
+			holdApproachX = movingX > 0.f ? 1.f : -1.f;
 			return;
 		}
 
-		// 待っている間は、反対を押すか時間が切れるまで跳ねない（時間切れは Update で跳ねる）
+		// 待っている間は透ける。反対を押すか時間が切れるまで跳ねない（どちらも Update で見る）
 		if (holdingPlayer == player)
 		{
-			if (!IsHeldTurnPressed())
-			{
-				return;
-			}
-
-			ReleaseHold(true);
 			return;
 		}
 
@@ -181,7 +186,8 @@ private:
 		StartBounceAnim();
 	}
 
-	// 待っているプレイヤーが、止められる前に進んでいた向きと反対を押しているか
+	// 待っているプレイヤーが、突っ込んできた向きと反対を押しているか。
+	// dashDirection は地上で反対を押すとすぐ新しい向きになるので、突っ込んできたときの向きと比べる
 	bool IsHeldTurnPressed() const
 	{
 		if (holdingPlayer == nullptr)
@@ -190,8 +196,7 @@ private:
 		}
 
 		const float input = holdingPlayer->GetInputX();
-		const float dash = holdingPlayer->GetDashDirection();
-		return input != 0.f && input * dash < 0.f;
+		return input != 0.f && input * holdApproachX < 0.f;
 	}
 
 	// 待つのをやめて跳ね上げる。bounce が false なら跳ねずに離すだけ（死んだときなど）
@@ -205,8 +210,6 @@ private:
 		{
 			return;
 		}
-
-		player->EndSpringHold();
 
 		if (bounce && !player->IsDead())
 		{
@@ -230,8 +233,14 @@ private:
 	AnimatorComponent* anim = nullptr;
 	float cooldownTimer = 0.f;
 
-	// 反対方向が押されるのを待っているプレイヤーと、待つ残り時間
+	// 反対方向が押されるのを待っているプレイヤーと、待つ残り時間、突っ込んできた向き（±1）
 	PlayerController* holdingPlayer = nullptr;
 	float holdTimer = 0.f;
+	float holdApproachX = 0.f;
+
+	// 最後にプレイヤーが触れてからの時間。これ以内なら「まだ触れている」とみなす。
+	// 触れている間は毎フレーム TryBounce が呼ばれるので、2 フレームぶん（60fps）のゆとりにしている
+	static constexpr float touchGraceTime = 0.034f;
+	float sinceTouch = 1.f;
 	float bounceAnimTimer = 0.f;
 };
