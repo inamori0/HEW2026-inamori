@@ -136,4 +136,5 @@ void SceneManager::SwitchToScene(const std::string& inSceneName)
 
 	// OnEnter の直後にシーン JSON のレイアウトオブジェクトを読み込む（ファイルがなければ何もしない）
 	lastLayoutLoad = SceneLayout::Load(*currScene, currName);
+	isStageCaptureRequested = true;
 }

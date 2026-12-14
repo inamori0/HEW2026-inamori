@@ -75,6 +75,15 @@ public:
 		return lastLayoutLoad;
 	}
 
+	// シーンを読み込んだあと、まだステージの状態を覚えていなければ true を返し、覚えたことにする。
+	// 読み込んだものは生成待ちなので、FlushPending のあとに StageReset::Capture する（App::Update）
+	bool ConsumeStageCaptureRequest()
+	{
+		const bool requested = isStageCaptureRequested;
+		isStageCaptureRequested = false;
+		return requested;
+	}
+
 private:
 	void SwitchToScene(const std::string& inSceneName);
 	void AdvancePhase();
@@ -86,6 +95,7 @@ private:
 	std::unordered_map<std::string, Factory> factories;
 
 	SceneLayout::Result lastLayoutLoad;
+	bool isStageCaptureRequested = false;
 
 	std::unique_ptr<Scene> currScene;
 	std::string currName;

@@ -544,6 +544,9 @@
     <ClInclude Include="GravityBodyComponent.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="StageReset.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="DashOrbComponent.h">
       <Filter>Header Files</Filter>
     </ClInclude>

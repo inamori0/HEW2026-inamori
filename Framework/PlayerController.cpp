@@ -30,6 +30,7 @@
 #include "StaminaComponent.h"
 #include "LookSettings.h"
 #include "GoalComponent.h"
+#include "StageReset.h"
 
 namespace
 {
@@ -3673,6 +3674,13 @@ void PlayerController::RespawnAtCheckPoint()
 {
 	owner->GetTransform()->SetPosition(lastCheckpointPosition);
 
+	// 死んだとき・クリアしたとき（どちらも暗転が閉じきったここに来る）は、
+	// 壊した壁や落ちたばねなども含めて、ステージを読み込んだときの状態へ戻す
+	if (Scene* scene = owner->GetContext().gameScene)
+	{
+		StageReset::Reset(*scene);
+	}
+
 	auto* cameraConroller = owner->GetComponent<CameraController>();
 
 	if (cameraConroller != nullptr)
@@ -3722,6 +3730,12 @@ void PlayerController::RespawnAtInitialPosition()
 {
 	// プレイヤーをゲーム開始位置へ戻す。
 	owner->GetTransform()->SetPosition(initialPosition);
+
+	// 落ちきったときも、死んだときと同じくステージを元の状態へ戻す
+	if (Scene* scene = owner->GetContext().gameScene)
+	{
+		StageReset::Reset(*scene);
+	}
 
 	// 落下中の速度や猶予移動の重力設定をリセットする。
 	if (rb != nullptr)

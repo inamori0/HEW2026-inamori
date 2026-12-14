@@ -154,6 +154,23 @@ public:
 		SetBlockTint({ 0.f, 0.f, 0.f, 0.f });
 	}
 
+	// 出した針のオブジェクトを消す。罠を消す前に、FlushPending の外から呼ぶ（StageReset）。
+	// OnDestroy では消せずに隠すだけなので、死ぬたびに作り直すと隠れた針が溜まっていくため
+	void DestroySpike()
+	{
+		if (spike == nullptr || owner == nullptr)
+		{
+			return;
+		}
+
+		if (Scene* scene = owner->GetContext().gameScene)
+		{
+			scene->Destroy(spike);
+		}
+
+		spike = nullptr;
+	}
+
 private:
 	enum class State
 	{

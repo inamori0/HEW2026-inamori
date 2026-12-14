@@ -17,6 +17,7 @@
 #include "TextLabel.h"
 #include "TitleScene.h"
 #include "WindowSettings.h"
+#include "StageReset.h"
 
 #include <Windows.h>
 #include <memory>
@@ -115,6 +116,13 @@ void App::Update(float deltaTime)
 			animationSystem.Update(deltaTime);
 		}
 		scene->FlushPending();
+
+		// 読み込んだステージのオブジェクトが入った直後（まだ 1 度も Update していない）に、
+		// 死んだとき・クリアしたときに戻す状態を覚えておく
+		if (sceneManager.ConsumeStageCaptureRequest())
+		{
+			StageReset::Capture(*scene);
+		}
 	}
 	sceneManager.Update(deltaTime); // switch happens here
 	

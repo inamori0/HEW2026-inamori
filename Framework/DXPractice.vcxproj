@@ -218,6 +218,7 @@
     <ClInclude Include="SpringComponent.h" />
     <ClInclude Include="SpikeTrapComponent.h" />
     <ClInclude Include="GravityBodyComponent.h" />
+    <ClInclude Include="StageReset.h" />
     <ClInclude Include="DashOrbComponent.h" />
     <ClInclude Include="TutorialSignComponent.h" />
     <ClInclude Include="DemoWallComponent.h" />
