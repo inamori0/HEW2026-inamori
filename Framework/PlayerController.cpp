@@ -1278,6 +1278,44 @@ int PlayerController::GetBoostStack() const
 }
 
 // 仕様書 第5章：ダッシュの解除（加速段階も0に戻る）
+float PlayerController::GetDriftSpeed() const
+{
+	if (dashDriftDeceleration <= 0.f || driftStartSpeed <= 0.f)
+	{
+		return 0.f;
+	}
+
+	// 一定の減速で止まるまでの時間。イージングをかけても、止まるまでの時間はこれにそろえる
+	const float duration = driftStartSpeed / dashDriftDeceleration;
+	const float p = (std::min)(driftTimer / duration, 1.f);
+
+	// 0 から 1 へ進む「どれだけ減ったか」の割合
+	float eased = p;
+
+	if (dashDriftEasing)
+	{
+		switch (dashDriftEaseType)
+		{
+		case 1:
+			// イーズアウト：最初に強く減って、最後はゆっくり
+			eased = 1.f - (1.f - p) * (1.f - p);
+			break;
+
+		case 2:
+			// イーズインアウト（smoothstep）：最初と最後がゆっくり
+			eased = p * p * (3.f - 2.f * p);
+			break;
+
+		default:
+			// イーズイン：最初はあまり減らず、最後に強く止まる
+			eased = p * p;
+			break;
+		}
+	}
+
+	return driftStartSpeed * (1.f - eased);
+}
+
 void PlayerController::EndDash(const bool force)
 {
 	// 解除できない設定のときは、ボタンを離した・スタミナ切れ・壁にぶつかったなど、
@@ -3168,19 +3206,15 @@ void PlayerController::HandleNormalMovement(float deltaTime)
 			+ (targetVelocityX - currentVelocityX) * rate;
 	}
 
-	// 切り返し中はドリフト：前に進んでいた向きのまま、1 - (経過 / 時間)^2 で 0 まで落とす。
+	// 切り返し中はドリフト：前に進んでいた向きのまま、減速率（とイージング）で 0 まで落とす。
 	// 今の速さ（rb）から減らさないのは、地上では物理の摩擦も毎フレーム速さを削っていて、
-	// それを積み重ねると最初から強く減速してしまうため。
+	// それを積み重ねると思ったより強く減速してしまうため。
 	// 壁にぶつかったときは物理が横速度を 0 にするので、isTurningOnGround が外れてここに来ない。
 	// 0 になったら次のフレームで切り返しが終わり、新しい向きへ進む
-	if (isTurningOnGround && dashDriftTime > 0.f)
+	if (isTurningOnGround && dashDriftDeceleration > 0.f)
 	{
 		driftTimer += deltaTime;
-
-		const float progress = (std::min)(driftTimer / dashDriftTime, 1.f);
-		const float driftSpeed = driftStartSpeed * (1.f - progress * progress);
-
-		newVelocityX = -moveDirection * driftSpeed;
+		newVelocityX = -moveDirection * GetDriftSpeed();
 	}
 
 	// 体とほぼ同じ高さしかない隙間には、立ったまま入らない。

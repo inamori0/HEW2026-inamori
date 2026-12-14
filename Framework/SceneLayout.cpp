@@ -127,8 +127,10 @@ namespace
 				Round3(player->tightGapClearance);
 			playerSettings["dashTurnInertia"] =
 				Round3(player->dashTurnInertia);
-			playerSettings["dashDriftTime"] =
-				Round3(player->dashDriftTime);
+			playerSettings["dashDriftDeceleration"] =
+				Round3(player->dashDriftDeceleration);
+			playerSettings["dashDriftEasing"] = player->dashDriftEasing;
+			playerSettings["dashDriftEaseType"] = player->dashDriftEaseType;
 			playerSettings["dashTurnOnlyOnGround"] = player->dashTurnOnlyOnGround;
 			playerSettings["dashCannotEnd"] = player->dashCannotEnd;
 			playerSettings["dashStepUpHeight"] =
@@ -524,8 +526,21 @@ namespace
 					"dashTurnInertia",
 					player->dashTurnInertia);
 				readFloat(
-					"dashDriftTime",
-					player->dashDriftTime);
+					"dashDriftDeceleration",
+					player->dashDriftDeceleration);
+
+				if (const auto it = playerSettingsIt->find("dashDriftEasing");
+					it != playerSettingsIt->end() && it->is_boolean())
+				{
+					player->dashDriftEasing = it->get<bool>();
+				}
+
+				// 形は 0〜2 の 3 種類。範囲の外はイーズインにする
+				if (const auto it = playerSettingsIt->find("dashDriftEaseType");
+					it != playerSettingsIt->end() && it->is_number_integer())
+				{
+					player->dashDriftEaseType = std::clamp(it->get<int>(), 0, 2);
+				}
 
 				if (const auto it = playerSettingsIt->find("dashTurnOnlyOnGround");
 					it != playerSettingsIt->end() && it->is_boolean())

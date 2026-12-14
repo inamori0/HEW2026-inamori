@@ -1194,11 +1194,30 @@ void EditorUI::DrawInspector(Scene& scene)
 				"0 で即座に反転。大きいほど滑ってから向きが変わる");
 
 			ImGui::DragFloat(
-				"切り返しのドリフト（秒）",
-				&player->dashDriftTime, 0.01f, 0.f, 3.f);
-			ImGui::TextDisabled(player->dashDriftTime > 0.f
-				? "この時間をかけて滑って止まる。最初は減速せず、最後に強く止まる（上の慣性は使わない）"
+				"ドリフトの減速率（px/秒²）",
+				&player->dashDriftDeceleration, 10.f, 0.f, 10000.f);
+			ImGui::TextDisabled(player->dashDriftDeceleration > 0.f
+				? "大きいほど早く止まる。上の「切り返しの慣性」は使わない"
 				: "0：上の「切り返しの慣性」で減速する");
+
+			ImGui::Checkbox("ドリフトにイージングをかける", &player->dashDriftEasing);
+
+			if (player->dashDriftEasing)
+			{
+				static const char* const easeNames[] =
+				{
+					"イーズイン（最初は滑って、最後に強く止まる）",
+					"イーズアウト（最初に強く減って、ゆっくり止まる）",
+					"イーズインアウト（最初と最後がゆっくり）",
+				};
+
+				ImGui::Combo("イージングの形", &player->dashDriftEaseType,
+					easeNames, IM_ARRAYSIZE(easeNames));
+			}
+			else
+			{
+				ImGui::TextDisabled("イージングなし：一定の割合で減速する");
+			}
 
 			ImGui::Checkbox("空中では向きを変えられない", &player->dashTurnOnlyOnGround);
 			ImGui::TextDisabled(player->dashTurnOnlyOnGround
