@@ -88,6 +88,10 @@ public:
 	float GetLeftTrigger() const { return leftTrigger; }
 	float GetRightTrigger() const { return rightTrigger; }
 
+	// トリガーを「押している」とみなすか（ダッシュと同じしきい値。チュートリアルの看板が光るのに使う）
+	bool IsLeftTriggerPressed() const { return leftTrigger >= triggerThreshold; }
+	bool IsRightTriggerPressed() const { return rightTrigger >= triggerThreshold; }
+
 	// --- 方向。スティックと十字キーのどちらでも効く ---
 
 	bool IsLeftPressed() const

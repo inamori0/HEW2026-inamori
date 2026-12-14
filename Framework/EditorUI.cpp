@@ -1470,7 +1470,7 @@ void EditorUI::DrawInspector(Scene& scene)
 			}
 
 			ImGui::TextDisabled("キーは / で区切ると交互に出る（例：S/↓）");
-			ImGui::TextDisabled("出せるキー：A〜Z、0〜9、↑↓←→、Shift、Space、Enter、Click（左クリック）");
+			ImGui::TextDisabled("出せるキー：A〜Z、0〜9、↑↓←→、Shift、Space、Enter、Click（左クリック）、ZL、ZR（コントローラーのトリガー）");
 			ImGui::TextDisabled("そのキーを押している間、看板が光る");
 
 			int removeIndex = -1;
@@ -1512,10 +1512,10 @@ void EditorUI::DrawInspector(Scene& scene)
 					}
 				}
 
-				for (const char* named : { "Shift", "Space", "Enter", "Click" })
+				for (const char* named : { "Shift", "Space", "Enter", "Click", "ZL", "ZR" })
 				{
-					// 3 つ目以降は横に並べると欄からはみ出すので、矢印の下の段に置く
-					if (std::string_view(named) != "Shift")
+					// 横に並べすぎると欄からはみ出すので、Shift から矢印の下の段、ZL からさらに下の段に置く
+					if (std::string_view(named) != "Shift" && std::string_view(named) != "ZL")
 					{
 						ImGui::SameLine();
 					}
