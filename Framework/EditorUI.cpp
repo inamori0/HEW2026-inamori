@@ -1835,6 +1835,21 @@ void EditorUI::DrawToolbar(SceneManager& sceneManager)
 			showAreaWindow = !showAreaWindow;
 		}
 
+		// エリアの枠の表示のオン／オフ。「エリアとカメラ」の窓の「枠を表示」と同じもの。
+		// 窓の中だけだと見つけにくく、配置を見たいときにすぐ消せなかったので、ツールバーにも置く
+		ImGui::SameLine();
+
+		if (ImGui::Button(showAreas ? "エリア表示：オン" : "エリア表示：オフ", { 150.f, 0.f }))
+		{
+			showAreas = !showAreas;
+
+			// 消したのに区画を作るツールが動いたままだと、見えない枠を作ってしまうので止める
+			if (!showAreas)
+			{
+				isAreaToolActive = false;
+			}
+		}
+
 		ImGui::EndDisabled();
 
 		ImGui::BeginDisabled(isTransitioning);
