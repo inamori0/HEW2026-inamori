@@ -211,8 +211,17 @@ private:
 	// 選んでいるものを並べ直す。2 つ以上なら範囲選択、1 つなら今までの 1 つ選び
 	void SetSelection(std::vector<GameObject*> objects);
 
-	// 大きさを変えずに、区画ごと動かす
+	// 大きさを変えずに、区画ごと動かす（複数選んでいれば全部同じだけ）
 	void MoveArea(const Camera2D& camera, DirectX::XMFLOAT2 mouse);
+
+	// ------------------------------------------------ エリアの複数選択
+	// Shift+クリックで足す／外す。選んだものはまとめて動かす・Delete で消す・Ctrl+C / Ctrl+V で複製できる
+	bool IsAreaSelected(int index) const;
+
+	// 1 つだけ選ぶ（-1 で選びをやめる）。selectedArea を直接書き換えず、必ずこれを通す
+	void SelectArea(int index);
+	void ToggleAreaSelection(int index);
+	void DeleteSelectedAreas();
 
 	// コライダーの大きさをドラッグで変える
 	void DrawColliderHandles(Camera2D& camera);
@@ -360,9 +369,13 @@ private:
 	// つかんだ場所が、区画の左下からどれだけ離れているか
 	DirectX::XMFLOAT2 areaMoveGrab = {};
 
-	// Ctrl+C で覚えたもの。エリアとオブジェクトのどちらか一方だけ持つ
+	// まとめて動かすとき、つかんだ瞬間の各エリアの左下（selectedAreas と同じ並び）
+	std::vector<DirectX::XMFLOAT2> areaMoveStartMins;
+
+	// Ctrl+C で覚えたもの。エリアとオブジェクトのどちらか一方だけ持つ。
+	// エリアは複数選んでいればまとめて覚え、貼るときはまとまりの真ん中をマウスの位置に合わせる
 	bool hasAreaClipboard = false;
-	StageAreas::Area areaClipboard;
+	std::vector<StageAreas::Area> areaClipboard;
 
 	bool hasObjectClipboard = false;
 	ObjectSnapshot objectClipboard;
@@ -371,7 +384,11 @@ private:
 	bool hasGroupClipboard = false;
 	std::vector<ObjectSnapshot> groupClipboard;
 	DirectX::XMFLOAT2 groupClipboardCenter = {};
+	// 線や取っ手を出す、いちばん最後に選んだエリア。-1 なら選んでいない
 	int selectedArea = -1;
+
+	// 選んでいるエリア全部（selectedArea も含む）
+	std::vector<int> selectedAreas;
 	bool showAreas = true;
 	bool showCameraView = true;
 

@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdio>
 #include <format>
+#include <functional>
 #include <map>
 #include <string>
 #include <unordered_set>
@@ -2007,7 +2008,25 @@ void EditorUI::HandleViewportMouse(Scene& scene, Camera2D& camera)
 			// 選んでいないエリアなら、まずそれを選ぶ
 			if (edgeArea >= 0)
 			{
-				selectedArea = edgeArea;
+				// Shift+クリックは選びに足す／外すだけにする（オブジェクトの範囲選択と同じ約束）
+				if (areaIo.KeyShift)
+				{
+					ToggleAreaSelection(edgeArea);
+					selectedObject = nullptr;
+					isDragging = false;
+					isRectDragging = false;
+					return;
+				}
+
+				// もう選んでいるエリアをつかんだときは、ほかの選びを残したまままとめて動かす
+				if (IsAreaSelected(edgeArea))
+				{
+					selectedArea = edgeArea;
+				}
+				else
+				{
+					SelectArea(edgeArea);
+				}
 
 				const DirectX::XMFLOAT2 world =
 					ScreenToWorld(areaMouse, camera.GetPosition(), false);
@@ -2017,6 +2036,14 @@ void EditorUI::HandleViewportMouse(Scene& scene, Camera2D& camera)
 
 				isAreaMoving = true;
 				areaMoveGrab = { world.x - area.minX, world.y - area.minY };
+
+				areaMoveStartMins.clear();
+
+				for (const int index : selectedAreas)
+				{
+					const StageAreas::Area& selected = StageAreas::areas[index];
+					areaMoveStartMins.push_back({ selected.minX, selected.minY });
+				}
 
 				// エリアを選んだときは、オブジェクトの選択は外す
 				selectedObject = nullptr;
@@ -2448,17 +2475,110 @@ void EditorUI::MoveArea(
 			return std::round(value / gridSize) * gridSize;
 		};
 
-	// 大きさは変えたくないので、先に覚えてから動かす
-	const float width = area.Width();
-	const float height = area.Height();
-
 	const float newMinX = snap(world.x - areaMoveGrab.x);
 	const float newMinY = snap(world.y - areaMoveGrab.y);
 
-	area.minX = newMinX;
-	area.maxX = newMinX + width;
-	area.minY = newMinY;
-	area.maxY = newMinY + height;
+	// つかんだエリアがどれだけ動いたかを出し、選んでいるもの全部を同じだけずらす。
+	// つかんだ瞬間の位置から足すので、ドラッグ中に少しずつずれが溜まることはない
+	const auto grabbed = std::ranges::find(selectedAreas, selectedArea);
+
+	if (grabbed == selectedAreas.end() || areaMoveStartMins.size() != selectedAreas.size())
+	{
+		// 選びとつかんだ瞬間の記録が食い違っていたら（念のため）、つかんだものだけ動かす
+		const float width = area.Width();
+		const float height = area.Height();
+
+		area.minX = newMinX;
+		area.maxX = newMinX + width;
+		area.minY = newMinY;
+		area.maxY = newMinY + height;
+		return;
+	}
+
+	const DirectX::XMFLOAT2 grabbedStart =
+		areaMoveStartMins[static_cast<size_t>(grabbed - selectedAreas.begin())];
+	const float deltaX = newMinX - grabbedStart.x;
+	const float deltaY = newMinY - grabbedStart.y;
+
+	for (size_t i = 0; i < selectedAreas.size(); ++i)
+	{
+		const int index = selectedAreas[i];
+
+		if (index < 0 || index >= StageAreas::Count())
+		{
+			continue;
+		}
+
+		// 大きさは変えたくないので、先に覚えてから動かす
+		StageAreas::Area& moving = StageAreas::areas[index];
+		const float width = moving.Width();
+		const float height = moving.Height();
+
+		moving.minX = areaMoveStartMins[i].x + deltaX;
+		moving.minY = areaMoveStartMins[i].y + deltaY;
+		moving.maxX = moving.minX + width;
+		moving.maxY = moving.minY + height;
+	}
+}
+
+bool EditorUI::IsAreaSelected(const int index) const
+{
+	return index >= 0 && std::ranges::find(selectedAreas, index) != selectedAreas.end();
+}
+
+void EditorUI::SelectArea(const int index)
+{
+	selectedArea = index;
+	selectedAreas.clear();
+
+	if (index >= 0)
+	{
+		selectedAreas.push_back(index);
+	}
+}
+
+void EditorUI::ToggleAreaSelection(const int index)
+{
+	if (index < 0 || index >= StageAreas::Count())
+	{
+		return;
+	}
+
+	const auto found = std::ranges::find(selectedAreas, index);
+
+	if (found != selectedAreas.end())
+	{
+		selectedAreas.erase(found);
+
+		// 外したのが線を出していたものなら、残りの最後のものに移す
+		if (selectedArea == index)
+		{
+			selectedArea = selectedAreas.empty() ? -1 : selectedAreas.back();
+		}
+
+		return;
+	}
+
+	selectedAreas.push_back(index);
+	selectedArea = index;
+}
+
+void EditorUI::DeleteSelectedAreas()
+{
+	std::vector<int> targets = selectedAreas;
+
+	// 後ろから消す。前から消すと、そのあとの番号が 1 つずつずれて別のエリアを消してしまう
+	std::ranges::sort(targets, std::greater<int>());
+
+	for (const int index : targets)
+	{
+		if (index >= 0 && index < StageAreas::Count())
+		{
+			StageAreas::areas.erase(StageAreas::areas.begin() + index);
+		}
+	}
+
+	SelectArea(-1);
 }
 
 // マウスの下にあるエリアの取っ手を探す。無ければ -1
@@ -4192,6 +4312,8 @@ void EditorUI::DrawAreaWindow(Scene& scene)
 
 	ImGui::TextDisabled(
 		"枠の線をクリックで選択／そのままドラッグで移動");
+	ImGui::TextDisabled(
+		"Shift+クリックで複数選択（まとめて移動・Delete で消す・コピー）");
 	ImGui::TextDisabled("Ctrl+C でコピー、Ctrl+V でマウスの位置に貼り付け");
 	ImGui::TextDisabled(
 		"オブジェクトを選んでいるときは、そちらがコピーされます");
@@ -4246,7 +4368,15 @@ void EditorUI::DrawAreaWindow(Scene& scene)
 
 		if (ImGui::IsItemClicked())
 		{
-			selectedArea = i;
+			// 一覧でも Shift+クリックで足す／外す
+			if (ImGui::GetIO().KeyShift)
+			{
+				ToggleAreaSelection(i);
+			}
+			else
+			{
+				SelectArea(i);
+			}
 		}
 
 		if (isOpen)
@@ -4332,13 +4462,13 @@ void EditorUI::DrawAreaWindow(Scene& scene)
 		copy.name = NextAreaName();
 
 		StageAreas::areas.push_back(copy);
-		selectedArea = StageAreas::Count() - 1;
+		SelectArea(StageAreas::Count() - 1);
 	}
 
 	if (removeIndex >= 0)
 	{
 		StageAreas::areas.erase(StageAreas::areas.begin() + removeIndex);
-		selectedArea = -1;
+		SelectArea(-1);
 	}
 
 	ImGui::SeparatorText("落下");
@@ -4510,7 +4640,7 @@ void EditorUI::HandleAreaTool(const Camera2D& camera)
 	area.maxY = maxY;
 
 	StageAreas::areas.push_back(std::move(area));
-	selectedArea = StageAreas::Count() - 1;
+	SelectArea(StageAreas::Count() - 1);
 }
 
 // 区画とカメラ範囲の枠を描く
@@ -4702,7 +4832,7 @@ void EditorUI::DrawAreas(const Camera2D& camera)
 		const ImVec2 screenMin = WorldToScreen({ area.minX, area.maxY }, cam, false);
 		const ImVec2 screenMax = WorldToScreen({ area.maxX, area.minY }, cam, false);
 
-		const bool isSelected = i == selectedArea;
+		const bool isSelected = IsAreaSelected(i);
 
 		const ImU32 lineColor = isSelected
 			? IM_COL32(255, 210, 90, 255)
@@ -5363,7 +5493,7 @@ void EditorUI::UndoOne(Scene& scene)
 
 	case HistoryEntry::Type::STAGE:
 		SceneLayout::ApplyStageText(scene, entry.stageBefore);
-		selectedArea = -1;
+		SelectArea(-1);
 		break;
 	}
 
@@ -5436,7 +5566,7 @@ void EditorUI::RedoOne(Scene& scene)
 
 	case HistoryEntry::Type::STAGE:
 		SceneLayout::ApplyStageText(scene, entry.stageAfter);
-		selectedArea = -1;
+		SelectArea(-1);
 		break;
 	}
 
@@ -5658,6 +5788,13 @@ void EditorUI::DeleteSelection(Scene& scene)
 
 	if (targets.empty())
 	{
+		// オブジェクトを選んでいなければ、選んでいるエリアを消す。
+		// エリアは Ctrl+Z の記録（ステージ全体の差）に自動で残るので、ここで記録しなくてよい
+		if (selectedObject == nullptr && !selectedAreas.empty())
+		{
+			DeleteSelectedAreas();
+		}
+
 		return;
 	}
 
@@ -5838,10 +5975,19 @@ void EditorUI::HandleClipboard(Scene& scene, const Camera2D& camera)
 			hasAreaClipboard = false;
 			hasGroupClipboard = false;
 		}
-		else if (selectedArea >= 0 && selectedArea < StageAreas::Count())
+		else if (!selectedAreas.empty())
 		{
-			areaClipboard = StageAreas::areas[selectedArea];
-			hasAreaClipboard = true;
+			areaClipboard.clear();
+
+			for (const int index : selectedAreas)
+			{
+				if (index >= 0 && index < StageAreas::Count())
+				{
+					areaClipboard.push_back(StageAreas::areas[index]);
+				}
+			}
+
+			hasAreaClipboard = !areaClipboard.empty();
 			hasObjectClipboard = false;
 			hasGroupClipboard = false;
 		}
@@ -5957,36 +6103,60 @@ void EditorUI::HandleClipboard(Scene& scene, const Camera2D& camera)
 		return;
 	}
 
-	StageAreas::Area paste = areaClipboard;
+	// 覚えたエリアのまとまり全体の範囲。貼るときは、この真ん中をマウスの位置に合わせる
+	float boxMinX = FLT_MAX;
+	float boxMinY = FLT_MAX;
+	float boxMaxX = -FLT_MAX;
+	float boxMaxY = -FLT_MAX;
 
-	// 大きさは変えないので、先に覚えておく
-	const float width = areaClipboard.Width();
-	const float height = areaClipboard.Height();
+	for (const StageAreas::Area& copied : areaClipboard)
+	{
+		boxMinX = (std::min)(boxMinX, copied.minX);
+		boxMinY = (std::min)(boxMinY, copied.minY);
+		boxMaxX = (std::max)(boxMaxX, copied.maxX);
+		boxMaxY = (std::max)(boxMaxY, copied.maxY);
+	}
+
+	const float boxWidth = boxMaxX - boxMinX;
+	const float boxHeight = boxMaxY - boxMinY;
+
+	// まとまりの左下をどこへ置くか
+	float newBoxMinX = 0.f;
+	float newBoxMinY = 0.f;
 
 	if (!io.WantCaptureMouse)
 	{
-		// マウスの位置が区画の真ん中に来るように置く
+		// マウスの位置がまとまりの真ん中に来るように置く
 		const DirectX::XMFLOAT2 world = ScreenToWorld(
 			{ io.MousePos.x, io.MousePos.y }, camera.GetPosition(), false);
 
-		paste.minX = snap(world.x - width * 0.5f);
-		paste.minY = snap(world.y - height * 0.5f);
+		newBoxMinX = snap(world.x - boxWidth * 0.5f);
+		newBoxMinY = snap(world.y - boxHeight * 0.5f);
 	}
 	else
 	{
-		// パネルの上で押したときは、元の区画の右どなりに置く
-		paste.minX = areaClipboard.minX + (width > 0.f ? width : gridSize);
-		paste.minY = areaClipboard.minY;
+		// パネルの上で押したときは、元のまとまりの右どなりに置く
+		newBoxMinX = boxMinX + (boxWidth > 0.f ? boxWidth : gridSize);
+		newBoxMinY = boxMinY;
 	}
 
-	paste.maxX = paste.minX + width;
-	paste.maxY = paste.minY + height;
-	paste.name = NextAreaName();
+	// 貼ったもの全部を選んでおくと、そのまま線をつかんでまとめて直せる
+	SelectArea(-1);
 
-	StageAreas::areas.push_back(std::move(paste));
+	for (const StageAreas::Area& copied : areaClipboard)
+	{
+		// 並び（互いの位置関係）と大きさは変えずに、まとまりごとずらす
+		StageAreas::Area paste = copied;
+		paste.minX = newBoxMinX + (copied.minX - boxMinX);
+		paste.minY = newBoxMinY + (copied.minY - boxMinY);
+		paste.maxX = paste.minX + copied.Width();
+		paste.maxY = paste.minY + copied.Height();
+		paste.name = NextAreaName();
 
-	// 貼ったものを選んでおくと、そのまま線をつかんで直せる
-	selectedArea = StageAreas::Count() - 1;
+		StageAreas::areas.push_back(std::move(paste));
+		ToggleAreaSelection(StageAreas::Count() - 1);
+	}
+
 	selectedObject = nullptr;
 }
 
