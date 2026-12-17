@@ -1882,6 +1882,9 @@ void EditorUI::DrawToolbar(SceneManager& sceneManager)
 
 		ImGui::EndDisabled();
 
+		// どのステージのファイルを使うか（人ごとにファイルを分けるため）
+		DrawStageSelect(sceneManager);
+
 		ImGui::Separator();
 
 		// 保存（もとは「シーンセーブ」ウィンドウ）
@@ -2870,6 +2873,104 @@ void EditorUI::ResizeCollider(
 		rb->SetInertia(col->ComputeInertia(rb->GetMass()));
 		rb->Wake();
 	}
+}
+
+// ツールバーの中に出す、ステージのファイルの選択と新規作成。
+// ステージを人ごとに別のファイルにして、マージしてもぶつからないようにする（SceneLayout::GetStageName）
+void EditorUI::DrawStageSelect(SceneManager& sceneManager)
+{
+	Scene* scene = sceneManager.GetCurrScene();
+
+	// ステージを読み書きしているのは「Game」シーンだけ。タイトルなどでは出さない
+	if (scene == nullptr || sceneManager.GetCurrSceneName() != "Game")
+	{
+		return;
+	}
+
+	ImGui::SeparatorText("ステージのファイル");
+
+	// 遊んでいる最中に切り替えると、編集中の内容を保存できないまま読み直してしまうので、編集モードだけ
+	ImGui::BeginDisabled(mode != Mode::EDIT || sceneManager.IsTransitioning());
+
+	const std::string currentStage = SceneLayout::GetStageName();
+
+	if (ImGui::BeginCombo("ステージ", (currentStage + ".json").c_str()))
+	{
+		for (const std::string& stage : SceneLayout::ListStages())
+		{
+			if (ImGui::Selectable((stage + ".json").c_str(), stage == currentStage) &&
+				stage != currentStage)
+			{
+				// 切り替える前に今のステージを保存する。保存しないと、編集した分が黙って消える。
+				// 読み込みで失敗やスキップがあったときは、壊れた中身で上書きしないよう保存しない（EnterPlayMode と同じ）
+				const SceneLayout::Result& load = sceneManager.GetLastLayoutLoad();
+
+				if (load.valid && load.skippedCount == 0)
+				{
+					const SceneLayout::Result result = SceneLayout::Save(*scene, "Game");
+					saveValid = result.valid;
+					saveMessage = result.message;
+
+					if (!result.valid)
+					{
+						break;
+					}
+				}
+
+				SceneLayout::SetStageName(stage);
+				ClearHistory();
+				CancelRectTool();
+				sceneManager.RequestChange("Game");
+			}
+		}
+
+		ImGui::EndCombo();
+	}
+
+	// 新しいステージは、今のステージをそのまま写して作る。
+	// 空から作るとプレイヤーやスタート地点まで置き直しになるので、写してから要らないものを消すほうが早い
+	ImGui::SetNextItemWidth(160.f);
+	ImGui::InputTextWithHint("##newStage", "新しいステージの名前", newStageName, sizeof(newStageName));
+	ImGui::SameLine();
+
+	const std::string newName = newStageName;
+	const bool isNameValid = SceneLayout::IsValidStageName(newName);
+	const std::vector<std::string> stages = SceneLayout::ListStages();
+	const bool isNameTaken = std::ranges::find(stages, newName) != stages.end();
+
+	ImGui::BeginDisabled(!isNameValid || isNameTaken);
+
+	if (ImGui::Button("今のステージを写して作る"))
+	{
+		// 先に今のステージを保存してから、新しい名前に切り替えて同じ中身を書き出す
+		const SceneLayout::Result& load = sceneManager.GetLastLayoutLoad();
+
+		if (load.valid && load.skippedCount == 0)
+		{
+			SceneLayout::Save(*scene, "Game");
+		}
+
+		SceneLayout::SetStageName(newName);
+		const SceneLayout::Result result = SceneLayout::Save(*scene, "Game");
+		saveValid = result.valid;
+		saveMessage = result.message;
+		newStageName[0] = '\0';
+	}
+
+	ImGui::EndDisabled();
+
+	if (!newName.empty() && !isNameValid)
+	{
+		ImGui::TextDisabled("名前は半角の英数字と _ - だけ（例：Stage_inamori）");
+	}
+	else if (isNameTaken)
+	{
+		ImGui::TextDisabled("その名前のステージはもうあります");
+	}
+
+	ImGui::EndDisabled();
+
+	ImGui::TextDisabled("自分のステージは自分のファイルだけで作ると、マージしてもぶつからない");
 }
 
 // ツールバーの中に出す保存ボタン

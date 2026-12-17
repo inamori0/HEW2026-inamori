@@ -1075,9 +1075,125 @@ namespace
 	}
 }
 
+namespace
+{
+	// ステージを読み書きするシーンの名前（App.cpp で登録している GameScene）
+	constexpr auto STAGE_SCENE_NAME = "Game";
+
+	// 何を選んでいるかを書いておくファイル。.gitignore に入れてあり、人ごとに違ってよい
+	constexpr auto STAGE_SELECT_FILE = "../../assets/scenes/stage_select.local";
+
+	// 起動して最初に聞かれたときにファイルから読み、あとはここに持っておく
+	bool isStageNameLoaded = false;
+	std::string currentStageName = STAGE_SCENE_NAME;
+}
+
 std::string SceneLayout::GetPath(const std::string& sceneName)
 {
+	// 「Game」シーンだけは、選んでいるステージのファイルを使う
+	if (sceneName == STAGE_SCENE_NAME)
+	{
+		return std::string(SCENE_DIR) + GetStageName() + ".json";
+	}
+
 	return std::string(SCENE_DIR) + sceneName + ".json";
+}
+
+bool SceneLayout::IsValidStageName(const std::string& stageName)
+{
+	if (stageName.empty() || stageName.size() > 40)
+	{
+		return false;
+	}
+
+	for (const char ch : stageName)
+	{
+		const bool isAllowed =
+			(ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
+			(ch >= '0' && ch <= '9') || ch == '_' || ch == '-';
+
+		if (!isAllowed)
+		{
+			return false;
+		}
+	}
+
+	// タイトルのファイルを上書きしないように
+	return stageName.rfind("Title", 0) != 0;
+}
+
+std::string SceneLayout::GetStageName()
+{
+	if (!isStageNameLoaded)
+	{
+		isStageNameLoaded = true;
+
+		std::ifstream in(STAGE_SELECT_FILE, std::ios::binary);
+		std::string name;
+
+		if (in && std::getline(in, name))
+		{
+			// 手で書いたときの改行や空白は外す
+			while (!name.empty() && (name.back() == '\r' || name.back() == ' '))
+			{
+				name.pop_back();
+			}
+
+			// 選んでいたファイルが消えていたら（ブランチを切り替えたなど）、Game.json に戻す。
+			// 無いファイルを開くと、空のステージが出て壊れたように見えるため
+			std::error_code errCode;
+
+			if (IsValidStageName(name) &&
+				std::filesystem::exists(std::string(SCENE_DIR) + name + ".json", errCode))
+			{
+				currentStageName = name;
+			}
+		}
+	}
+
+	return currentStageName;
+}
+
+void SceneLayout::SetStageName(const std::string& stageName)
+{
+	if (!IsValidStageName(stageName))
+	{
+		return;
+	}
+
+	isStageNameLoaded = true;
+	currentStageName = stageName;
+
+	std::ofstream out(STAGE_SELECT_FILE, std::ios::binary | std::ios::trunc);
+
+	if (out)
+	{
+		out << stageName << "\n";
+	}
+}
+
+std::vector<std::string> SceneLayout::ListStages()
+{
+	std::vector<std::string> names;
+	std::error_code errCode;
+
+	for (const auto& entry : std::filesystem::directory_iterator(SCENE_DIR, errCode))
+	{
+		if (!entry.is_regular_file(errCode) || entry.path().extension() != ".json")
+		{
+			continue;
+		}
+
+		const std::string name = entry.path().stem().string();
+
+		if (IsValidStageName(name))
+		{
+			names.push_back(name);
+		}
+	}
+
+	std::ranges::sort(names);
+	return names;
 }
 
 SceneLayout::Result SceneLayout::Save(const Scene& scene, const std::string& sceneName)

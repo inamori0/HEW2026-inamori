@@ -95,6 +95,10 @@ msbuild "Framework\DXPractice.vcxproj" /p:Configuration=Debug /p:Platform=x64 /m
 スライディング・しゃがみ・スタミナ・段差の押し上げも見た目１にしか無かったので一緒に消した）。
 
 - ステージは `assets/scenes/Game.json`（元の `Game_look2.json`）。
+  ただし、編集モードのツールバーの「ステージのファイル」で別のファイル（`Stage_xxx.json` など）を選ぶと、
+  「Game」シーンはそのファイルを読み書きする（`SceneLayout::GetStageName`）。
+  **ステージは人ごとに別のファイルで作る。** 全員で `Game.json` を触ると、マージでぶつかるか、黙って混ざる。
+  選んでいるファイルは `assets/scenes/stage_select.local`（git に入れない）に書いてある
 - 使っている絵は `assets/look2/` にある。コードは今まで通り `assets/xxx.png` を指し、
   `TextureCache::Load` が `assets/look2/xxx.png` があればそちらに読み替える（`Framework/AssetPath.h`）。
 - `assets/` 直下に残っている絵の多くは、`tools/build_look2.py` などが

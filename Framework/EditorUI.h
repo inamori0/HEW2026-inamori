@@ -112,6 +112,7 @@ private:
 	void HandleViewportMouse(Scene& scene, Camera2D& camera);
 	void DrawSelectionOutline(GameObject& obj, const Camera2D& camera);
 	void DrawLayoutSave(SceneManager& sceneManager);
+	void DrawStageSelect(SceneManager& sceneManager);
 	void DrawPrefabPalette(Scene& scene, const Camera2D& camera);
 	void DrawDebug(PhysicsSystem& physics, RenderSystem& render);
 	void HandleCamPan(Camera2D& camera);
@@ -316,6 +317,9 @@ private:
 
 	std::string saveMessage;
 	bool saveValid = true;
+
+	// 「新しいステージ」の名前の入力欄
+	char newStageName[48] = {};
 
 	Mode mode = Mode::PLAY;
 	std::string playModeStartScene;
