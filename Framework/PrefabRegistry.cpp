@@ -942,8 +942,9 @@ void RegisterPrefabs()
 			auto& anim =
 				object.AddComponent<AnimatorComponent>(object.GetRenderer());
 			anim.SetRenderLayer(RenderLayer::Default);
-			// ついてくるときにプレイヤーの後ろに見えるよう、プレイヤー（0）より奥
-			anim.SetSortOrder(-1);
+			// 地形・壁（0）より手前に出す。-1 にしていたときは、壁や地面に重なると後ろに隠れて見えなかった。
+			// プレイヤーは別の層（RenderLayer::Player）なので、ここを上げてもついてくる鍵はプレイヤーの後ろのまま
+			anim.SetSortOrder(1);
 			anim.SetStatic(L"../../assets/tile_key.png");
 			object.GetTransform()->SetScale({ 64.0f, 64.0f, 1.0f });
 
