@@ -336,6 +336,10 @@ private:
 	float driftStartSpeed = 0.f;
 	float driftTimer = 0.f;
 
+	// ドリフトを始めたときに進もうとしていた向き（切り返した先）。
+	// 壁に止められてもドリフトを続けるか決めるのに使う（同じ向きのままなら続ける）
+	float driftTargetDirection = 0.f;
+
 	// ドリフト中の横の速さ（減速率・イージングから決める）
 	float GetDriftSpeed() const;
 

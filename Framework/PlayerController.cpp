@@ -2495,11 +2495,27 @@ void PlayerController::HandleNormalMovement(float deltaTime)
 
 	// 地上で始まった切り返しは、途中で足場の端から落ちても最後まで続ける。
 	// 空中の慣性（horizontalInertia）は 0 なので、落ちた瞬間に向きが変わってしまっていた
+	//
+	// 滑っている先に壁があると、物理が横速度を 0 にするので「逆を向いている」が外れ、
+	// ドリフトの残りを飛ばして、その場で逆向きの全速で走り出していた（壁に当たると慣性が効かない）。
+	// そこで、ドリフトの途中で止められたとき（横速度がほぼ 0 で、まだ逆向きに動き出していない）も、
+	// 切り返した先の向きが変わっていなければ、ドリフトの残りの時間が尽きるまで切り返しを続ける。
+	// その間は壁に押しつけられたまま滑りの残りを使い切り、尽きてから新しい向きへ進む
+	constexpr float stoppedByWallSpeed = 1.f;   // 物理の押し戻しで出るわずかな速さ（px/秒）は止まっているとみなす
+
+	const bool isDriftStoppedByWall =
+		wasTurningOnGround &&
+		dashDriftDeceleration > 0.f &&
+		moveDirection == driftTargetDirection &&
+		GetDriftSpeed() > 0.f &&
+		currentVelocityX * moveDirection < stoppedByWallSpeed;
+
 	const bool isTurningOnGround =
-		hasDashMomentum &&
-		(isGrounded || coyoteTimer > 0.f || wasTurningOnGround) &&
-		dashTurnInertia > 0.f &&
-		currentVelocityX * moveDirection < 0.f;
+		(hasDashMomentum &&
+			(isGrounded || coyoteTimer > 0.f || wasTurningOnGround) &&
+			dashTurnInertia > 0.f &&
+			currentVelocityX * moveDirection < 0.f) ||
+		isDriftStoppedByWall;
 
 	if (isTurningOnGround)
 	{
@@ -2510,6 +2526,7 @@ void PlayerController::HandleNormalMovement(float deltaTime)
 		{
 			driftStartSpeed = std::abs(currentVelocityX);
 			driftTimer = 0.f;
+			driftTargetDirection = moveDirection;
 		}
 	}
 
@@ -2569,7 +2586,7 @@ void PlayerController::HandleNormalMovement(float deltaTime)
 	// 切り返し中はドリフト：前に進んでいた向きのまま、減速率（とイージング）で 0 まで落とす。
 	// 今の速さ（rb）から減らさないのは、地上では物理の摩擦も毎フレーム速さを削っていて、
 	// それを積み重ねると思ったより強く減速してしまうため。
-	// 壁にぶつかったときは物理が横速度を 0 にするので、isTurningOnGround が外れてここに来ない。
+	// 壁にぶつかって止められても、残りの時間が尽きるまではここに来る（isDriftStoppedByWall）。
 	// 0 になったら次のフレームで切り返しが終わり、新しい向きへ進む
 	if (isTurningOnGround && dashDriftDeceleration > 0.f)
 	{
