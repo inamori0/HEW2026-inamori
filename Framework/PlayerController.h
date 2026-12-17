@@ -199,6 +199,10 @@ public:
 	// 初期値 false は、この設定を入れる前の動き（離せば解除・壁にぶつかれば解除など）と同じにするため
 	bool dashCannotEnd = false;
 
+	// ダッシュが解除できなくなるゾーン（DashLockZoneComponent）に体の真ん中が入っているか。毎フレーム Update で見直す。
+	// 入っている間は dashCannotEnd と同じ扱いにする
+	bool isInDashLockZone = false;
+
 	void OnCollisionStay2D(const GameObject& other) override;
 	void OnCollisionExit2D(const GameObject& other) override;
 

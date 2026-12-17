@@ -553,6 +553,9 @@
     <ClInclude Include="DemoWallComponent.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="DashLockZoneComponent.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="StartPointComponent.h">
       <Filter>Header Files</Filter>
     </ClInclude>

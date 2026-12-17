@@ -22,6 +22,7 @@
 #include "DashOrbComponent.h"
 #include "TutorialSignComponent.h"
 #include "DemoWallComponent.h"
+#include "DashLockZoneComponent.h"
 #include "PlayerAudioComponent.h"
 #include "WarpComponent.h"
 #include "GoalComponent.h"
@@ -961,6 +962,38 @@ void RegisterPrefabs()
 				*object.GetTransform());
 
 			object.AddComponent<KeyComponent>();
+		});
+
+	// ダッシュが解除できなくなるゾーン（DashLockZoneComponent）。範囲ツールでドラッグした大きさの 1 つの四角。
+	// ほかのオブジェクトの後ろに重ねて置くので、いちばん奥に描き、通り抜けられるトリガーにする
+	PrefabRegistry::Instance().Register("dash_lock_zone", [](GameObject& object)
+		{
+			object.SetName("DashLockZone");
+
+			auto& anim =
+				object.AddComponent<AnimatorComponent>(object.GetRenderer());
+			anim.SetRenderLayer(RenderLayer::Default);
+			// 上に重ねた足場・針・看板など（いちばん奥のもので -1）より、さらに奥
+			anim.SetSortOrder(-10);
+			anim.SetStatic(L"../../assets/tile_dash_lock_zone.png");
+
+			// 1 マスの絵を、置いた大きさまで繰り返して敷き詰める（伸ばすと縞が太くなるため）
+			anim.SetTileSize({ 64.0f, 64.0f });
+
+			object.GetTransform()->SetScale({ 64.0f, 64.0f, 1.0f });
+
+			auto& zoneRb = object.AddComponent<Rigidbody2DComponent>(*object.GetTransform(), 1.0f);
+			zoneRb.SetGravity(0.0f);
+			zoneRb.SetIsStatic(true);
+
+			// 範囲いっぱいのトリガー。ぶつからず、編集モードで選んだり消したりするためにだけ使う
+			object.AddComponent<BoxCollider2D>(
+				DirectX::XMFLOAT2(0.5f, 0.5f),
+				DirectX::XMFLOAT2(0.0f, 0.0f),
+				true,	// トリガー
+				*object.GetTransform());
+
+			object.AddComponent<DashLockZoneComponent>();
 		});
 
 	// 鍵で開く扉（1 マス、通れない）。鍵を持って触れると、つながった扉ごと消える（DoorComponent）。

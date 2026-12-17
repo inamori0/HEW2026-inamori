@@ -265,6 +265,9 @@ namespace
 		}
 	}
 
+	// ダッシュが解除できないゾーンのプレハブ名。ほかのものと重ねて置けるように、置き方を変えている
+	constexpr auto dashLockZonePrefab = "dash_lock_zone";
+
 	// 見た目がない（Animator なし・非表示）オブジェクト。コライダーだけの地形など
 	bool IsEmptyObject(GameObject& obj)
 	{
@@ -3242,6 +3245,8 @@ void EditorUI::DrawPrefabPalette(Scene& scene, const Camera2D& camera)
 		{ "start_point",         "スタート地点",   L"../../assets/tile_start.png",     false },
 		{ "demo_wall",           "デモ版の行き止まり", L"../../assets/tile_demo_wall.png", true },
 		{ "key",                 "鍵",             L"../../assets/tile_key.png",       false },
+		// ドラッグした範囲がそのまま 1 つのゾーンになる。ほかのオブジェクトの後ろに重ねられる
+		{ "dash_lock_zone",      "ダッシュが解除できないゾーン", L"../../assets/tile_dash_lock_zone_icon.png", true },
 		// 扉は縦に積んで使うので、ドラッグで並べられるようにする
 		{ "door",                "扉（鍵で開く）", L"../../assets/tile_door.png",      true },
 	};
@@ -3779,6 +3784,25 @@ void EditorUI::HandleRectTool(Scene& scene, const Camera2D& camera)
 		return;
 	}
 
+	// ダッシュが解除できないゾーンは、ドラッグした四角そのものを 1 つのゾーンにする。
+	// ほかのオブジェクトの後ろに重ねるものなので、マスにあるものを消して置き換えたりはしない
+	if (rectPrefab == dashLockZonePrefab)
+	{
+		const DirectX::XMFLOAT2 center = {
+			(rect.min.x + rect.max.x) * 0.5f,
+			(rect.min.y + rect.max.y) * 0.5f
+		};
+
+		if (GameObject* zone = scene.InstantiateAsLayout(rectPrefab, { center.x, center.y, 1.f }))
+		{
+			zone->GetTransform()->SetScale({ rect.max.x - rect.min.x, rect.max.y - rect.min.y, 1.f });
+			WakeObjRb(*zone, true);
+			RecordCreate(*zone);
+		}
+
+		return;
+	}
+
 	// 横に並べたときに 1 枚の板としてつながってほしいものは、
 	// マスごとに置かず 1 行をまとめて 1 つのオブジェクトにする。
 	// 落ちる床をバラバラに置くと、一枚ずつ別々に落ちてしまうため
@@ -4049,6 +4073,13 @@ bool EditorUI::PrepareCell(
 	if (existing->GetPrefabName() == prefabName)
 	{
 		return false;
+	}
+
+	// ダッシュが解除できないゾーンは、ほかのものを後ろから重ねて使うので、上に置いても消さない。
+	// （FindPlacedObjectAt は小さいものを先に返すので、ゾーンが返るのはそのマスにほかに何も無いとき）
+	if (existing->GetPrefabName() == dashLockZonePrefab)
+	{
+		return true;
 	}
 
 	RecordDestroy(*existing);

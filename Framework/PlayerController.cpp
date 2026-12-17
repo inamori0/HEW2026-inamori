@@ -29,6 +29,7 @@
 #include "StartPointComponent.h"
 #include "GoalComponent.h"
 #include "StageReset.h"
+#include "DashLockZoneComponent.h"
 
 namespace
 {
@@ -625,6 +626,12 @@ void PlayerController::Update(float deltaTime)
 		previousPlayerTop = aabb.max.y;
 		previousPlayerLeft = aabb.min.x;
 		previousPlayerRight = aabb.max.x;
+
+		// 体の真ん中がゾーンに入っているか。端に触れただけでは効かせない（ゾーンの外の床でボタンを離したのに
+		// 解除されない、とならないように）
+		isInDashLockZone = DashLockZoneComponent::ContainsPoint({
+			(aabb.min.x + aabb.max.x) * 0.5f,
+			(aabb.min.y + aabb.max.y) * 0.5f });
 	}
 	invulnerabilityTimer = std::max(0.f, invulnerabilityTimer - deltaTime);
 	auto* retryTransition =
@@ -1043,7 +1050,8 @@ void PlayerController::EndDash(const bool force)
 	// 解除できない設定のときは、ボタンを離した・壁にぶつかったなど、
 	// ふだん解除する場面をすべてここで止める。呼ぶ側を 1 つずつ分けると漏れるため。
 	// 復帰（RespawnAtCheckPoint など）は isDashing を直接 false にするので、ここを通らずに解除される
-	if (dashCannotEnd && !force)
+	// ゾーン（DashLockZoneComponent）の中も同じ。外へ出れば、離していれば次の判定で解除される
+	if ((dashCannotEnd || isInDashLockZone) && !force)
 	{
 		return;
 	}

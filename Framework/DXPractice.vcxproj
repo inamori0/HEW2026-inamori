@@ -222,6 +222,7 @@
     <ClInclude Include="DashOrbComponent.h" />
     <ClInclude Include="TutorialSignComponent.h" />
     <ClInclude Include="DemoWallComponent.h" />
+    <ClInclude Include="DashLockZoneComponent.h" />
     <ClInclude Include="StartPointComponent.h" />
     <ClInclude Include="KeyComponent.h" />
     <ClInclude Include="DoorComponent.h" />
