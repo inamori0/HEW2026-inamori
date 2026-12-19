@@ -7,6 +7,9 @@ class GameObject;
 
 namespace SceneLayout
 {
+	//編集モードではステージ全体を生成
+	inline bool isEditMode = false;
+
 	struct Result
 	{
 		bool valid = true; // 書き込み失敗：false

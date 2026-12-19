@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include <algorithm>
 #include <cmath>
@@ -13,6 +13,7 @@
 #include "Rigidbody2DComponent.h"
 #include "Scene.h"
 #include "TransformComponent.h"
+#include "AreaStreamingSystem.h"
 
 // 消える床（プレハブ名は以前のまま falling_floor）。
 //
@@ -74,6 +75,113 @@ public:
 
 	// すり抜け床と同じく、下から通り抜けられるか。これだけは床ごとに選ぶ（シーンに保存）
 	bool isOneWay = false;
+
+	// エリア解放時の状態保存
+	AreaFloorState SaveAreaState() const
+	{
+		return
+		{
+			static_cast<int>(state),
+			timer,
+			pebbleTimer,
+			effectCount
+		};
+	}
+
+	// 再生成されたときに状態と経過時間を復元する
+	void RestoreAreaState(
+		const AreaFloorState& data,
+		float elapsed)
+	{
+		// 解放されたときの状態を復元する
+		state = static_cast<State>(data.phase);
+
+		timer = data.timer;
+		pebbleTimer = data.pebbleTimer;
+		effectCount = data.effectCount;
+
+		// 床のタグを復元する
+		owner->SetTag(
+			isOneWay
+			? ObjectTag::ONE_WAY_PLATFORM
+			: ObjectTag::GROUND);
+
+		const auto& settings = GetSettings();
+
+		// 通常状態以外なら範囲外での経過時間を加算する
+		if (state != State::Idle)
+		{
+			timer += elapsed;
+		}
+
+		// ========================================
+		// 待機状態
+		// ========================================
+		if (state == State::Waiting &&
+			AreaTimerState::Reached(timer, settings.triggerDelay))
+		{
+			// 待機時間を消費して余った時間を引き継ぐ
+			timer = (std::max)(
+				0.f,
+				timer - settings.triggerDelay);
+
+			state = State::Shaking;
+			pebbleTimer = 0.f;
+		}
+
+		// ========================================
+		// 揺れている状態
+		// ========================================
+		if (state == State::Shaking)
+		{
+			if (AreaTimerState::Reached(
+				timer, settings.shakeDuration))
+			{
+				// 揺れていた時間を消費する
+				timer = (std::max)(
+					0.f,
+					timer - settings.shakeDuration);
+
+				state = State::Broken;
+				pebbleTimer = 0.f;
+			}
+			else
+			{
+				// 小石の発生タイミングを復元する
+				pebbleTimer = std::fmod(
+					timer,
+					pebbleInterval);
+
+				// 現在の揺れ位置を復元する
+				auto pos = originalPosition;
+
+				pos.x += std::sin(timer * shakeSpeed)
+					* settings.shakeAmount;
+
+				owner->GetTransform()->SetPosition(pos);
+			}
+		}
+
+		// ========================================
+		// 見た目と当たり判定を復元する
+		// ========================================
+		SetVisible(state != State::Broken);
+
+		// ========================================
+		// 消えている状態
+		// ========================================
+		if (state == State::Broken &&
+			AreaTimerState::Reached(
+				timer, settings.respawnDelay))
+		{
+			timer = (std::max)(
+				timer,
+				settings.respawnDelay);
+
+			// 既存の復活処理を使用する
+			UpdateBroken(0.f);
+		}
+	}
 
 	void Awake() override
 	{

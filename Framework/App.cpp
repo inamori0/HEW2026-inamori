@@ -18,6 +18,7 @@
 #include "TitleScene.h"
 #include "WindowSettings.h"
 #include "StageReset.h"
+#include "SceneLayout.h"
 
 #include <Windows.h>
 #include <memory>
@@ -103,17 +104,36 @@ void App::Update(float deltaTime)
 {
 	soundManager.Update();
 
+	//シーンを読み込むときに編集モードかどうか判断
+	SceneLayout::isEditMode = editor.IsEditMode();
+
 	Scene* scene = sceneManager.GetCurrScene();
 	if (scene && !sceneManager.IsTransitioning())
 	{
 		if (editor.ShouldTick())
 		{
+			//エリア管理用のゲーム時間を進める
+			scene->areaStream.AdvanceTime(deltaTime);
+
 			scene->Update(deltaTime);
 			scene->OnUpdate(deltaTime);
 			scriptSystem.Update(deltaTime);
+
+			//リトライによってプレイヤーが移動したときは物理判定の前に移動先の地形用意
+			if (scene->areaStream.enabled && scene->areaStream.resetRequested)
+			{
+				scene->areaStream.Update(*scene);
+			}
+
 			physicsSystem.Update(deltaTime);
 			scriptSystem.LateUpdate(deltaTime);
 			animationSystem.Update(deltaTime);
+
+			//物理演算とカメラ更新後のプレイヤー座標でエリア判定
+			if (scene->areaStream.enabled)
+			{
+				scene->areaStream.Update(*scene);
+			}
 		}
 		scene->FlushPending();
 
@@ -232,6 +252,9 @@ void App::DebugTextRender(Scene& scene, float deltaTime)
 	textRenderer.DebugLine("%.1f fps  (%.2f ms)", deltaTime > 0.f ? 1.f / deltaTime : 0.f, deltaTime * 1000.f);
 	textRenderer.DebugLine("scene %s", sceneManager.GetCurrSceneName().c_str());
 	textRenderer.DebugLine("objects %zu", scene.GetObjects().size());
+
+
+
 	textRenderer.DebugLine(TextColor::Cyan, "cam y %.0f", camera.GetPosition().y);
 	if (editor.IsEditMode())
 	{

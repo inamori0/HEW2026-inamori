@@ -13,6 +13,7 @@
 #include "Scene.h"
 #include "SpikeComponent.h"
 #include "TransformComponent.h"
+#include "AreaStreamingSystem.h"
 
 // 針の罠ブロック（1 マス、プレハブ spike_trap と、速く出る spike_trap_fast）。
 //
@@ -59,6 +60,78 @@ public:
 	Settings& GetSettings() const
 	{
 		return isFast ? fastSettings : normalSettings;
+	}
+
+	// エリア解放時に針の罠の状態を保存する
+	void SaveAreaState(AreaTimerState& out) const
+	{
+		out.trapPhase = static_cast<int>(state);
+		out.trapTimer = timer;
+	}
+
+	// 再生成時に経過時間を反映する
+	void RestoreAreaState(
+		const AreaTimerState& saved,
+		float elapsed)
+	{
+		state = static_cast<State>(saved.trapPhase);
+
+		timer = saved.trapTimer + elapsed;
+
+		// 指定時間を超えていたら次の状態へ進める
+		const auto step = [&](
+			State from,
+			float duration,
+			State to)
+			{
+				if (state == from &&
+					AreaTimerState::Reached(timer, duration))
+				{
+					timer = (std::max)(
+						0.f,
+						timer - duration);
+
+					state = to;
+				}
+			};
+
+		// 予兆中 → 針が出始める
+		step(
+			State::Warning,
+			GetSettings().triggerDelay,
+			State::Rising);
+
+		// 針が出始める → 完全に出る
+		step(
+			State::Rising,
+			riseDuration,
+			State::Out);
+
+		// 完全に出る → 引っ込み始める
+		step(
+			State::Out,
+			GetSettings().stayDuration,
+			State::Retracting);
+
+		// 引っ込み始める → 待機状態
+		step(
+			State::Retracting,
+			retractDuration,
+			State::Idle);
+
+		// 現在の状態に応じて見た目を復元する
+		if (state == State::Idle)
+		{
+			timer = 0.f;
+		}
+		else if (state == State::Out)
+		{
+			SetSpikeRise(1.f);
+		}
+		else
+		{
+			Update(0.f);
+		}
 	}
 
 	void Update(const float deltaTime) override

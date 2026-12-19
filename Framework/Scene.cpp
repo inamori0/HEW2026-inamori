@@ -101,6 +101,7 @@ void Scene::Clear()
 	objects.clear();
 	pendingSpawn.clear();
 	pendingDestroy.clear();
+	areaStream = AreaStreamingSystem{};
 	isClearing = false;
 	++structureVersion;
 }

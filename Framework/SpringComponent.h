@@ -9,6 +9,7 @@
 #include "ObjectTags.h"
 #include "PlayerController.h"
 #include "Rigidbody2DComponent.h"
+#include "AreaStreamingSystem.h"
 
 // ばね（1 マス）。プレイヤーが触れると上へ跳ね上げる。
 // directionX を ±1 にすると横向きのばねになり、その向きへ弾き飛ばす（プレハブ spring_right / spring_left）。
@@ -48,6 +49,38 @@ public:
 	// 1 回跳ねてから次に跳ねられるまで。
 	// 触れている間は毎フレーム呼ばれるので、無いと上がり始めの数フレームで何度も跳ねる
 	static constexpr float cooldown = 0.15f;
+
+	// エリア解放時にばねの状態を保存する
+	void SaveAreaState(AreaTimerState& out) const
+	{
+		out.springCooldown = cooldownTimer;
+		out.springBounce = bounceAnimTimer;
+	}
+
+	// 再生成時に経過時間を反映する
+	void RestoreAreaState(
+		const AreaTimerState& saved,
+		float elapsed)
+	{
+		// 再使用までの残り時間
+		cooldownTimer = (std::max)(
+			0.f,
+			saved.springCooldown - elapsed);
+
+		// アニメーションの残り時間
+		bounceAnimTimer = (std::max)(
+			0.f,
+			saved.springBounce - elapsed);
+
+		// まだアニメーション中なら途中から再開する
+		if (anim && bounceAnimTimer > 0.f)
+		{
+			anim->SetCurrAnimation("Bounce");
+
+			anim->Update(
+				bounceAnimDuration - bounceAnimTimer);
+		}
+	}
 
 	void Awake() override
 	{

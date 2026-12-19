@@ -1032,9 +1032,6 @@ void PlayerController::Update(float deltaTime)
 		}
 	}
 
-
-
-
 	HandleInput();//キー入力取得
 
 	HandleDash();//ダッシュの入力
@@ -1090,7 +1087,7 @@ void PlayerController::Update(float deltaTime)
 	// 1 回目の記録が消えて「3 回目で解除」になっていたため
 	if (isGrounded && rb != nullptr && rb->GetVelocity().y <= 0.f)
 	{
-		lastBouncedSpring = nullptr;
+		lastBouncedSpringId = 0;
 	}
 
 	UpdateSquashAndStretch(deltaTime);
@@ -3729,6 +3726,20 @@ void PlayerController::SetCheckpoint(
 	const DirectX::XMFLOAT3& position,
 	GameObject* checkpoint)
 {
+	Scene* scene = owner->GetContext().gameScene;
+
+	if (scene != NULL && scene->areaStream.enabled)
+	{
+		scene->areaStream.SetCheckpoint(*scene, checkpoint);
+
+		//チェックポイントはエリア移動によって削除される可能性があるためポインタを残さない	
+		lastCheckpointObject = nullptr;
+
+		lastCheckpointPosition = position;
+
+		return;
+	}
+
 	// 別のチェックポイントに触れたときだけ、旗の表示を切り替える。
 	if (lastCheckpointObject != checkpoint)
 	{
@@ -4037,8 +4048,10 @@ void PlayerController::BounceFromSpring(const float height, const GameObject* sp
 	// 地上に降りずに同じばねをもう一度踏んだら、ダッシュを解除する。
 	// 壁ぎわのばねなどで、ダッシュのまま同じばねを跳ね続けて抜けられなくなるのを防ぐ。
 	// 別のばねへ渡っていくのは遊び方として残したいので、「同じばね」のときだけにする
-	const bool isSameSpringAgain = spring != nullptr && spring == lastBouncedSpring;
-	lastBouncedSpring = spring;
+	const std::uint64_t springId = spring != nullptr ? spring->GetInstanceId() : 0;
+	const bool isSameSpringAgain = springId != 0 && springId == lastBouncedSpringId;
+
+	lastBouncedSpringId = springId;
 
 	if (isSameSpringAgain && isDashing && !isSliding)
 	{
@@ -4277,31 +4290,58 @@ void PlayerController::BeginGoalClear(const int startId)
 
 void PlayerController::FinishGoalClear()
 {
-	// 行き先の旗を復帰地点にして、死んだときと同じ暗転で飛ばす。
-	// 暗転が閉じきった瞬間に RespawnAtCheckPoint が呼ばれ、開くときにはもう旗の前にいる。
-	// 旗が見つからない（消した・番号違い）ときは、ゲームの開始位置へ戻す
-	if (const StartPointComponent* start = StartPointComponent::Find(goalTargetStartId))
+	Scene* scene = owner->GetContext().gameScene;
+
+	if (scene != nullptr && scene->areaStream.enabled)
 	{
-		SetCheckpoint(start->GetSpawnPosition(), start->GetOwner());
+		DirectX::XMFLOAT3 targetPosition = {};
+
+		//未生成エリアのスタート地点も登録してある配置情報から取得
+		if (scene->areaStream.FindStartPosition(
+			goalTargetStartId,
+			targetPosition))
+		{
+			SetCheckpoint(
+				targetPosition,
+				nullptr
+			);
+		}
+		else
+		{
+			SetCheckpoint(
+				initialPosition,
+				nullptr);
+		}
 	}
 	else
 	{
-		SetCheckpoint(initialPosition, nullptr);
-	}
+		// 行き先の旗を復帰地点にして、死んだときと同じ暗転で飛ばす。
+		// 暗転が閉じきった瞬間に RespawnAtCheckPoint が呼ばれ、開くときにはもう旗の前にいる。
+		// 旗が見つからない（消した・番号違い）ときは、ゲームの開始位置へ戻す
+		if (const StartPointComponent* start = StartPointComponent::Find(goalTargetStartId))
+		{
+			SetCheckpoint(start->GetSpawnPosition(), start->GetOwner());
+		}
+		else
+		{
+			SetCheckpoint(initialPosition, nullptr);
+		}
 
-	if (speedBoost != nullptr)
-	{
-		speedBoost->ResetBoost();
-	}
+		if (speedBoost != nullptr)
+		{
+			speedBoost->ResetBoost();
+		}
 
-	if (auto* retryTransition = owner->GetComponent<RetryTransitionComponent>())
-	{
-		retryTransition->Begin();
+		if (auto* retryTransition = owner->GetComponent<RetryTransitionComponent>())
+		{
+			retryTransition->Begin();
+		}
+		else
+		{
+			RespawnAtCheckPoint();
+		}
 	}
-	else
-	{
-		RespawnAtCheckPoint();
-	}
+	
 }
 
 void PlayerController::OnCollisionStay2D(const GameObject& other)
@@ -4512,7 +4552,7 @@ bool PlayerController::TryActivateAccelerationDevice(const GameObject* device)
 	}
 
 	//同じ奪取中なら何も起こさない
-	if (!usedAccelerationDevice.insert(device).second)
+	if (!usedAccelerationDevice.insert(device->GetInstanceId()).second)
 	{
 		return false;
 	}

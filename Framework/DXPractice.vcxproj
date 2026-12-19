@@ -215,6 +215,8 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="AccelerationDeviceComponent.h" />
+    <ClInclude Include="AreaStreamingSystem.h" />
+    <ClInclude Include="FallingFloorComponent.h" />
     <ClInclude Include="SpringComponent.h" />
     <ClInclude Include="SpikeTrapComponent.h" />
     <ClInclude Include="GravityBodyComponent.h" />

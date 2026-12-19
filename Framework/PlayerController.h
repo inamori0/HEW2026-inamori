@@ -2,6 +2,7 @@
 #include <unordered_map>
 #include <vector>
 #include <unordered_set>
+#include <cstdint>
 #include "Collider2D.h"   // AABB をそのまま持つため
 #include "MonoBehavior.h"
 #include "SpeedBoostComponent.h"
@@ -524,7 +525,7 @@ private:
 	float goalClearTimer = 0.f;
 
 	// 最後に跳ねたばね。地上に降りたら忘れる（BounceFromSpring）
-	const GameObject* lastBouncedSpring = nullptr;
+	std::uint64_t lastBouncedSpringId = 0;
 	int goalTargetStartId = 0;
 
 	// クリア演出が終わったときに、行き先を復帰地点にして暗転を始める
@@ -741,7 +742,7 @@ private:
 	StaminaComponent* stamina = nullptr;
 
 	//現在のダッシュ中に使った加速装置を記録
-	std::unordered_set<const GameObject*> usedAccelerationDevice;
+	std::unordered_set<std::uint64_t> usedAccelerationDevice;
 
 
 public:

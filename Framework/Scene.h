@@ -7,6 +7,7 @@
 
 #include "GameObject.h"
 #include "GameContext.h"
+#include "AreaStreamingSystem.h"
 
 class TextRenderer;
 
@@ -18,6 +19,10 @@ public:
 	}
 
 	virtual ~Scene() = default;
+
+	//シーンごとにエリアの読み込み状態を管理
+	AreaStreamingSystem areaStream;
+
 	Scene& operator=(const Scene&) = delete;
 
 	GameObject* Instantiate(const std::string& prefab, const DirectX::XMFLOAT3& pos);

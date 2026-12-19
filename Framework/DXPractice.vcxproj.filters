@@ -565,6 +565,12 @@
     <ClInclude Include="DoorComponent.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="AreaStreamingSystem.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="FallingFloorComponent.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <FxCompile Include="PixelShader.hlsl">

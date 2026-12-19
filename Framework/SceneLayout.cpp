@@ -5,6 +5,8 @@
 #include <algorithm>
 #include <filesystem>
 #include <vector>
+#include <unordered_map>
+#include <utility>
 
 #include "SceneLayout.h"
 #include "PrefabRegistry.h"
@@ -24,6 +26,11 @@
 #include "SpikeTrapComponent.h"
 #include "LookSettings.h"
 #include "TutorialSignComponent.h"
+#include "AreaStreamingSystem.h"
+#include "AutoTileComponent.h"
+#include"CheckpointComponent.h"
+#include "KeyComponent.h"
+#include "StageReset.h"
 
 namespace
 {
@@ -1214,6 +1221,675 @@ namespace
 	}
 }
 
+namespace
+{
+	//座標の少数誤差を吸収する許容値
+	constexpr float AREA_EPSILON = 0.01f;
+
+	//2つの矩形の重なっている長さを取得
+	float GetOverlapLength(
+		float minA,
+		float maxA,
+		float minB,
+		float maxB)
+	{
+		return (std::min)(maxA, maxB) - (std::max)(minA, minB);
+	}
+
+	//上下左右の辺で接しているか
+	bool IsAdjacentArea(
+		const StageAreas::Area& a,
+		const StageAreas::Area& b
+	)
+	{
+		const float overlapX = GetOverlapLength(
+			a.minX, a.maxX,
+			b.minX, b.maxX
+		);
+
+		const float overlapY = GetOverlapLength(
+			a.minY, a.maxY,
+			b.minY, b.maxY
+		);
+
+		//左右で接してる
+		const bool horizontal =
+			std::abs(overlapX) <= AREA_EPSILON && overlapY > AREA_EPSILON;
+
+		//上下で接している
+		const bool vertical =
+			std::abs(overlapY) <= AREA_EPSILON &&
+			overlapX > AREA_EPSILON;
+
+		return horizontal || vertical;
+	}
+
+	// 同じ座標に重複しているエリアか
+	bool IsSameArea(
+		const StageAreas::Area& a,
+		const StageAreas::Area& b)
+	{
+		return
+			std::abs(a.minX - b.minX) <= AREA_EPSILON &&
+			std::abs(a.maxX - b.maxX) <= AREA_EPSILON &&
+			std::abs(a.minY - b.minY) <= AREA_EPSILON &&
+			std::abs(a.maxY - b.maxY) <= AREA_EPSILON;
+	}
+
+	// 面積を持って重なっているか
+	bool IntersectsArea(
+		const StageAreas::Area& a,
+		const StageAreas::Area& b)
+	{
+		const float overlapX = GetOverlapLength(
+			a.minX, a.maxX,
+			b.minX, b.maxX);
+
+		const float overlapY = GetOverlapLength(
+			a.minY, a.maxY,
+			b.minY, b.maxY);
+
+		return
+			overlapX > AREA_EPSILON &&
+			overlapY > AREA_EPSILON;
+	}
+}
+
+void AreaStreamingSystem::RegisterObject(
+	const std::string& prefab,
+	const DirectX::XMFLOAT3& position,
+	const nlohmann::ordered_json& entry)
+{
+	AreaObjectData data;
+
+	data.prefab = prefab;
+	data.position = position;
+	data.layout = entry;
+
+	//サイズ情報がない場合は1マスを試用
+	DirectX::XMFLOAT3 scale =
+	{
+		64.0f,
+		64.0f,
+		1.0f
+	};
+
+	if (const auto it = entry.find("scale");it != entry.end())
+	{
+		JsonToFloat3(*it, scale);
+	}
+
+	float rotation = 0.0f;
+
+	if (const auto it = entry.find("rotation");
+		it != entry.end() && it->is_number())
+	{
+		rotation =
+			DirectX::XMConvertToRadians(
+				it->get<float>());
+	}
+
+	// 回転を考慮した外接矩形を求める
+	const float c = std::abs(std::cos(rotation));
+	const float s = std::abs(std::sin(rotation));
+
+	const float width = std::abs(scale.x);
+	const float height = std::abs(scale.y);
+
+	const float halfWidth =
+		(width * c + height * s) * 0.5f;
+
+	const float halfHeight =
+		(width * s + height * c) * 0.5f;
+
+	StageAreas::Area bounds;
+
+	bounds.minX = position.x - halfWidth;
+	bounds.maxX = position.x + halfWidth;
+
+	bounds.minY = position.y - halfHeight;
+	bounds.maxY = position.y + halfHeight;
+
+	// オブジェクトの範囲と重なるエリアをすべて登録する
+	for (int i = 0; i < StageAreas::Count(); ++i)
+	{
+		const auto& area = StageAreas::areas[i];
+
+		if (IntersectsArea(bounds, area))
+		{
+			data.areaIndices.push_back(i);
+		}
+	}
+
+	// エリアの外側に配置された床や天井への対策。
+	// 面積が重なっていない場合は接している辺で判定する
+	if (data.areaIndices.empty())
+	{
+		for (int i = 0; i < StageAreas::Count(); ++i)
+		{
+			const auto& area = StageAreas::areas[i];
+
+			if (IsAdjacentArea(bounds, area))
+			{
+				data.areaIndices.push_back(i);
+			}
+		}
+	}
+
+	// ゴールから未生成の旗へ移動できるように
+	// スタート地点の座標だけは先に登録する
+	if (prefab == "start_point")
+	{
+		const auto it = entry.find("startPointSettings");
+
+		if (it != entry.end() && it->is_object())
+		{
+			const int id = it->value("id", 1);
+
+			startPositions.try_emplace(id, position);
+		}
+	}
+
+	objects.push_back(std::move(data));
+}
+
+void AreaStreamingSystem::SpawnObject(
+	Scene& scene, AreaObjectData& data)
+{
+	//既に生成済みのものは生成しない
+	if (data.instanceId != 0)
+	{
+		return;
+	}
+
+	//取得済み・破壊済みのものは生成しない
+	if (data.isConsumed)
+	{
+		return;
+	}
+
+	GameObject* object = scene.InstantiateAsLayout(data.prefab, data.position);
+
+	if (object==nullptr)
+	{
+		return;
+	}
+
+	//既存のJson読み込み処理を再利用
+		// 既存のJSON読み込み処理を再利用する
+	ApplyObjectEntry(object, data.layout);
+
+	// 新しいインスタンスIDを記録する
+	data.instanceId = object->GetInstanceId();
+
+	// ========================================
+// 読み込み範囲外での経過時間を計算する
+// ========================================
+	const auto& saved = data.timed;
+
+	const float elapsed =
+		saved.savedAt < 0.0
+		? 0.f
+		: static_cast<float>(
+			(std::max)(0.0, gameTime - saved.savedAt));
+
+	// ========================================
+	// 消える床の復元
+	// ========================================
+	if (auto* floor =
+		object->GetComponent<FallingFloorComponent>())
+	{
+		floor->RestoreAreaState(
+			saved.floor,
+			elapsed);
+	}
+
+	// ========================================
+	// ばねの復元
+	// ========================================
+	if (auto* spring =
+		object->GetComponent<SpringComponent>())
+	{
+		spring->RestoreAreaState(
+			saved,
+			elapsed);
+	}
+
+	// ========================================
+	// 針の罠の復元
+	// ========================================
+	if (auto* trap =
+		object->GetComponent<SpikeTrapComponent>())
+	{
+		trap->RestoreAreaState(
+			saved,
+			elapsed);
+	}
+
+	// チェックポイントの表示状態を復元する
+	if (auto* checkpoint =
+		object->GetComponent<CheckpointComponent>())
+	{
+		checkpoint->SetActivated(
+			data.isCheckpointActive);
+	}
+}
+
+void AreaStreamingSystem::UnloadObject(
+	Scene& scene,
+	AreaObjectData& data,
+	GameObject& object,
+	bool preserveState)
+{
+	// 通常のエリア移動なら状態を保存する
+	if (preserveState)
+	{
+		auto& saved = data.timed;
+
+		// 現在のゲーム時間を保存する
+		saved.savedAt = gameTime;
+
+		// ========================================
+		// 消える床
+		// ========================================
+		if (auto* floor =
+			object.GetComponent<FallingFloorComponent>())
+		{
+			saved.floor = floor->SaveAreaState();
+		}
+
+		// ========================================
+		// ばね
+		// ========================================
+		if (auto* spring =
+			object.GetComponent<SpringComponent>())
+		{
+			spring->SaveAreaState(saved);
+		}
+
+		// ========================================
+		// 針の罠
+		// ========================================
+		if (auto* trap =
+			object.GetComponent<SpikeTrapComponent>())
+		{
+			trap->SaveAreaState(saved);
+		}
+	}
+
+	// 針の罠が別途生成しているオブジェクトも削除する
+	if (auto* trap =
+		object.GetComponent<SpikeTrapComponent>())
+	{
+		trap->DestroySpike();
+	}
+
+	// 既存のSceneの削除予約を使用する
+	scene.Destroy(&object);
+
+	// 未生成状態に戻す
+	data.instanceId = 0;
+}
+
+void AreaStreamingSystem::Update(Scene& scene)
+{
+	if (!enabled || playerId == 0)
+	{
+		return;
+	}
+
+	GameObject* player = scene.FindByInstanceId(playerId);
+
+	if (player == nullptr)
+	{
+		return;
+	}
+
+	const auto position = player->GetTransform()->GetPosition();
+
+	int nextArea = StageAreas::FindIndex(
+		position.x, position.y
+	);
+
+	//エリアの隙間にいる場合は現在のエリアを維持
+	if (nextArea < 0)
+	{
+		nextArea = currentArea;
+	}
+
+	const auto* camera = player->GetComponent<CameraController>();
+	const bool transitioning = camera != nullptr && camera->IsTransitioning();
+
+	const bool areaChanged = nextArea != currentArea;
+
+	const bool transitionFinished =
+		previousArea >= 0 &&
+		!transitioning;
+
+	const bool reset = resetRequested;
+
+	// 同じエリアにいる間は全配置情報を調べない
+	if (!areaChanged &&
+		!transitionFinished &&
+		!reset &&
+		pendingLoads.empty())
+	{
+		return;
+	}
+
+	if (areaChanged || transitionFinished || reset)
+	{
+		// 取得や破壊による削除を先に反映する
+		scene.FlushPending();
+
+		// スクロール中は移動元を保持する
+		if (reset || !transitioning)
+		{
+			previousArea = -1;
+		}
+		else if (areaChanged && previousArea < 0)
+		{
+			previousArea = currentArea;
+		}
+
+		const bool firstLoad = currentArea < 0;
+
+		const bool adjacentMove =
+			currentArea >= 0 &&
+			nextArea >= 0 &&
+			IsAdjacentArea(
+				StageAreas::areas[currentArea],
+				StageAreas::areas[nextArea]);
+
+		currentArea = nextArea;
+
+		pendingLoads.clear();
+
+		// 読み込むエリアを記録する
+		std::vector<bool> required(
+			StageAreas::Count(),
+			false);
+
+		if (currentArea >= 0)
+		{
+			const auto& current =
+				StageAreas::areas[currentArea];
+
+			for (int i = 0;
+				i < StageAreas::Count();
+				++i)
+			{
+				const auto& area =
+					StageAreas::areas[i];
+
+				if (i == currentArea ||
+					IsAdjacentArea(current, area))
+				{
+					required[i] = true;
+				}
+			}
+		}
+		else
+		{
+			// 開始位置にエリアが無い場合の安全対策
+			std::fill(
+				required.begin(),
+				required.end(),
+				true);
+		}
+		if (previousArea >= 0)
+		{
+			required[previousArea] = true;
+		}
+
+		// 重複している区画を除外して数える
+		loadedAreaCount = 0;
+
+		for (int i = 0;
+			i < StageAreas::Count();
+			++i)
+		{
+			if (!required[i])
+			{
+				continue;
+			}
+
+			bool duplicate = false;
+
+			for (int j = 0; j < i; ++j)
+			{
+				if (required[j] &&
+					IsSameArea(
+						StageAreas::areas[i],
+						StageAreas::areas[j]))
+				{
+					duplicate = true;
+					break;
+				}
+			}
+
+			if (!duplicate)
+			{
+				++loadedAreaCount;
+			}
+		}
+
+		// 現在存在するオブジェクトをIDから引けるようにする
+		std::unordered_map<
+			std::uint64_t,
+			GameObject*> alive;
+
+		alive.reserve(scene.GetObjects().size());
+
+		for (const auto& object : scene.GetObjects())
+		{
+			alive.emplace(
+				object->GetInstanceId(),
+				object.get());
+		}
+
+		for (std::size_t i = 0;
+			i < objects.size();
+			++i)
+		{
+			auto& data = objects[i];
+
+			GameObject* object = nullptr;
+
+			// 現在生成されている実体を取得する
+			if (data.instanceId != 0)
+			{
+				const auto it =
+					alive.find(data.instanceId);
+
+				if (it != alive.end())
+				{
+					object = it->second;
+				}
+				else
+				{
+					// エリア解放以外で削除された
+					// 取得済みの鍵や破壊済みの壁など
+					data.instanceId = 0;
+					data.isConsumed = true;
+				}
+			}
+
+			// リトライ時はギミックの状態を初期化する
+			if (reset)
+			{
+				data.isConsumed = false;
+				data.timed = {};
+
+				if (object != nullptr &&
+					!StageReset::IsFixed(data.prefab))
+				{
+					UnloadObject(
+						scene,
+						data,
+						*object,
+						false);
+
+					object = nullptr;
+				}
+			}
+
+			// 所属エリアが無いものは
+			// 意図しない地形消失を防ぐため常駐させる
+			bool shouldLoad =
+				data.areaIndices.empty();
+
+			bool inCurrentArea =
+				data.areaIndices.empty();
+
+			for (int areaIndex : data.areaIndices)
+			{
+				if (required[areaIndex])
+				{
+					shouldLoad = true;
+				}
+
+				if (areaIndex == currentArea)
+				{
+					inCurrentArea = true;
+				}
+			}
+
+			// プレイヤーが持っている鍵は
+			// 配置されたエリアを離れても維持する
+			if (!reset && object != nullptr)
+			{
+				if (auto* key =
+					object->GetComponent<KeyComponent>())
+				{
+					const auto& held =
+						KeyComponent::Held();
+
+					if (std::ranges::find(
+						held, key) != held.end())
+					{
+						shouldLoad = true;
+					}
+				}
+			}
+
+			if (shouldLoad)
+			{
+				if (object == nullptr &&
+					!data.isConsumed)
+				{
+					// 現在エリア・開始時・ワープ・復帰時は
+					// 必要な地形を即時生成する
+					if (preloadBudget == 0 ||
+						inCurrentArea ||
+						firstLoad ||
+						reset ||
+						!adjacentMove)
+					{
+						SpawnObject(scene, data);
+					}
+					else
+					{
+						pendingLoads.push_back(i);
+					}
+				}
+			}
+			else if (object != nullptr)
+			{
+				// 読み込み範囲外になった
+				UnloadObject(
+					scene,
+					data,
+					*object,
+					!reset);
+			}
+		}
+
+		resetRequested = false;
+	}
+
+	// 分割読み込みが有効な場合の先読み処理
+	std::size_t count = 0;
+
+	while (!pendingLoads.empty() &&
+		count < preloadBudget)
+	{
+		const std::size_t index =
+			pendingLoads.front();
+
+		pendingLoads.pop_front();
+
+		SpawnObject(scene, objects[index]);
+
+		++count;
+	}
+
+	// 削除・生成の予約を反映する
+	scene.FlushPending();
+
+	// エリア境界のオートタイルを更新する
+	AutoTileComponent::ApplyAll(scene);
+}
+
+void AreaStreamingSystem::SetCheckpoint(
+	Scene& scene,
+	const GameObject* checkpoint)
+{
+	const std::uint64_t activeId =
+		checkpoint != nullptr
+		? checkpoint->GetInstanceId()
+		: 0;
+
+	for (auto& data : objects)
+	{
+		if (data.prefab != "checkpoint")
+		{
+			continue;
+		}
+
+		data.isCheckpointActive =
+			activeId != 0 &&
+			data.instanceId == activeId;
+
+		if (data.instanceId == 0)
+		{
+			continue;
+		}
+
+		GameObject* object =
+			scene.FindByInstanceId(data.instanceId);
+
+		if (object == nullptr)
+		{
+			continue;
+		}
+
+		if (auto* component =
+			object->GetComponent<CheckpointComponent>())
+		{
+			component->SetActivated(
+				data.isCheckpointActive);
+		}
+	}
+}
+
+bool AreaStreamingSystem::FindStartPosition(
+	int startId,
+	DirectX::XMFLOAT3& position) const
+{
+	const auto it =
+		startPositions.find(startId);
+
+	if (it == startPositions.end())
+	{
+		return false;
+	}
+
+	position = it->second;
+
+	return true;
+}
+
 std::string SceneLayout::GetPath(const std::string& sceneName)
 {
 	// 見た目ごとに別のファイルを読み書きする（LookSettings.h）
@@ -1223,6 +1899,20 @@ std::string SceneLayout::GetPath(const std::string& sceneName)
 SceneLayout::Result SceneLayout::Save(const Scene& scene, const std::string& sceneName)
 {
 	Result result;
+
+	// 一部分しか生成されていない状態で
+	// JSONを上書きすることを防止する
+	if (scene.areaStream.enabled)
+	{
+		result.valid = false;
+
+		result.message =
+			"エリアストリーミング中は保存できません。"
+			"編集モードで保存してください。";
+
+		return result;
+	}
+
 
 	nlohmann::ordered_json objects = nlohmann::ordered_json::array();
 	for (const auto& objPtr : scene.GetObjects())
@@ -1372,6 +2062,34 @@ SceneLayout::Result SceneLayout::Load(Scene& scene, const std::string& sceneName
 	}
 
 	const PrefabRegistry& registry = PrefabRegistry::Instance();
+
+	// エリア管理情報を初期化
+	scene.areaStream = AreaStreamingSystem{};
+
+	// プレイヤーが存在するステージだけを対象にする
+	const bool hasPlayer = std::ranges::any_of(
+		*objectsIt,
+		[&registry](const nlohmann::ordered_json& entry)
+		{
+			if (!entry.is_object())
+			{
+				return false;
+			}
+
+			const auto it = entry.find("prefab");
+
+			return it != entry.end() &&
+				it->is_string() &&
+				it->get<std::string>() == "player" &&
+				registry.Find("player") != nullptr;
+		});
+
+	scene.areaStream.enabled =
+		sceneName == "Game" &&
+		!SceneLayout::isEditMode &&
+		StageAreas::Count() > 0 &&
+		hasPlayer;
+
 	for (const nlohmann::ordered_json& entry : *objectsIt)
 	{
 		if (!entry.is_object())
@@ -1400,9 +2118,26 @@ SceneLayout::Result SceneLayout::Load(Scene& scene, const std::string& sceneName
 		{
 			JsonToFloat3(*it, pos);
 		}
+		// プレイヤー以外は配置情報だけ登録する
+		if (scene.areaStream.enabled &&
+			prefab != "player")
+		{
+			scene.areaStream.RegisterObject(
+				prefab,
+				pos,
+				entry);
 
-		GameObject* obj = scene.InstantiateAsLayout(prefab, pos);
-		if (!obj)
+			// 有効な配置データの件数
+			result.objectCount += 1;
+
+			continue;
+		}
+
+		// プレイヤーまたは編集モード中のオブジェクト
+		GameObject* obj =
+			scene.InstantiateAsLayout(prefab, pos);
+
+		if (obj == nullptr)
 		{
 			result.skippedCount += 1;
 			continue;
@@ -1410,7 +2145,26 @@ SceneLayout::Result SceneLayout::Load(Scene& scene, const std::string& sceneName
 
 		ApplyObjectEntry(obj, entry);
 
+		// プレイヤーのIDを登録する
+		if (scene.areaStream.enabled &&
+			prefab == "player")
+		{
+			scene.areaStream.playerId =
+				obj->GetInstanceId();
+		}
+
 		result.objectCount += 1;
+	}
+
+	// 初回の読み込み
+	if (scene.areaStream.enabled)
+	{
+		scene.FlushPending();
+
+		// 開始位置が区画外でも初回判定を必ず行う
+		scene.areaStream.RequestReset();
+
+		scene.areaStream.Update(scene);
 	}
 
 	result.message = "読み込み：" + std::to_string(result.objectCount) + "　個";

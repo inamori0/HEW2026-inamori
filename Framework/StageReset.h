@@ -77,6 +77,12 @@ namespace StageReset
 		std::vector<Entry>& entries = Entries();
 		entries.clear();
 
+		//ストリーミング中はAreaStreamingSystemが全は位置情報を保持してるため別途記録しない
+		if (scene.areaStream.enabled)
+		{
+			return;
+		}
+
 		for (const auto& object : scene.GetObjects())
 		{
 			if (IsFixed(object->GetPrefabName()))
@@ -109,6 +115,14 @@ namespace StageReset
 	// オブジェクトの Update の途中（プレイヤーの復帰処理）から呼んでよい
 	inline void Reset(Scene& scene)
 	{
+		//ストリーミング使用時はエリア管理システムに復元を依頼
+		if (scene.areaStream.enabled)
+		{
+			scene.areaStream.RequestReset();
+
+			return;
+		}
+
 		std::vector<Entry>& entries = Entries();
 
 		if (entries.empty())
