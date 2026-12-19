@@ -112,6 +112,7 @@ private:
 	void HandleViewportMouse(Scene& scene, Camera2D& camera);
 	void DrawSelectionOutline(GameObject& obj, const Camera2D& camera);
 	void DrawLayoutSave(SceneManager& sceneManager);
+	void DrawStageSelect(SceneManager& sceneManager);
 	void DrawPrefabPalette(Scene& scene, const Camera2D& camera);
 	void DrawDebug(PhysicsSystem& physics, RenderSystem& render);
 	void HandleCamPan(Camera2D& camera);
@@ -123,9 +124,6 @@ private:
 
 	void EnterPlayMode(SceneManager& sceneManager);
 	void EnterEditMode(SceneManager& sceneManager);
-
-	// 見た目を切り替える。今の見た目のステージを保存してから、シーンを読み直す
-	void SwitchLook(SceneManager& sceneManager, int look);
 
 	bool CanEditViewport() const
 	{
@@ -171,9 +169,7 @@ private:
 	// プレイ中のカメラ描画範囲を枠で示す
 	void DrawCameraView(Scene& scene, const Camera2D& camera);
 
-	// 画面に重ねる UI（スタミナゲージ）を編集モードで動かす。
-	// つかんでいる間は true を返し、その間はオブジェクトの選択やドラッグをさせない
-	bool HandleHudDrag();
+	// 縦横比を 16:9 以外にしているとき、プレイ中にゲーム画面になる範囲を枠で示す
 	void DrawHudOverlay();
 
 	// 隠しブロックの場所を編集モードだけで示す
@@ -215,8 +211,17 @@ private:
 	// 選んでいるものを並べ直す。2 つ以上なら範囲選択、1 つなら今までの 1 つ選び
 	void SetSelection(std::vector<GameObject*> objects);
 
-	// 大きさを変えずに、区画ごと動かす
+	// 大きさを変えずに、区画ごと動かす（複数選んでいれば全部同じだけ）
 	void MoveArea(const Camera2D& camera, DirectX::XMFLOAT2 mouse);
+
+	// ------------------------------------------------ エリアの複数選択
+	// Shift+クリックで足す／外す。選んだものはまとめて動かす・Delete で消す・Ctrl+C / Ctrl+V で複製できる
+	bool IsAreaSelected(int index) const;
+
+	// 1 つだけ選ぶ（-1 で選びをやめる）。selectedArea を直接書き換えず、必ずこれを通す
+	void SelectArea(int index);
+	void ToggleAreaSelection(int index);
+	void DeleteSelectedAreas();
 
 	// コライダーの大きさをドラッグで変える
 	void DrawColliderHandles(Camera2D& camera);
@@ -322,6 +327,9 @@ private:
 	std::string saveMessage;
 	bool saveValid = true;
 
+	// 「新しいステージ」の名前の入力欄
+	char newStageName[48] = {};
+
 	Mode mode = Mode::PLAY;
 	std::string playModeStartScene;
 
@@ -334,7 +342,7 @@ private:
 	// 当たり判定の枠を表示するか
 	bool showColliders = true;
 
-	// 見た目２：プレイヤーを選んでいるとき、丸まったときの当たり判定を重ねて出すか
+	// プレイヤーを選んでいるとき、丸まったときの当たり判定を重ねて出すか
 	bool showRollCollider = true;
 
 	// 編集モード中の表示倍率。大きいほど広く映る
@@ -361,9 +369,13 @@ private:
 	// つかんだ場所が、区画の左下からどれだけ離れているか
 	DirectX::XMFLOAT2 areaMoveGrab = {};
 
-	// Ctrl+C で覚えたもの。エリアとオブジェクトのどちらか一方だけ持つ
+	// まとめて動かすとき、つかんだ瞬間の各エリアの左下（selectedAreas と同じ並び）
+	std::vector<DirectX::XMFLOAT2> areaMoveStartMins;
+
+	// Ctrl+C で覚えたもの。エリアとオブジェクトのどちらか一方だけ持つ。
+	// エリアは複数選んでいればまとめて覚え、貼るときはまとまりの真ん中をマウスの位置に合わせる
 	bool hasAreaClipboard = false;
-	StageAreas::Area areaClipboard;
+	std::vector<StageAreas::Area> areaClipboard;
 
 	bool hasObjectClipboard = false;
 	ObjectSnapshot objectClipboard;
@@ -372,7 +384,11 @@ private:
 	bool hasGroupClipboard = false;
 	std::vector<ObjectSnapshot> groupClipboard;
 	DirectX::XMFLOAT2 groupClipboardCenter = {};
+	// 線や取っ手を出す、いちばん最後に選んだエリア。-1 なら選んでいない
 	int selectedArea = -1;
+
+	// 選んでいるエリア全部（selectedArea も含む）
+	std::vector<int> selectedAreas;
 	bool showAreas = true;
 	bool showCameraView = true;
 
@@ -420,19 +436,6 @@ private:
 
 	// 物理のデバッグ表示（普段は出さない）
 	bool showDebugWindow = false;
-
-	// スタミナゲージをつかんで動かしている最中か
-	bool isHudDragging = false;
-
-	// つかんだ場所が、ゲージの左上からどれだけ離れているか（論理ピクセル）
-	DirectX::XMFLOAT2 hudDragGrab = {};
-
-	// ゲージの右下の取っ手をつかんで、大きさを変えている最中か
-	bool isHudResizing = false;
-
-	// つかんだときの倍率と幅。マウスが動いた幅の比で倍率を決める
-	float hudResizeStartScale = 1.f;
-	float hudResizeStartWidth = 1.f;
 
 	// オブジェクトの大きさを取っ手で変えている最中か
 	bool isObjectResizing = false;

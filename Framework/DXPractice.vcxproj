@@ -224,6 +224,7 @@
     <ClInclude Include="DashOrbComponent.h" />
     <ClInclude Include="TutorialSignComponent.h" />
     <ClInclude Include="DemoWallComponent.h" />
+    <ClInclude Include="DashLockZoneComponent.h" />
     <ClInclude Include="StartPointComponent.h" />
     <ClInclude Include="KeyComponent.h" />
     <ClInclude Include="DoorComponent.h" />
@@ -250,7 +251,6 @@
     <ClInclude Include="RetryTransitionComponent.h" />
     <ClInclude Include="SoundManager.h" />
     <ClInclude Include="StageLayout.h" />
-    <ClInclude Include="StaminaComponent.h" />
     <ClInclude Include="WarpComponent.h" />
     <ClInclude Include="TextLabel.h" />
     <ClInclude Include="IComponent.h" />

@@ -13,9 +13,7 @@
 //
 // 対応の割り当て
 //   移動            左スティック / 十字キー
-//   ジャンプ・壁キック  A
 //   ダッシュ          X / RB / RT
-//   スライディング      B / 下入力
 //   決定・リトライ      A / START
 class Gamepad
 {
@@ -90,6 +88,10 @@ public:
 	float GetLeftTrigger() const { return leftTrigger; }
 	float GetRightTrigger() const { return rightTrigger; }
 
+	// トリガーを「押している」とみなすか（ダッシュと同じしきい値。チュートリアルの看板が光るのに使う）
+	bool IsLeftTriggerPressed() const { return leftTrigger >= triggerThreshold; }
+	bool IsRightTriggerPressed() const { return rightTrigger >= triggerThreshold; }
+
 	// --- 方向。スティックと十字キーのどちらでも効く ---
 
 	bool IsLeftPressed() const
@@ -127,17 +129,6 @@ public:
 
 	// --- ゲーム側の操作にまとめたもの ---
 
-	// ジャンプ・壁キック
-	bool IsJumpPressed() const
-	{
-		return IsPressed(XINPUT_GAMEPAD_A);
-	}
-
-	bool IsJumpTriggered() const
-	{
-		return IsTriggered(XINPUT_GAMEPAD_A);
-	}
-
 	// ダッシュ
 	bool IsDashPressed() const
 	{
@@ -155,12 +146,6 @@ public:
 		return IsTriggered(XINPUT_GAMEPAD_X) ||
 			IsTriggered(XINPUT_GAMEPAD_RIGHT_SHOULDER) ||
 			triggerPulled;
-	}
-
-	// スライディング
-	bool IsSlideTriggered() const
-	{
-		return IsTriggered(XINPUT_GAMEPAD_B) || IsDownTriggered();
 	}
 
 	// 決定・リトライ

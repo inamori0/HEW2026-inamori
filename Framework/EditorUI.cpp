@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdio>
 #include <format>
+#include <functional>
 #include <map>
 #include <string>
 #include <unordered_set>
@@ -25,20 +26,18 @@
 #include "PlayerController.h"
 #include "SpeedBoostComponent.h"
 #include "WarpComponent.h"
-#include "StaminaComponent.h"
 #include "FallingFloorComponent.h"
 #include "SpringComponent.h"
 #include "SpikeTrapComponent.h"
 #include "AutoTileComponent.h"
 #include "CameraController.h"
 #include "StageAreas.h"
-#include "HudLayout.h"
-#include "LookSettings.h"
 #include "AnimatorComponent.h"
 #include "SpriteRendererComponent.h"
 #include "DashOrbComponent.h"
 #include "SceneLayout.h"
 #include "TutorialSignComponent.h"
+#include "AfterImageComponent.h"
 #include "GoalComponent.h"
 #include "StartPointComponent.h"
 
@@ -266,6 +265,9 @@ namespace
 		}
 	}
 
+	// ダッシュが解除できないゾーンのプレハブ名。ほかのものと重ねて置けるように、置き方を変えている
+	constexpr auto dashLockZonePrefab = "dash_lock_zone";
+
 	// 見た目がない（Animator なし・非表示）オブジェクト。コライダーだけの地形など
 	bool IsEmptyObject(GameObject& obj)
 	{
@@ -412,8 +414,7 @@ void EditorUI::Draw(SceneManager& sceneManager, Camera2D& camera)
 		HandleCamZoom();
 		HandleAreaTool(camera);
 
-		// ゲージはワールドの物より手前に見えているので、先につかめるようにする
-		if (!HandleHudDrag() && !HandleFallLimitDrag(camera))
+		if (!HandleFallLimitDrag(camera))
 		{
 			HandleViewportMouse(*scene, camera);
 		}
@@ -718,13 +719,13 @@ bool EditorUI::HandleFallLimitDrag(const Camera2D& camera)
 	return true;
 }
 
-// 見た目２：選んでいるプレイヤーに、丸まったときの当たり判定を桃色の枠で重ねる。
+// 選んでいるプレイヤーに、丸まったときの当たり判定を桃色の枠で重ねる。
 //
 // 丸まりの形は遊んでいる間しか使われないので、編集モードでは見えない。
 // 数値だけでは絵とのずれが分からないため、ここで普段の形と並べて見せる
 void EditorUI::DrawRollCollider(Camera2D& camera)
 {
-	if (!IsEditMode() || !showRollCollider || Look::current != 2 || selectedObject == nullptr)
+	if (!IsEditMode() || !showRollCollider || selectedObject == nullptr)
 	{
 		return;
 	}
@@ -1120,25 +1121,15 @@ void EditorUI::DrawInspector(Scene& scene)
 
 		ImGui::PopID();
 
-		// ------------------------------------------------ ジャンプ
+		// ------------------------------------------------ 重力と落下（ジャンプは無い。ばねで跳ぶ・落ちるときに使う）
 		ImGui::PushID(categoryId++);
 
-		if (ImGui::CollapsingHeader("ジャンプ", ImGuiTreeNodeFlags_DefaultOpen))
+		if (ImGui::CollapsingHeader("重力と落下", ImGuiTreeNodeFlags_DefaultOpen))
 		{
-			bool jumpSettingsChanged = false;
-
-			jumpSettingsChanged |= ImGui::DragFloat(
-				"最大の高さ", &player->maxJumpHeight, 1.f, 1.f, 1000.f);
-
-			jumpSettingsChanged |= ImGui::DragFloat(
-				"最小の高さ", &player->minJumpHeight, 1.f, 0.f, 1000.f);
-
-			jumpSettingsChanged |= ImGui::DragFloat(
-				"重力", &player->normalGravity, 5.f, 10.f, 20000.f);
-
-			if (jumpSettingsChanged)
+			if (ImGui::DragFloat(
+				"重力", &player->normalGravity, 5.f, 10.f, 20000.f))
 			{
-				player->UpdateJumpSettings();
+				player->ApplyGravity();
 			}
 
 			ImGui::DragFloat(
@@ -1146,27 +1137,14 @@ void EditorUI::DrawInspector(Scene& scene)
 			ImGui::DragFloat(
 				"落下中の重力倍率", &player->fallGravityMultiplier, 0.05f, 0.5f, 5.f);
 			ImGui::DragFloat(
-				"頂点の重力倍率", &player->apexGravityMultiplier, 0.05f, 0.1f, 2.f);
-			ImGui::DragFloat(
-				"頂点とみなす速さ", &player->apexThreshold, 5.f, 0.f, 600.f);
-			ImGui::DragFloat(
 				"最大の落下速度", &player->maxFallSpeed, 10.f, 200.f, 3000.f);
 
 			ImGui::Spacing();
 
 			ImGui::DragFloat(
-				"先行入力の猶予", &player->jumpBufferTime, 0.01f, 0.f, 0.5f);
-			ImGui::DragFloat(
 				"コヨーテタイム", &player->CoyoteTimeRef(), 0.01f, 0.f, 1.f);
 			ImGui::DragFloat(
 				"天井に当たってから落ちるまで", &player->ceilingHangDuration, 0.01f, 0.f, 1.f);
-			ImGui::DragFloat(
-				"天井で長押しを残す時間", &player->ceilingVarJumpGrace, 0.01f, 0.f, 0.5f);
-
-			ImGui::TextDisabled(
-				"初速 %.0f ／ 頂点まで %.2f 秒",
-				player->jumpPower,
-				player->jumpToApexTime);
 		}
 
 		ImGui::PopID();
@@ -1227,113 +1205,25 @@ void EditorUI::DrawInspector(Scene& scene)
 			ImGui::Checkbox("一度ダッシュしたら解除できない（テスト）", &player->dashCannotEnd);
 			ImGui::TextDisabled(player->dashCannotEnd
 				? "ゴールするか、死んで・落ちてスタートからやり直すまで解除しない"
-				: "今まで通り（離す・スタミナ切れ・壁にぶつかるなどで解除）");
-
-			ImGui::SeparatorText("段差の乗り越え");
-			ImGui::DragFloat(
-				"越えられる段差の高さ",
-				&player->dashStepUpHeight, 1.f, 0.f, 200.f);
-			ImGui::DragFloat(
-				"よじ登る速さ",
-				&player->dashStepUpSpeed, 10.f, 100.f, 4000.f);
-			ImGui::TextDisabled(
-				"%.2f マスまで / 上がりきるまで %.0f ミリ秒",
-				player->dashStepUpHeight / 64.f,
-				player->dashStepUpSpeed > 0.f
-					? player->dashStepUpHeight / player->dashStepUpSpeed * 1000.f
-					: 0.f);
+				: "今まで通り（離す・壁にぶつかるなどで解除）");
 		}
 
 		ImGui::PopID();
 
-		// ------------------------------------------------ ダッシュジャンプ
+		// ------------------------------------------------ ダッシュ中にばねで跳んだとき
 		ImGui::PushID(categoryId++);
 
-		if (ImGui::CollapsingHeader("ダッシュジャンプ", ImGuiTreeNodeFlags_DefaultOpen))
+		if (ImGui::CollapsingHeader("ダッシュ中の空中", ImGuiTreeNodeFlags_DefaultOpen))
 		{
-			ImGui::DragFloat(
-				"高さの倍率", &player->dashJumpHeightMultiplier, 0.01f, 0.1f, 2.f);
 			ImGui::DragFloat(
 				"空中の横速度の倍率", &player->dashJumpAirSpeedMultiplier, 0.01f, 0.1f, 2.f);
 			ImGui::DragFloat(
 				"重力の倍率", &player->dashJumpGravityMultiplier, 0.05f, 0.5f, 5.f);
-
-			// 実際にどこまで飛ぶかを出す。
-			// 1 マス = 64px なので、設計ルールと見比べながら詰められる
-			const float gravity = player->normalGravity;
-
-			if (gravity > 0.f)
-			{
-				const float dashGravity =
-					gravity * player->dashJumpGravityMultiplier;
-
-				const float initialSpeed =
-					player->jumpPower * player->dashJumpHeightMultiplier;
-
-				const float riseGravity =
-					dashGravity * player->riseGravityMultiplier;
-
-				const float fallGravity =
-					dashGravity * player->fallGravityMultiplier;
-
-				const float riseTime = initialSpeed / riseGravity;
-				const float height =
-					initialSpeed * initialSpeed / (2.f * riseGravity);
-				const float fallTime = std::sqrt(2.f * height / fallGravity);
-
-				const float horizontalSpeed =
-					player->moveSpeed *
-					player->dashSpeedMultiplier *
-					player->dashJumpAirSpeedMultiplier;
-
-				const float distance = horizontalSpeed * (riseTime + fallTime);
-
-				ImGui::TextDisabled(
-					"高さ %.0fpx（%.1f マス）／ 滞空 %.2f 秒",
-					height, height / 64.f, riseTime + fallTime);
-
-				ImGui::TextDisabled(
-					"飛距離 %.0fpx（%.1f マス）",
-					distance, distance / 64.f);
-			}
 		}
 
 		ImGui::PopID();
 
-		// ------------------------------------------------ スライディング
-		ImGui::PushID(categoryId++);
-
-		if (ImGui::CollapsingHeader("スライディング"))
-		{
-			ImGui::DragFloat(
-				"続く時間", &player->SlideDurationRef(), 0.01f, 0.05f, 3.f);
-			ImGui::DragFloat(
-				"速さ（ダッシュ比）",
-				&player->SlideSpeedMultiplierRef(), 0.01f, 0.1f, 3.f);
-			ImGui::DragFloat(
-				"中の高さ（通常比）", &player->slideHeightRatio, 0.01f, 0.1f, 1.f);
-		}
-
-		ImGui::PopID();
-
-		// ------------------------------------------------ しゃがみ
-		ImGui::PushID(categoryId++);
-
-		if (ImGui::CollapsingHeader("しゃがみ"))
-		{
-			ImGui::DragFloat(
-				"歩く速さ（通常比）",
-				&player->crouchSpeedMultiplier, 0.01f, 0.f, 1.f);
-
-			ImGui::TextDisabled(
-				"高さはスライディングの「中の高さ」を共用");
-		}
-
-		ImGui::PopID();
-
-		// ------------------------------------------------ 丸まり（見た目２だけ）
-		// 見た目１のキツネは丸まらないので、出すと何の設定か分からなくなる
-		if (Look::current == 2)
+		// ------------------------------------------------ 丸まり
 		{
 			ImGui::PushID(categoryId++);
 
@@ -1380,19 +1270,6 @@ void EditorUI::DrawInspector(Scene& scene)
 			ImGui::PopID();
 		}
 
-		// ------------------------------------------------ 壁キック
-		ImGui::PushID(categoryId++);
-
-		if (ImGui::CollapsingHeader("壁キック"))
-		{
-			ImGui::DragFloat("横の速さ", &player->wallKickSpeedX, 5.f, 0.f, 2000.f);
-			ImGui::DragFloat("縦の速さ", &player->wallKickSpeedY, 5.f, 0.f, 2000.f);
-			ImGui::DragFloat(
-				"つかみ直さない時間", &player->wallKickLockDuration, 0.01f, 0.f, 1.f);
-		}
-
-		ImGui::PopID();
-
 		// ------------------------------------------------ 壁への衝突
 		ImGui::PushID(categoryId++);
 
@@ -1432,8 +1309,8 @@ void EditorUI::DrawInspector(Scene& scene)
 
 		if (ImGui::CollapsingHeader("伸び縮み（見た目だけ）"))
 		{
-			ImGui::DragFloat("ジャンプ時の横", &player->jumpStretchX, 0.01f, 0.2f, 2.f);
-			ImGui::DragFloat("ジャンプ時の縦", &player->jumpStretchY, 0.01f, 0.2f, 2.f);
+			ImGui::DragFloat("ばねで跳ねたときの横", &player->jumpStretchX, 0.01f, 0.2f, 2.f);
+			ImGui::DragFloat("ばねで跳ねたときの縦", &player->jumpStretchY, 0.01f, 0.2f, 2.f);
 			ImGui::DragFloat("着地時の横", &player->landSquashX, 0.01f, 0.2f, 2.f);
 			ImGui::DragFloat("着地時の縦", &player->landSquashY, 0.01f, 0.2f, 2.f);
 			ImGui::DragFloat(
@@ -1445,49 +1322,21 @@ void EditorUI::DrawInspector(Scene& scene)
 
 		ImGui::PopID();
 
-		// ------------------------------------------------ スタミナ
+		// ------------------------------------------------ 残像
 		ImGui::PushID(categoryId++);
 
-		if (ImGui::CollapsingHeader("スタミナ"))
+		if (auto* afterImage = selectedObjRef.GetComponent<AfterImageComponent>())
 		{
-			// 仕様書 第6章：スタミナそのものの設定
-			if (auto* stamina = selectedObjRef.GetComponent<StaminaComponent>())
+			if (ImGui::CollapsingHeader("残像（ダッシュ中）"))
 			{
-				float maxStamina = stamina->GetMaxStamina();
+				ImGui::DragFloat("置く間かく（秒）", &afterImage->interval, 0.005f, 1.f / 60.f, 0.5f, "%.3f");
+				ImGui::DragFloat("消えるまで（秒）", &afterImage->life, 0.01f, 0.f, 2.f, "%.2f");
+				ImGui::DragFloat("加速 1 段階ごとに細かく（倍）", &afterImage->densityPerStack, 0.05f, 0.f, 5.f, "%.2f");
+				ImGui::DragFloat("加速 1 段階ごとに長く（倍）", &afterImage->lifePerStack, 0.05f, 0.f, 5.f, "%.2f");
 
-				if (ImGui::DragFloat("最大値", &maxStamina, 1.f, 1.f, 1000.f))
-				{
-					stamina->SetMaxStamina(maxStamina);
-				}
-
-				float recovery = stamina->GetRecoveryPerSecond();
-
-				if (ImGui::DragFloat("回復（毎秒）", &recovery, 0.5f, 0.f, 500.f))
-				{
-					stamina->SetRecoveryPerSecond(recovery);
-				}
-
-				float minimumActivation = stamina->GetMinimumActivationAmount();
-
-				if (ImGui::DragFloat("発動に必要な最低量", &minimumActivation, 0.5f, 0.f, 500.f))
-				{
-					stamina->SetMinimumActivationAmount(minimumActivation);
-				}
-
-				ImGui::Spacing();
+				// 残像の数は遊ぶモードに入るときに決まる（AfterImageComponent::Start）
+				ImGui::TextDisabled("増やした分の残像は、遊ぶモードに入り直すと出る");
 			}
-
-			ImGui::TextDisabled("消費");
-
-			ImGui::DragFloat(
-				"ダッシュ中（毎秒）", &player->dashStaminaPerSecond, 0.5f, 0.f, 200.f);
-			ImGui::DragFloat(
-				"ダッシュ中のジャンプ（毎秒）",
-				&player->jumpStaminaPerSecond, 0.5f, 0.f, 200.f);
-			ImGui::DragFloat(
-				"スライディング 1 回", &player->slideStaminaCost, 0.5f, 0.f, 200.f);
-			ImGui::DragFloat(
-				"壁キック 1 回", &player->wallKickStaminaCost, 0.5f, 0.f, 200.f);
 		}
 
 		ImGui::PopID();
@@ -1645,7 +1494,7 @@ void EditorUI::DrawInspector(Scene& scene)
 			}
 
 			ImGui::TextDisabled("キーは / で区切ると交互に出る（例：S/↓）");
-			ImGui::TextDisabled("出せるキー：A〜Z、0〜9、↑↓←→、Shift、Space、Enter、Click（左クリック）");
+			ImGui::TextDisabled("出せるキー：A〜Z、0〜9、↑↓←→、Shift、Space、Enter、Click（左クリック）、ZL、ZR（コントローラーのトリガー）");
 			ImGui::TextDisabled("そのキーを押している間、看板が光る");
 
 			int removeIndex = -1;
@@ -1665,7 +1514,7 @@ void EditorUI::DrawInspector(Scene& scene)
 					row.keys = keyBuffer;
 				}
 
-				// 矢印や Shift などは日本語入力で出しにくい（全角になると読めない）ので、押せば末尾に足せるようにする。
+				// Shift やトリガーなどの名前は日本語入力で打ちにくい（全角になると読めない）ので、押せば末尾に足せるようにする。
 				// すでにキーがあれば「/」を挟む。挟まないと「S↓」が 1 つのキーとみなされ「?」になっていた
 				const auto addKey = [&row](const char* key)
 					{
@@ -1677,20 +1526,11 @@ void EditorUI::DrawInspector(Scene& scene)
 						row.keys += key;
 					};
 
-				for (const char* arrow : { "↑", "↓", "←", "→" })
+				// 矢印のボタンは使わないので置かない（矢印は「↑」「UP」などと打てば今まで通り出る）。
+				// キーボードとコントローラーで段を分ける。1 段に全部並べると欄からはみ出す
+				for (const char* named : { "Shift", "Space", "Enter", "Click", "ZL", "ZR" })
 				{
-					ImGui::SameLine();
-
-					if (ImGui::SmallButton(arrow))
-					{
-						addKey(arrow);
-					}
-				}
-
-				for (const char* named : { "Shift", "Space", "Enter", "Click" })
-				{
-					// 3 つ目以降は横に並べると欄からはみ出すので、矢印の下の段に置く
-					if (std::string_view(named) != "Shift")
+					if (std::string_view(named) != "Shift" && std::string_view(named) != "ZL")
 					{
 						ImGui::SameLine();
 					}
@@ -1999,30 +1839,22 @@ void EditorUI::DrawToolbar(SceneManager& sceneManager)
 			showAreaWindow = !showAreaWindow;
 		}
 
-		ImGui::EndDisabled();
+		// エリアの枠の表示のオン／オフ。「エリアとカメラ」の窓の「枠を表示」と同じもの。
+		// 窓の中だけだと見つけにくく、配置を見たいときにすぐ消せなかったので、ツールバーにも置く
+		ImGui::SameLine();
 
-		// 見た目（LookSettings.h）。ステージとカメラも一緒に切り替わる。
-		// 編集モードだけにする。プレイ中に切り替えると、遊んでいる途中の状態を保存してしまうため
-		ImGui::BeginDisabled(isTransitioning || mode != Mode::EDIT);
-		ImGui::TextUnformatted("見た目");
-
-		for (int look = 1; look <= Look::count; ++look)
+		if (ImGui::Button(showAreas ? "エリア表示：オン" : "エリア表示：オフ", { 150.f, 0.f }))
 		{
-			ImGui::SameLine();
+			showAreas = !showAreas;
 
-			if (ImGui::RadioButton(Look::Label(look).c_str(), Look::current == look) &&
-				Look::current != look)
+			// 消したのに区画を作るツールが動いたままだと、見えない枠を作ってしまうので止める
+			if (!showAreas)
 			{
-				SwitchLook(sceneManager, look);
+				isAreaToolActive = false;
 			}
 		}
 
 		ImGui::EndDisabled();
-
-		if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-		{
-			ImGui::SetTooltip("見た目ごとに、ステージとカメラの設定も別に保存されます。\n切り替える前に今の見た目を保存します");
-		}
 
 		ImGui::BeginDisabled(isTransitioning);
 		const std::string currScene = sceneManager.GetCurrSceneName();
@@ -2053,6 +1885,9 @@ void EditorUI::DrawToolbar(SceneManager& sceneManager)
 		}
 
 		ImGui::EndDisabled();
+
+		// どのステージのファイルを使うか（人ごとにファイルを分けるため）
+		DrawStageSelect(sceneManager);
 
 		ImGui::Separator();
 
@@ -2176,7 +2011,25 @@ void EditorUI::HandleViewportMouse(Scene& scene, Camera2D& camera)
 			// 選んでいないエリアなら、まずそれを選ぶ
 			if (edgeArea >= 0)
 			{
-				selectedArea = edgeArea;
+				// Shift+クリックは選びに足す／外すだけにする（オブジェクトの範囲選択と同じ約束）
+				if (areaIo.KeyShift)
+				{
+					ToggleAreaSelection(edgeArea);
+					selectedObject = nullptr;
+					isDragging = false;
+					isRectDragging = false;
+					return;
+				}
+
+				// もう選んでいるエリアをつかんだときは、ほかの選びを残したまままとめて動かす
+				if (IsAreaSelected(edgeArea))
+				{
+					selectedArea = edgeArea;
+				}
+				else
+				{
+					SelectArea(edgeArea);
+				}
 
 				const DirectX::XMFLOAT2 world =
 					ScreenToWorld(areaMouse, camera.GetPosition(), false);
@@ -2186,6 +2039,14 @@ void EditorUI::HandleViewportMouse(Scene& scene, Camera2D& camera)
 
 				isAreaMoving = true;
 				areaMoveGrab = { world.x - area.minX, world.y - area.minY };
+
+				areaMoveStartMins.clear();
+
+				for (const int index : selectedAreas)
+				{
+					const StageAreas::Area& selected = StageAreas::areas[index];
+					areaMoveStartMins.push_back({ selected.minX, selected.minY });
+				}
 
 				// エリアを選んだときは、オブジェクトの選択は外す
 				selectedObject = nullptr;
@@ -2617,17 +2478,110 @@ void EditorUI::MoveArea(
 			return std::round(value / gridSize) * gridSize;
 		};
 
-	// 大きさは変えたくないので、先に覚えてから動かす
-	const float width = area.Width();
-	const float height = area.Height();
-
 	const float newMinX = snap(world.x - areaMoveGrab.x);
 	const float newMinY = snap(world.y - areaMoveGrab.y);
 
-	area.minX = newMinX;
-	area.maxX = newMinX + width;
-	area.minY = newMinY;
-	area.maxY = newMinY + height;
+	// つかんだエリアがどれだけ動いたかを出し、選んでいるもの全部を同じだけずらす。
+	// つかんだ瞬間の位置から足すので、ドラッグ中に少しずつずれが溜まることはない
+	const auto grabbed = std::ranges::find(selectedAreas, selectedArea);
+
+	if (grabbed == selectedAreas.end() || areaMoveStartMins.size() != selectedAreas.size())
+	{
+		// 選びとつかんだ瞬間の記録が食い違っていたら（念のため）、つかんだものだけ動かす
+		const float width = area.Width();
+		const float height = area.Height();
+
+		area.minX = newMinX;
+		area.maxX = newMinX + width;
+		area.minY = newMinY;
+		area.maxY = newMinY + height;
+		return;
+	}
+
+	const DirectX::XMFLOAT2 grabbedStart =
+		areaMoveStartMins[static_cast<size_t>(grabbed - selectedAreas.begin())];
+	const float deltaX = newMinX - grabbedStart.x;
+	const float deltaY = newMinY - grabbedStart.y;
+
+	for (size_t i = 0; i < selectedAreas.size(); ++i)
+	{
+		const int index = selectedAreas[i];
+
+		if (index < 0 || index >= StageAreas::Count())
+		{
+			continue;
+		}
+
+		// 大きさは変えたくないので、先に覚えてから動かす
+		StageAreas::Area& moving = StageAreas::areas[index];
+		const float width = moving.Width();
+		const float height = moving.Height();
+
+		moving.minX = areaMoveStartMins[i].x + deltaX;
+		moving.minY = areaMoveStartMins[i].y + deltaY;
+		moving.maxX = moving.minX + width;
+		moving.maxY = moving.minY + height;
+	}
+}
+
+bool EditorUI::IsAreaSelected(const int index) const
+{
+	return index >= 0 && std::ranges::find(selectedAreas, index) != selectedAreas.end();
+}
+
+void EditorUI::SelectArea(const int index)
+{
+	selectedArea = index;
+	selectedAreas.clear();
+
+	if (index >= 0)
+	{
+		selectedAreas.push_back(index);
+	}
+}
+
+void EditorUI::ToggleAreaSelection(const int index)
+{
+	if (index < 0 || index >= StageAreas::Count())
+	{
+		return;
+	}
+
+	const auto found = std::ranges::find(selectedAreas, index);
+
+	if (found != selectedAreas.end())
+	{
+		selectedAreas.erase(found);
+
+		// 外したのが線を出していたものなら、残りの最後のものに移す
+		if (selectedArea == index)
+		{
+			selectedArea = selectedAreas.empty() ? -1 : selectedAreas.back();
+		}
+
+		return;
+	}
+
+	selectedAreas.push_back(index);
+	selectedArea = index;
+}
+
+void EditorUI::DeleteSelectedAreas()
+{
+	std::vector<int> targets = selectedAreas;
+
+	// 後ろから消す。前から消すと、そのあとの番号が 1 つずつずれて別のエリアを消してしまう
+	std::ranges::sort(targets, std::greater<int>());
+
+	for (const int index : targets)
+	{
+		if (index >= 0 && index < StageAreas::Count())
+		{
+			StageAreas::areas.erase(StageAreas::areas.begin() + index);
+		}
+	}
+
+	SelectArea(-1);
 }
 
 // マウスの下にあるエリアの取っ手を探す。無ければ -1
@@ -3044,6 +2998,104 @@ void EditorUI::ResizeCollider(
 	}
 }
 
+// ツールバーの中に出す、ステージのファイルの選択と新規作成。
+// ステージを人ごとに別のファイルにして、マージしてもぶつからないようにする（SceneLayout::GetStageName）
+void EditorUI::DrawStageSelect(SceneManager& sceneManager)
+{
+	Scene* scene = sceneManager.GetCurrScene();
+
+	// ステージを読み書きしているのは「Game」シーンだけ。タイトルなどでは出さない
+	if (scene == nullptr || sceneManager.GetCurrSceneName() != "Game")
+	{
+		return;
+	}
+
+	ImGui::SeparatorText("ステージのファイル");
+
+	// 遊んでいる最中に切り替えると、編集中の内容を保存できないまま読み直してしまうので、編集モードだけ
+	ImGui::BeginDisabled(mode != Mode::EDIT || sceneManager.IsTransitioning());
+
+	const std::string currentStage = SceneLayout::GetStageName();
+
+	if (ImGui::BeginCombo("ステージ", (currentStage + ".json").c_str()))
+	{
+		for (const std::string& stage : SceneLayout::ListStages())
+		{
+			if (ImGui::Selectable((stage + ".json").c_str(), stage == currentStage) &&
+				stage != currentStage)
+			{
+				// 切り替える前に今のステージを保存する。保存しないと、編集した分が黙って消える。
+				// 読み込みで失敗やスキップがあったときは、壊れた中身で上書きしないよう保存しない（EnterPlayMode と同じ）
+				const SceneLayout::Result& load = sceneManager.GetLastLayoutLoad();
+
+				if (load.valid && load.skippedCount == 0)
+				{
+					const SceneLayout::Result result = SceneLayout::Save(*scene, "Game");
+					saveValid = result.valid;
+					saveMessage = result.message;
+
+					if (!result.valid)
+					{
+						break;
+					}
+				}
+
+				SceneLayout::SetStageName(stage);
+				ClearHistory();
+				CancelRectTool();
+				sceneManager.RequestChange("Game");
+			}
+		}
+
+		ImGui::EndCombo();
+	}
+
+	// 新しいステージは、今のステージをそのまま写して作る。
+	// 空から作るとプレイヤーやスタート地点まで置き直しになるので、写してから要らないものを消すほうが早い
+	ImGui::SetNextItemWidth(160.f);
+	ImGui::InputTextWithHint("##newStage", "新しいステージの名前", newStageName, sizeof(newStageName));
+	ImGui::SameLine();
+
+	const std::string newName = newStageName;
+	const bool isNameValid = SceneLayout::IsValidStageName(newName);
+	const std::vector<std::string> stages = SceneLayout::ListStages();
+	const bool isNameTaken = std::ranges::find(stages, newName) != stages.end();
+
+	ImGui::BeginDisabled(!isNameValid || isNameTaken);
+
+	if (ImGui::Button("今のステージを写して作る"))
+	{
+		// 先に今のステージを保存してから、新しい名前に切り替えて同じ中身を書き出す
+		const SceneLayout::Result& load = sceneManager.GetLastLayoutLoad();
+
+		if (load.valid && load.skippedCount == 0)
+		{
+			SceneLayout::Save(*scene, "Game");
+		}
+
+		SceneLayout::SetStageName(newName);
+		const SceneLayout::Result result = SceneLayout::Save(*scene, "Game");
+		saveValid = result.valid;
+		saveMessage = result.message;
+		newStageName[0] = '\0';
+	}
+
+	ImGui::EndDisabled();
+
+	if (!newName.empty() && !isNameValid)
+	{
+		ImGui::TextDisabled("名前は半角の英数字と _ - だけ（例：Stage_inamori）");
+	}
+	else if (isNameTaken)
+	{
+		ImGui::TextDisabled("その名前のステージはもうあります");
+	}
+
+	ImGui::EndDisabled();
+
+	ImGui::TextDisabled("自分のステージは自分のファイルだけで作ると、マージしてもぶつからない");
+}
+
 // ツールバーの中に出す保存ボタン
 void EditorUI::DrawLayoutSave(SceneManager& sceneManager)
 {
@@ -3193,6 +3245,8 @@ void EditorUI::DrawPrefabPalette(Scene& scene, const Camera2D& camera)
 		{ "start_point",         "スタート地点",   L"../../assets/tile_start.png",     false },
 		{ "demo_wall",           "デモ版の行き止まり", L"../../assets/tile_demo_wall.png", true },
 		{ "key",                 "鍵",             L"../../assets/tile_key.png",       false },
+		// ドラッグした範囲がそのまま 1 つのゾーンになる。ほかのオブジェクトの後ろに重ねられる
+		{ "dash_lock_zone",      "ダッシュが解除できないゾーン", L"../../assets/tile_dash_lock_zone_icon.png", true },
 		// 扉は縦に積んで使うので、ドラッグで並べられるようにする
 		{ "door",                "扉（鍵で開く）", L"../../assets/tile_door.png",      true },
 	};
@@ -3619,62 +3673,6 @@ void EditorUI::EnterPlayMode(SceneManager& sceneManager)
 	sceneManager.RequestChange(sceneName);
 }
 
-void EditorUI::SwitchLook(SceneManager& sceneManager, const int look)
-{
-	Scene* scene = sceneManager.GetCurrScene();
-	if (!scene || sceneManager.IsTransitioning() || look == Look::current)
-	{
-		return;
-	}
-
-	// 今の見た目のステージを先に保存する。保存せずに切り替えると、
-	// 読み直したときに編集した分が消える。
-	// 保存の条件は EnterPlayMode と同じ（読み込みに失敗したファイルは上書きしない）
-	const std::string sceneName = sceneManager.GetCurrSceneName();
-	const SceneLayout::Result& load = sceneManager.GetLastLayoutLoad();
-
-	const bool hasLayoutObj = std::ranges::any_of(scene->GetObjects(), [scene](const auto& obj)
-		{
-			return obj->IsLayoutObject() && !scene->IsPendingDestroy(obj.get());
-		});
-
-	if (!load.valid || load.skippedCount > 0)
-	{
-		saveValid = false;
-		saveMessage = "見た目を切り替えられません（" + sceneName + "）：読み込みエラー／スキップがあるため、ファイルを上書きできません";
-		return;
-	}
-
-	if (load.fileFound || hasLayoutObj)
-	{
-		const SceneLayout::Result result = SceneLayout::Save(*scene, sceneName);
-		saveValid = result.valid;
-		saveMessage = result.message;
-
-		if (!result.valid)
-		{
-			return;
-		}
-	}
-
-	Look::current = look;
-	Look::Save();
-
-	// 別のステージになるので、選択や履歴は持ち越さない
-	ClearHistory();
-	CancelRectTool();
-	CancelBrush();
-	selectedObject = nullptr;
-	selectedArea = -1;
-	isDragging = false;
-
-	// 別のステージの軌跡なので、残しても意味がない
-	playTrail.clear();
-
-	// 作り直すと、新しい見た目のファイル（無ければ見た目１のファイル）を読む
-	sceneManager.RequestChange(sceneName);
-}
-
 void EditorUI::EnterEditMode(SceneManager& sceneManager)
 {
 	if (sceneManager.IsTransitioning())
@@ -3783,6 +3781,25 @@ void EditorUI::HandleRectTool(Scene& scene, const Camera2D& camera)
 	if (isRectEraser)
 	{
 		EraseInRect(scene, rect.min, rect.max);
+		return;
+	}
+
+	// ダッシュが解除できないゾーンは、ドラッグした四角そのものを 1 つのゾーンにする。
+	// ほかのオブジェクトの後ろに重ねるものなので、マスにあるものを消して置き換えたりはしない
+	if (rectPrefab == dashLockZonePrefab)
+	{
+		const DirectX::XMFLOAT2 center = {
+			(rect.min.x + rect.max.x) * 0.5f,
+			(rect.min.y + rect.max.y) * 0.5f
+		};
+
+		if (GameObject* zone = scene.InstantiateAsLayout(rectPrefab, { center.x, center.y, 1.f }))
+		{
+			zone->GetTransform()->SetScale({ rect.max.x - rect.min.x, rect.max.y - rect.min.y, 1.f });
+			WakeObjRb(*zone, true);
+			RecordCreate(*zone);
+		}
+
 		return;
 	}
 
@@ -4058,6 +4075,13 @@ bool EditorUI::PrepareCell(
 		return false;
 	}
 
+	// ダッシュが解除できないゾーンは、ほかのものを後ろから重ねて使うので、上に置いても消さない。
+	// （FindPlacedObjectAt は小さいものを先に返すので、ゾーンが返るのはそのマスにほかに何も無いとき）
+	if (existing->GetPrefabName() == dashLockZonePrefab)
+	{
+		return true;
+	}
+
 	RecordDestroy(*existing);
 	scene.Destroy(existing);   // FlushPending で実際に削除される
 
@@ -4196,106 +4220,6 @@ void EditorUI::DrawRectPreview(const Camera2D& camera)
 }
 
 // エリア（ステージの区画）とカメラの設定ウィンドウ
-namespace
-{
-	// ゲージの右下の取っ手のつかみ範囲（画面のピクセル）
-	constexpr float hudHandleGrab = 10.f;
-}
-
-bool EditorUI::HandleHudDrag()
-{
-	// ゲージを描いていないシーン（タイトルなど）では大きさが 0 のまま。
-	// 編集モード以外で動かすと、プレイ中のクリックと取り合いになる
-	if (!IsEditMode() || HudLayout::staminaGaugeSize.x <= 0.f)
-	{
-		isHudDragging = false;
-		isHudResizing = false;
-		return false;
-	}
-
-	// ゲージの位置は画面の論理ピクセル（1920×1080）なので、
-	// マウスの位置もウィンドウの実ピクセルからそちらへ直す
-	const ImGuiIO& io = ImGui::GetIO();
-	const DirectX::XMFLOAT2 ratio = LogicPerClientPixel();
-	const DirectX::XMFLOAT2 mouse = { io.MousePos.x * ratio.x, io.MousePos.y * ratio.y };
-
-	const DirectX::XMFLOAT2 pos = HudLayout::staminaGauge;
-	const DirectX::XMFLOAT2 size = HudLayout::staminaGaugeSize;
-
-	if (isHudResizing)
-	{
-		if (!ImGui::IsMouseDown(ImGuiMouseButton_Left))
-		{
-			isHudResizing = false;
-			return true;
-		}
-
-		// 左上は動かさず、右下をつかんだ位置までの幅の比で倍率を決める。
-		// 縦横を別々に伸ばすと ■ がつぶれるので、倍率は 1 つだけにする
-		const float width = (std::max)(mouse.x - pos.x, 1.f);
-		const float scale = hudResizeStartScale * width / hudResizeStartWidth;
-
-		// 0.05 刻みにそろえて、保存した値が読みやすいようにする
-		HudLayout::staminaGaugeScale = std::clamp(
-			std::round(scale * 20.f) / 20.f,
-			HudLayout::minScale,
-			HudLayout::maxScale);
-		return true;
-	}
-
-	if (isHudDragging)
-	{
-		if (!ImGui::IsMouseDown(ImGuiMouseButton_Left))
-		{
-			isHudDragging = false;
-			return true;
-		}
-
-		// 画面の外へ出すと、つかみ直せなくなる。
-		// 1px 単位にそろえるのは、文字が半端な位置でにじまないようにするため
-		HudLayout::staminaGauge =
-		{
-			std::round(std::clamp(mouse.x - hudDragGrab.x, 0.f, (std::max)(WIN_WIDTH - size.x, 0.f))),
-			std::round(std::clamp(mouse.y - hudDragGrab.y, 0.f, (std::max)(WIN_HEIGHT - size.y, 0.f)))
-		};
-		return true;
-	}
-
-	if (io.WantCaptureMouse || !ImGui::IsMouseClicked(ImGuiMouseButton_Left))
-	{
-		return false;
-	}
-
-	// 右下の取っ手を先に見る。枠の中でもあるので、後に見ると移動になってしまう
-	const float grabX = hudHandleGrab * ratio.x;
-	const float grabY = hudHandleGrab * ratio.y;
-
-	const bool isOnHandle =
-		std::abs(mouse.x - (pos.x + size.x)) <= grabX &&
-		std::abs(mouse.y - (pos.y + size.y)) <= grabY;
-
-	if (isOnHandle)
-	{
-		isHudResizing = true;
-		hudResizeStartScale = HudLayout::staminaGaugeScale;
-		hudResizeStartWidth = (std::max)(size.x, 1.f);
-		return true;
-	}
-
-	const bool isInside =
-		mouse.x >= pos.x && mouse.x <= pos.x + size.x &&
-		mouse.y >= pos.y && mouse.y <= pos.y + size.y;
-
-	if (!isInside)
-	{
-		return false;
-	}
-
-	isHudDragging = true;
-	hudDragGrab = { mouse.x - pos.x, mouse.y - pos.y };
-	return true;
-}
-
 void EditorUI::DrawHudOverlay()
 {
 	if (!IsEditMode())
@@ -4329,62 +4253,6 @@ void EditorUI::DrawHudOverlay()
 				"プレイ中の画面");
 		}
 	}
-
-	if (HudLayout::staminaGaugeSize.x <= 0.f)
-	{
-		return;
-	}
-
-	// どこをつかめば動くのか分かるように、ゲージを枠で囲む
-	const DirectX::XMFLOAT2 pos = HudLayout::staminaGauge;
-	const DirectX::XMFLOAT2 size = HudLayout::staminaGaugeSize;
-
-	const ImVec2 topLeft = { pos.x / ratio.x, pos.y / ratio.y };
-	const ImVec2 bottomRight = { (pos.x + size.x) / ratio.x, (pos.y + size.y) / ratio.y };
-
-	const ImU32 color = (isHudDragging || isHudResizing)
-		? IM_COL32(255, 255, 255, 255)
-		: IM_COL32(80, 200, 255, 220);
-
-	drawList->AddRect(topLeft, bottomRight, color, 0.f, 0, 2.f);
-	drawList->AddText({ topLeft.x, topLeft.y - ImGui::GetFontSize() - 2.f }, color, "スタミナゲージ");
-
-	// 右下の取っ手。ここをつかむと大きさが変わる
-	constexpr float handleSize = 5.f;
-
-	drawList->AddRectFilled(
-		{ bottomRight.x - handleSize, bottomRight.y - handleSize },
-		{ bottomRight.x + handleSize, bottomRight.y + handleSize },
-		isHudResizing ? IM_COL32(255, 255, 255, 255) : IM_COL32(255, 170, 60, 230));
-
-	drawList->AddRect(
-		{ bottomRight.x - handleSize, bottomRight.y - handleSize },
-		{ bottomRight.x + handleSize, bottomRight.y + handleSize },
-		IM_COL32(0, 0, 0, 220));
-
-	// 数値でも合わせられるようにする。ドラッグだけだと細かい調整がしづらい
-	ImGui::SetNextWindowSize({ 300.f, 0.f }, ImGuiCond_FirstUseEver);
-
-	if (ImGui::Begin("画面の UI"))
-	{
-		ImGui::TextDisabled("枠の中をドラッグで移動、右下の取っ手で大きさ");
-		ImGui::DragFloat2("位置", &HudLayout::staminaGauge.x, 1.f, 0.f, static_cast<float>(WIN_WIDTH), "%.0f");
-		ImGui::DragFloat(
-			"大きさ",
-			&HudLayout::staminaGaugeScale,
-			0.01f,
-			HudLayout::minScale,
-			HudLayout::maxScale,
-			"%.2f 倍");
-
-		if (ImGui::Button("元の位置と大きさに戻す"))
-		{
-			HudLayout::staminaGauge = HudLayout::defaultStaminaGauge;
-			HudLayout::staminaGaugeScale = HudLayout::defaultStaminaGaugeScale;
-		}
-	}
-
-	ImGui::End();
 }
 
 namespace
@@ -4475,6 +4343,8 @@ void EditorUI::DrawAreaWindow(Scene& scene)
 
 	ImGui::TextDisabled(
 		"枠の線をクリックで選択／そのままドラッグで移動");
+	ImGui::TextDisabled(
+		"Shift+クリックで複数選択（まとめて移動・Delete で消す・コピー）");
 	ImGui::TextDisabled("Ctrl+C でコピー、Ctrl+V でマウスの位置に貼り付け");
 	ImGui::TextDisabled(
 		"オブジェクトを選んでいるときは、そちらがコピーされます");
@@ -4529,7 +4399,15 @@ void EditorUI::DrawAreaWindow(Scene& scene)
 
 		if (ImGui::IsItemClicked())
 		{
-			selectedArea = i;
+			// 一覧でも Shift+クリックで足す／外す
+			if (ImGui::GetIO().KeyShift)
+			{
+				ToggleAreaSelection(i);
+			}
+			else
+			{
+				SelectArea(i);
+			}
 		}
 
 		if (isOpen)
@@ -4615,13 +4493,13 @@ void EditorUI::DrawAreaWindow(Scene& scene)
 		copy.name = NextAreaName();
 
 		StageAreas::areas.push_back(copy);
-		selectedArea = StageAreas::Count() - 1;
+		SelectArea(StageAreas::Count() - 1);
 	}
 
 	if (removeIndex >= 0)
 	{
 		StageAreas::areas.erase(StageAreas::areas.begin() + removeIndex);
-		selectedArea = -1;
+		SelectArea(-1);
 	}
 
 	ImGui::SeparatorText("落下");
@@ -4793,7 +4671,7 @@ void EditorUI::HandleAreaTool(const Camera2D& camera)
 	area.maxY = maxY;
 
 	StageAreas::areas.push_back(std::move(area));
-	selectedArea = StageAreas::Count() - 1;
+	SelectArea(StageAreas::Count() - 1);
 }
 
 // 区画とカメラ範囲の枠を描く
@@ -4985,7 +4863,7 @@ void EditorUI::DrawAreas(const Camera2D& camera)
 		const ImVec2 screenMin = WorldToScreen({ area.minX, area.maxY }, cam, false);
 		const ImVec2 screenMax = WorldToScreen({ area.maxX, area.minY }, cam, false);
 
-		const bool isSelected = i == selectedArea;
+		const bool isSelected = IsAreaSelected(i);
 
 		const ImU32 lineColor = isSelected
 			? IM_COL32(255, 210, 90, 255)
@@ -5363,7 +5241,7 @@ void EditorUI::UpdateEditHistory(Scene& scene)
 		ImGui::IsMouseDown(ImGuiMouseButton_Right) ||
 		ImGui::IsMouseDown(ImGuiMouseButton_Middle) ||
 		isDragging || isRectDragging || isFallLimitDragging ||
-		isHudDragging || isHudResizing || isPanning;
+		isPanning;
 
 	// キーだけで終わる操作（Delete、Ctrl+V など）は、キーを離したときに比べる
 	bool isKeyReleased = false;
@@ -5417,7 +5295,7 @@ void EditorUI::CommitEdits(Scene& scene)
 		return;
 	}
 
-	// 全オブジェクトの設定を毎回まるごと書き出すと重い（見た目２のステージで 2500 個ほど）。
+	// 全オブジェクトの設定を毎回まるごと書き出すと重い（ステージで 2500 個ほど）。
 	// 名前と Transform はどれも安く比べられるので全部見る。
 	// 設定（state）まで書き出すのは、変わりうるものだけ：
 	//   ・選んでいるもの（インスペクターや取っ手で変えられるのはこれだけ）
@@ -5646,7 +5524,7 @@ void EditorUI::UndoOne(Scene& scene)
 
 	case HistoryEntry::Type::STAGE:
 		SceneLayout::ApplyStageText(scene, entry.stageBefore);
-		selectedArea = -1;
+		SelectArea(-1);
 		break;
 	}
 
@@ -5719,7 +5597,7 @@ void EditorUI::RedoOne(Scene& scene)
 
 	case HistoryEntry::Type::STAGE:
 		SceneLayout::ApplyStageText(scene, entry.stageAfter);
-		selectedArea = -1;
+		SelectArea(-1);
 		break;
 	}
 
@@ -5941,6 +5819,13 @@ void EditorUI::DeleteSelection(Scene& scene)
 
 	if (targets.empty())
 	{
+		// オブジェクトを選んでいなければ、選んでいるエリアを消す。
+		// エリアは Ctrl+Z の記録（ステージ全体の差）に自動で残るので、ここで記録しなくてよい
+		if (selectedObject == nullptr && !selectedAreas.empty())
+		{
+			DeleteSelectedAreas();
+		}
+
 		return;
 	}
 
@@ -6121,10 +6006,19 @@ void EditorUI::HandleClipboard(Scene& scene, const Camera2D& camera)
 			hasAreaClipboard = false;
 			hasGroupClipboard = false;
 		}
-		else if (selectedArea >= 0 && selectedArea < StageAreas::Count())
+		else if (!selectedAreas.empty())
 		{
-			areaClipboard = StageAreas::areas[selectedArea];
-			hasAreaClipboard = true;
+			areaClipboard.clear();
+
+			for (const int index : selectedAreas)
+			{
+				if (index >= 0 && index < StageAreas::Count())
+				{
+					areaClipboard.push_back(StageAreas::areas[index]);
+				}
+			}
+
+			hasAreaClipboard = !areaClipboard.empty();
 			hasObjectClipboard = false;
 			hasGroupClipboard = false;
 		}
@@ -6240,36 +6134,60 @@ void EditorUI::HandleClipboard(Scene& scene, const Camera2D& camera)
 		return;
 	}
 
-	StageAreas::Area paste = areaClipboard;
+	// 覚えたエリアのまとまり全体の範囲。貼るときは、この真ん中をマウスの位置に合わせる
+	float boxMinX = FLT_MAX;
+	float boxMinY = FLT_MAX;
+	float boxMaxX = -FLT_MAX;
+	float boxMaxY = -FLT_MAX;
 
-	// 大きさは変えないので、先に覚えておく
-	const float width = areaClipboard.Width();
-	const float height = areaClipboard.Height();
+	for (const StageAreas::Area& copied : areaClipboard)
+	{
+		boxMinX = (std::min)(boxMinX, copied.minX);
+		boxMinY = (std::min)(boxMinY, copied.minY);
+		boxMaxX = (std::max)(boxMaxX, copied.maxX);
+		boxMaxY = (std::max)(boxMaxY, copied.maxY);
+	}
+
+	const float boxWidth = boxMaxX - boxMinX;
+	const float boxHeight = boxMaxY - boxMinY;
+
+	// まとまりの左下をどこへ置くか
+	float newBoxMinX = 0.f;
+	float newBoxMinY = 0.f;
 
 	if (!io.WantCaptureMouse)
 	{
-		// マウスの位置が区画の真ん中に来るように置く
+		// マウスの位置がまとまりの真ん中に来るように置く
 		const DirectX::XMFLOAT2 world = ScreenToWorld(
 			{ io.MousePos.x, io.MousePos.y }, camera.GetPosition(), false);
 
-		paste.minX = snap(world.x - width * 0.5f);
-		paste.minY = snap(world.y - height * 0.5f);
+		newBoxMinX = snap(world.x - boxWidth * 0.5f);
+		newBoxMinY = snap(world.y - boxHeight * 0.5f);
 	}
 	else
 	{
-		// パネルの上で押したときは、元の区画の右どなりに置く
-		paste.minX = areaClipboard.minX + (width > 0.f ? width : gridSize);
-		paste.minY = areaClipboard.minY;
+		// パネルの上で押したときは、元のまとまりの右どなりに置く
+		newBoxMinX = boxMinX + (boxWidth > 0.f ? boxWidth : gridSize);
+		newBoxMinY = boxMinY;
 	}
 
-	paste.maxX = paste.minX + width;
-	paste.maxY = paste.minY + height;
-	paste.name = NextAreaName();
+	// 貼ったもの全部を選んでおくと、そのまま線をつかんでまとめて直せる
+	SelectArea(-1);
 
-	StageAreas::areas.push_back(std::move(paste));
+	for (const StageAreas::Area& copied : areaClipboard)
+	{
+		// 並び（互いの位置関係）と大きさは変えずに、まとまりごとずらす
+		StageAreas::Area paste = copied;
+		paste.minX = newBoxMinX + (copied.minX - boxMinX);
+		paste.minY = newBoxMinY + (copied.minY - boxMinY);
+		paste.maxX = paste.minX + copied.Width();
+		paste.maxY = paste.minY + copied.Height();
+		paste.name = NextAreaName();
 
-	// 貼ったものを選んでおくと、そのまま線をつかんで直せる
-	selectedArea = StageAreas::Count() - 1;
+		StageAreas::areas.push_back(std::move(paste));
+		ToggleAreaSelection(StageAreas::Count() - 1);
+	}
+
 	selectedObject = nullptr;
 }
 

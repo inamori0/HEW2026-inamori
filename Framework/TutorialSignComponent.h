@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "AnimatorComponent.h"
+#include "Gamepad.h"
 #include "GameObject.h"
 #include "Keyboard.h"
 #include "MonoBehavior.h"
@@ -51,7 +52,7 @@ public:
 	static constexpr int maxRows = 3;
 
 	// 絵の並び。tools/gen_tutorial.py の GLYPH_ORDER（横）と SIGN_ROWS（縦）に合わせる
-	static constexpr int glyphCount = 45;
+	static constexpr int glyphCount = 47;
 	static constexpr int sheetRows = 6;
 
 	// 初めて置いたときの中身。ダッシュの説明（左クリックを押し続ける。以前は Z だった）
@@ -157,6 +158,20 @@ public:
 					continue;
 				}
 
+				// トリガーもキーボードではないので、コントローラーを見る
+				if (glyph == zlGlyph || glyph == zrGlyph)
+				{
+					const Gamepad& pad = Gamepad::Get();
+
+					if (glyph == zlGlyph ? pad.IsLeftTriggerPressed() : pad.IsRightTriggerPressed())
+					{
+						pressedGlyph = glyph;
+						break;
+					}
+
+					continue;
+				}
+
 				const int keyCode = KeyCodeOf(glyph);
 
 				if (keyCode >= 0 && input->KeyIsPressed(static_cast<unsigned char>(keyCode)))
@@ -206,7 +221,8 @@ private:
 	static constexpr int rowPressed = 2;
 	static constexpr int rowFlipOffset = 3;
 
-	// 横の並び（gen_tutorial.py の GLYPH_ORDER）：A〜Z、0〜9、↑↓←→、Shift、Space、Enter、左クリック、?
+	// 横の並び（gen_tutorial.py の GLYPH_ORDER）：A〜Z、0〜9、↑↓←→、Shift、Space、Enter、左クリック、?、ZL、ZR。
+	// ZL・ZR は「?」より後ろに足した（前に入れると、それより後ろの番号が全部ずれるため）
 	static constexpr int digitGlyph = 26;
 	static constexpr int upGlyph = 36;
 	static constexpr int downGlyph = 37;
@@ -217,6 +233,8 @@ private:
 	static constexpr int enterGlyph = 42;
 	static constexpr int clickGlyph = 43;
 	static constexpr int unknownGlyph = 44;
+	static constexpr int zlGlyph = 45;
+	static constexpr int zrGlyph = 46;
 
 	// キーの名前から、絵の横の番号を出す。大文字小文字は区別しない
 	static int GlyphIndex(const std::string& key)
@@ -255,6 +273,9 @@ private:
 		if (upper == "ENTER" || upper == "RETURN" || upper == "エンター") { return enterGlyph; }
 		if (upper == "CLICK" || upper == "LCLICK" || upper == "MOUSE" ||
 			upper == "クリック" || upper == "左クリック") { return clickGlyph; }
+		// コントローラーのトリガー。Xbox の呼び方（LT / RT）でも出す
+		if (upper == "ZL" || upper == "LT") { return zlGlyph; }
+		if (upper == "ZR" || upper == "RT") { return zrGlyph; }
 
 		return unknownGlyph;
 	}

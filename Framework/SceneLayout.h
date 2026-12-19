@@ -1,5 +1,6 @@
 #pragma once
 #include <string>
+#include <vector>
 
 
 class Scene;
@@ -20,6 +21,26 @@ namespace SceneLayout
 	};
 
 	std::string GetPath(const std::string& sceneName);
+
+	// ---- ステージのファイルを人ごとに分ける ----
+	//
+	// ステージを全員で 1 つの Game.json に作ると、別々のステージを作ってマージしたときにぶつかる
+	//（1 行 1 物の形なので、ぶつからずに 2 人のステージが黙って混ざることもある）。
+	// そこで「Game」シーンが読み書きするファイルを選べるようにし、人ごとに別のファイルを使う。
+	// どれを選んでいるかは git に入れないファイル（assets/scenes/stage_select.local）に書くので、
+	// 選び直してもぶつからない。何も選んでいなければ今まで通り Game.json
+
+	// 「Game」シーンが使っているステージの名前（ファイル名から .json を除いたもの）
+	std::string GetStageName();
+
+	// 使うステージを変えて、その選択を覚えておく。読み直しは呼ぶ側でする
+	void SetStageName(const std::string& stageName);
+
+	// 選べるステージの一覧（assets/scenes/ の .json。タイトルは除く）
+	std::vector<std::string> ListStages();
+
+	// ステージの名前に使えるか（半角の英数字・_・- だけ。日本語のファイル名は文字化けするため）
+	bool IsValidStageName(const std::string& stageName);
 
 	Result Save(const Scene& scene, const std::string& sceneName);
 	Result Load(Scene& scene, const std::string& sceneName);

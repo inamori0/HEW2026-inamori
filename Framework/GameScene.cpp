@@ -21,12 +21,10 @@
 #include "SpeedBoostComponent.h"
 #include "PlayerController.h"
 #include "StageLayout.h"
-#include "HudLayout.h"
 #include "DashOrbComponent.h"
 #include "TutorialSignComponent.h"
 #include "DemoWallComponent.h"
 #include "GoalComponent.h"
-#include "LookSettings.h"
 
 void GameScene::OnEnter()
 {
@@ -153,7 +151,7 @@ void GameScene::OnDrawUI(TextRenderer& text)
 	// 下の暗転の円より先に描いて、円が閉じたら上から隠れるようにする
 	GoalComponent::DrawClearEffect();
 
-	// リトライの暗転もスタミナも、持っているのはプレイヤーだけ（PrefabRegistry の player）。
+	// リトライの暗転を持っているのはプレイヤーだけ（PrefabRegistry の player）。
 	// 以前は全オブジェクトに GetComponent していて、それだけで毎フレーム 1ms ほどかかっていた。
 	// タグを見るのは安いので、まずタグでプレイヤーを探す
 	GameObject* playerObject = nullptr;
@@ -173,72 +171,6 @@ void GameScene::OnDrawUI(TextRenderer& text)
 		{
 			retryTransition->Draw();
 		}
-	}
-
-	// 見た目２はスタミナ無し（PlayerController::Start）なので、ゲージも出さない。
-	// 大きさを 0 にしておくと、編集モードでもゲージをつかめなくなる（EditorUI がそれを見ている）
-	if (Look::current == 2)
-	{
-		HudLayout::staminaGaugeSize = { 0.f, 0.f };
-		return;
-	}
-
-	float staminaRatio = 0.0f;
-	bool isBelowMinimum = false;
-
-	if (playerObject != nullptr)
-	{
-		if (auto* player = playerObject->GetComponent<PlayerController>())
-		{
-			staminaRatio = player->GetStaminaRatio();
-			isBelowMinimum = !player->CanStartStaminaAction();
-		}
-	}
-
-	constexpr int segmentCount = 20;
-
-	//UTF-8の「■」
-	constexpr char segment[] = "\xE2\x96\xA0";
-	// 以前は 2.0 倍で描いていたが、画面の文字にもプレイ中のズーム（0.65）が
-	// かかっていたので、実際には 2.0 / 0.65 ≒ 3.08 倍に見えていた。
-	// ズームを外したので、見た目の大きさをそろえて 3 倍にする
-	constexpr float baseScale = 3.0f;
-
-	// 編集モードで変えた倍率をかける
-	const float scale = baseScale * HudLayout::staminaGaugeScale;
-
-	const DirectX::XMFLOAT2 segmentSize = text.Measure(segment, scale);
-	const float segmentWidth = segmentSize.x;
-	const float spacing = 3.0f * HudLayout::staminaGaugeScale;
-
-	// 位置は編集モードで動かせるように HudLayout から取る。
-	// 大きさはエディタがドラッグの当たりに使うので、描くたびに知らせておく
-	const DirectX::XMFLOAT2 gaugePos = HudLayout::staminaGauge;
-	HudLayout::staminaGaugeSize =
-	{
-		segmentCount * (segmentWidth + spacing) - spacing,
-		segmentSize.y
-	};
-
-	const DirectX::XMFLOAT4 emptyColor = { 0.2f,0.2f,0.2f,1.0f };
-
-	//最小発動量を下回ると赤、それ以上なら緑で表示
-	const DirectX::XMFLOAT4 staminaColor = isBelowMinimum ? TextColor::Red : TextColor::Green;
-
-
-	//ゲージは毎フレーム描画　残量に応じて点灯する区間が変化
-	for (int i = 0;i < segmentCount;++i)
-	{
-		//残っている区間を点灯
-		const bool filled = staminaRatio > static_cast<float>(i) / segmentCount;
-
-		text.DrawScreen(
-			segment,
-			{ gaugePos.x+i*(segmentWidth+spacing),gaugePos.y},
-			filled?staminaColor:emptyColor,
-			scale,
-			TextAlign::Left
-		);
 	}
 }
 

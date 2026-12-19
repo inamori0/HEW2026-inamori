@@ -169,6 +169,10 @@ GLYPHS = {
     'CLICK': None,
     # 知らないキーの名前を書いたとき
     '?':     ['.###.', '#...#', '....#', '...#.', '..#..', '.....', '..#..'],
+    # コントローラーの左右のトリガー。中身は FINE_GLYPHS。
+    # 「?」より後ろに足したのは、今までのキーの並び（列の番号）を変えないため
+    'ZL': None,
+    'ZR': None,
 }
 GLYPH_ORDER = list(GLYPHS.keys())
 GLYPH_SCALE = 2
@@ -184,6 +188,9 @@ SMALL_FONT = {
     'I': ['#', '#', '#', '#', '#'],
     'F': ['###', '#..', '##.', '#..', '#..'],
     'T': ['###', '.#.', '.#.', '.#.', '.#.'],
+    'Z': ['###', '..#', '.#.', '#..', '###'],
+    'R': ['##.', '#.#', '##.', '#.#', '#.#'],
+    'L': ['#..', '#..', '#..', '#..', '###'],
 }
 
 def small_word(word):
@@ -199,11 +206,61 @@ def centered(rows, width):
         out.append('.' * left + r + '.' * (width - len(r) - left))
     return out
 
+# コントローラーのトリガー（ZL / ZR）。肩のトリガーボタンの形の枠に、小さな字で名前を入れる。
+#
+# 字だけだと「Z」「R」のキーと見分けにくいので、枠でボタンだと分かるようにする。
+# トリガーは外側（ZR なら右上）が大きく丸い形なので、その角だけ大きく丸める。
+# 大きさは 17 × 13 ドット：画面（22 × 20）に収まり、中に 3 × 5 の字 2 つ（7 ドット）が余裕を持って入る
+TRIGGER_W, TRIGGER_H = 17, 13
+TRIGGER_OUTER_RADIUS = 7   # 外側の上の角（トリガーの丸み）
+TRIGGER_RADIUS = 2         # ほかの角
+
+def trigger_glyph(name):
+    right = name.endswith('R')
+    w, h = TRIGGER_W, TRIGGER_H
+
+    def inside(x, y):
+        if not (0 <= x < w and 0 <= y < h):
+            return False
+        # 左右どちらの角かで丸める半径を変える（外側の上の角だけ大きく）
+        for cx_edge, cy_edge, is_outer in ((0, 0, not right), (w - 1, 0, right), (0, h - 1, False), (w - 1, h - 1, False)):
+            r = TRIGGER_OUTER_RADIUS if is_outer else TRIGGER_RADIUS
+            cx = cx_edge + r if cx_edge == 0 else cx_edge - r
+            cy = cy_edge + r if cy_edge == 0 else cy_edge - r
+            in_corner_x = x < cx if cx_edge == 0 else x > cx
+            in_corner_y = y < cy if cy_edge == 0 else y > cy
+            if in_corner_x and in_corner_y and (x - cx) ** 2 + (y - cy) ** 2 > (r + 0.5) ** 2:
+                return False
+        return True
+
+    # 枠：中にあって、上下左右のどれかが外のドット
+    rows = []
+    for y in range(h):
+        line = ''
+        for x in range(w):
+            edge = inside(x, y) and not all(inside(x + dx, y + dy) for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)))
+            line += '#' if edge else '.'
+        rows.append(line)
+
+    # 字は真ん中より少し下へ。上は丸みで狭いので、真ん中に置くと上の線に近く見える
+    word = small_word(name)
+    left = (w - len(word[0])) // 2
+    top = (h - len(word)) // 2 + 1
+    for i, wl in enumerate(word):
+        r = list(rows[top + i])
+        for j, ch in enumerate(wl):
+            if ch == '#':
+                r[left + j] = '#'
+        rows[top + i] = ''.join(r)
+    return rows
+
 _shift_word = small_word('SHIFT')
 _shift_arrow = ['...#...', '..#.#..', '.#...#.', '###.###', '..#.#..', '..###..']
 
 FINE_GLYPHS = {
     'SHIFT': centered(_shift_arrow, len(_shift_word[0])) + ['.' * len(_shift_word[0])] * 2 + _shift_word,
+    'ZL': trigger_glyph('ZL'),
+    'ZR': trigger_glyph('ZR'),
     # マウス。左のボタンだけ塗りつぶして「左クリック」と分かるようにする
     'CLICK': [
         '..###.###..',
@@ -307,7 +364,7 @@ if __name__ == '__main__':
     pixel.save(sheet, 'tile_tutorial.png')
     # パレットのアイコンは、置いたときの中身（ダッシュ＝左クリック）と同じにする
     pixel.save(sign(True, 'CLICK'), 'tile_tutorial_icon.png')
-    frames = [sign(False, 'Z'), sign(True, 'Z'), sign(True, 'X'), sign(True, 'DOWN', flip=True), sign(True, 'SHIFT'), sign(False, 'SHIFT'), sign(True, 'CLICK'), sign(False, 'CLICK')]
+    frames = [sign(False, 'Z'), sign(True, 'Z'), sign(True, 'X'), sign(True, 'DOWN', flip=True), sign(True, 'SHIFT'), sign(False, 'SHIFT'), sign(True, 'CLICK'), sign(False, 'CLICK'), sign(False, 'ZL'), sign(True, 'ZL'), sign(True, 'ZR', flip=True)]
 
     # 板：デモ版の行き止まり（DemoWallComponent）の吹き出しで使う。
     # 角を 3 ドット落とした 9 × 9 を作り、角 4 × 4・辺・真ん中 1 ドットに切る
@@ -329,5 +386,5 @@ if __name__ == '__main__':
     pixel.save(mark_tap(), 'ui_mark_tap.png')
     pixel.save(mark_hold(), 'ui_mark_hold.png')
 
-    # 確認用：消えている Z・点いている Z・X・反転した ↓・Shift を主人公と並べたもの
+    # 確認用：消えている Z・点いている Z・X・反転した ↓・Shift・左クリック・ZL・ZR を主人公と並べたもの
     pixel.preview(frames, 'preview_tutorial.png')

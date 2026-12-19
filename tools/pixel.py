@@ -153,7 +153,8 @@ def player_frame(frame=0, anim='idle', facing='r'):
     """プレイヤーの 1 コマを、ゲームと同じ大きさで返す。
 
     新しい絵が主人公と並べて浮かないか見るために使う"""
-    sheet = Image.open(asset('player', 'player_%s_%s.png' % (anim, facing)))
+    # 主人公はダンゴムシ（tools/build_dango.py が作る assets/look2/player/）
+    sheet = Image.open(asset('look2', 'player', 'dango_%s_%s.png' % (anim, facing)))
     sheet = sheet.convert('RGBA')
     f = sheet.crop((frame * PLAYER_FRAME, 0,
                     (frame + 1) * PLAYER_FRAME, PLAYER_FRAME))

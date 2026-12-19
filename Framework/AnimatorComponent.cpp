@@ -8,7 +8,7 @@
 #include "Renderer.h"
 #include "SpriteRendererComponent.h"
 #include "TextureCache.h"
-#include "LookSettings.h"
+#include "AssetPath.h"
 
 AnimatorComponent::AnimatorComponent(Renderer& renderer) : renderer(renderer), currAnimation(nullptr)
 {
@@ -31,9 +31,9 @@ void AnimatorComponent::AddAnimation(const std::string& animName, const std::wst
 	spriteRenderer->isInScreenSpace = isInScreenSpace;
 
 	spriteRenderer->owner = owner;
-	// コマの並び（JSON）も、見た目２の版があればそちらを使う。
+	// コマの並び（JSON）も、assets/look2/ の版があればそちらを使う（AssetPath.h）。
 	// 絵だけ差し替わって並びが古いままだと、コマがずれるため
-	auto spriteAnimator = std::make_unique<SpriteAnimatorComponent>(*spriteRenderer, Look::ResolveAsset(spriteJson));
+	auto spriteAnimator = std::make_unique<SpriteAnimatorComponent>(*spriteRenderer, AssetPath::Resolve(spriteJson));
 	spriteAnimator->owner = owner;
 
 	owner->GetTransform()->SetScale({ spriteAnimator->GetFrameSize().x, spriteAnimator->GetFrameSize().y, 1 });

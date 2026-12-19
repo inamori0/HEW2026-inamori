@@ -12,11 +12,10 @@
 #include "PrefabRegistry.h"
 #include "Scene.h"
 #include "PlayerController.h"
-#include "StaminaComponent.h"
 #include "CameraController.h"
 #include "StageAreas.h"
-#include "HudLayout.h"
 #include "SpeedBoostComponent.h"
+#include "AfterImageComponent.h"
 #include "Rigidbody2DComponent.h"
 #include "WarpComponent.h"
 #include "GoalComponent.h"
@@ -24,7 +23,6 @@
 #include "FallingFloorComponent.h"
 #include "SpringComponent.h"
 #include "SpikeTrapComponent.h"
-#include "LookSettings.h"
 #include "TutorialSignComponent.h"
 #include "AreaStreamingSystem.h"
 #include "AutoTileComponent.h"
@@ -109,23 +107,14 @@ namespace
 			// 移動速度を保存
 			playerSettings["moveSpeed"] = Round3(player->moveSpeed);
 
-			// ジャンプ力を保存
-			playerSettings["maxJumpHeight"] = Round3(player->maxJumpHeight);
-			playerSettings["jumpToApexTime"] = Round3(player->jumpToApexTime);
+			// 重力
 			playerSettings["gravity"] = Round3(player->normalGravity);
-			playerSettings["minJumpHeight"] = Round3(player->minJumpHeight);
 			playerSettings["riseGravityMultiplier"] =
 				Round3(player->riseGravityMultiplier);
-			playerSettings["apexGravityMultiplier"] =
-				Round3(player->apexGravityMultiplier);
-			playerSettings["apexThreshold"] = Round3(player->apexThreshold);
-			playerSettings["jumpBufferTime"] = Round3(player->jumpBufferTime);
 			playerSettings["dashRampTime"] = Round3(player->dashRampTime);
 			playerSettings["fallGravityMultiplier"] =
 				Round3(player->fallGravityMultiplier);
 			playerSettings["maxFallSpeed"] = Round3(player->maxFallSpeed);
-			playerSettings["dashJumpHeightMultiplier"] =
-				Round3(player->dashJumpHeightMultiplier);
 			playerSettings["dashJumpAirSpeedMultiplier"] =
 				Round3(player->dashJumpAirSpeedMultiplier);
 			playerSettings["dashJumpGravityMultiplier"] =
@@ -140,16 +129,10 @@ namespace
 			playerSettings["dashDriftEaseType"] = player->dashDriftEaseType;
 			playerSettings["dashTurnOnlyOnGround"] = player->dashTurnOnlyOnGround;
 			playerSettings["dashCannotEnd"] = player->dashCannotEnd;
-			playerSettings["dashStepUpHeight"] =
-				Round3(player->dashStepUpHeight);
-			playerSettings["dashStepUpSpeed"] =
-				Round3(player->dashStepUpSpeed);
 			playerSettings["ledgeAssistHeight"] =
 				Round3(player->ledgeAssistHeight);
 			playerSettings["ledgeAssistMaxVerticalSpeed"] =
 				Round3(player->ledgeAssistMaxVerticalSpeed);
-			playerSettings["ceilingVarJumpGrace"] =
-				Round3(player->ceilingVarJumpGrace);
 			playerSettings["wallHitKnockbackSpeed"] =
 				Round3(player->wallHitKnockbackSpeed);
 			playerSettings["wallHitKnockbackUpSpeed"] =
@@ -167,6 +150,16 @@ namespace
 			playerSettings["cornerCorrectionWidth"] =
 				Round3(player->cornerCorrectionWidth);
 
+			// ダッシュの残像（AfterImageComponent）。プレイヤーの見た目の調整なので、ここに一緒に置く
+			if (const AfterImageComponent* afterImage =
+				obj.GetComponent<AfterImageComponent>())
+			{
+				playerSettings["afterImageInterval"] = Round3(afterImage->interval);
+				playerSettings["afterImageLife"] = Round3(afterImage->life);
+				playerSettings["afterImageDensityPerStack"] = Round3(afterImage->densityPerStack);
+				playerSettings["afterImageLifePerStack"] = Round3(afterImage->lifePerStack);
+			}
+
 			// 横慣性を保存
 			playerSettings["horizontalInertia"] = Round3(player->horizontalInertia);
 
@@ -176,18 +169,11 @@ namespace
 			playerSettings["wallClimbSpeedMultiplier"] =
 				Round3(player->wallClimbSpeedMultiplier);
 
-			playerSettings["slideDuration"] = Round3(player->GetSlideDuration());
-			playerSettings["slideSpeedMultiplier"] =
-				Round3(player->GetSlideSpeedMultiplier());
-			playerSettings["slideHeightRatio"] = Round3(player->slideHeightRatio);
-			playerSettings["crouchSpeedMultiplier"] =
-				Round3(player->crouchSpeedMultiplier);
-
-			// 見た目２の丸まりの当たり判定（シーンの JSON が見た目ごとに別なので、これも見た目ごと）
+			// 丸まりの当たり判定
 			playerSettings["rollColliderHalfExtents"] = Float2ToJson(player->rollColliderHalfExtents);
 			playerSettings["rollColliderOffset"] = Float2ToJson(player->rollColliderOffset);
 
-			// 落ちたら戻る高さ。ステージの形で決まるので、見た目ごとの JSON に置く
+			// 落ちたら戻る高さ。ステージの形で決まるので、シーンの JSON に置く
 			playerSettings["fallLimitY"] = Round3(PlayerController::fallLimitY);
 
 			// 最初からダッシュを使えるか（false ならダッシュのオーブを取るまで使えない）
@@ -196,32 +182,6 @@ namespace
 			playerSettings["coyoteTime"] = Round3(player->GetCoyoteTime());
 			playerSettings["ceilingHangDuration"] =
 				Round3(player->ceilingHangDuration);
-
-			playerSettings["dashStaminaPerSecond"] =
-				Round3(player->dashStaminaPerSecond);
-			playerSettings["jumpStaminaPerSecond"] =
-				Round3(player->jumpStaminaPerSecond);
-			playerSettings["slideStaminaCost"] =
-				Round3(player->slideStaminaCost);
-			playerSettings["wallKickStaminaCost"] =
-				Round3(player->wallKickStaminaCost);
-
-			playerSettings["wallKickSpeedX"] = Round3(player->wallKickSpeedX);
-			playerSettings["wallKickSpeedY"] = Round3(player->wallKickSpeedY);
-			playerSettings["wallKickLockDuration"] =
-				Round3(player->wallKickLockDuration);
-
-			// スタミナそのものの設定
-			if (const StaminaComponent* stamina =
-				obj.GetComponent<StaminaComponent>())
-			{
-				playerSettings["maxStamina"] =
-					Round3(stamina->GetMaxStamina());
-				playerSettings["staminaRecoveryPerSecond"] =
-					Round3(stamina->GetRecoveryPerSecond());
-				playerSettings["staminaMinimumActivation"] =
-					Round3(stamina->GetMinimumActivationAmount());
-			}
 
 			// カメラの設定
 			if (const CameraController* cameraController =
@@ -283,7 +243,7 @@ namespace
 			DirectX::XMFLOAT2 halfExtents = col->GetHalfExtents();
 			DirectX::XMFLOAT2 offset = col->GetOffset();
 
-			// プレイヤーが丸まり・スライディング・しゃがみの途中なら、立ったときの形を保存する。
+			// プレイヤーが丸まっている途中なら、立ったときの形を保存する。
 			// 一時的な形を保存すると、次に読み込んだとき縮んだまま立つことになる
 			if (const PlayerController* player = obj.GetComponent<PlayerController>())
 			{
@@ -463,40 +423,13 @@ namespace
 					player->moveSpeed = speedIt->get<float>();
 				}
 
-				// 最大ジャンプ高度を復元
-				const auto maxJumpHeightIt =
-					playerSettingsIt->find("maxJumpHeight");
-
-				if (maxJumpHeightIt != playerSettingsIt->end() &&
-					maxJumpHeightIt->is_number())
-				{
-					player->maxJumpHeight =
-						maxJumpHeightIt->get<float>();
-				}
-
-				// 最高地点までの時間を復元
-				const auto jumpToApexTimeIt =
-					playerSettingsIt->find("jumpToApexTime");
-
-				if (jumpToApexTimeIt != playerSettingsIt->end() &&
-					jumpToApexTimeIt->is_number())
-				{
-					player->jumpToApexTime =
-						jumpToApexTimeIt->get<float>();
-				}
-
-				// 重力。保存されていなければ、
-				// 昔どおり高さと最高地点までの時間から計算させる
+				// 重力。保存されていなければヘッダーの初期値のまま
 				const auto gravityIt = playerSettingsIt->find("gravity");
 
 				if (gravityIt != playerSettingsIt->end() &&
 					gravityIt->is_number())
 				{
 					player->normalGravity = gravityIt->get<float>();
-				}
-				else
-				{
-					player->normalGravity = 0.f;
 				}
 
 				// 保存されていれば調整値を復元する（無ければ初期値のまま）
@@ -517,9 +450,6 @@ namespace
 
 				readFloat("maxFallSpeed", player->maxFallSpeed);
 
-				readFloat(
-					"dashJumpHeightMultiplier",
-					player->dashJumpHeightMultiplier);
 				readFloat(
 					"dashJumpAirSpeedMultiplier",
 					player->dashJumpAirSpeedMultiplier);
@@ -562,20 +492,11 @@ namespace
 					player->dashCannotEnd = it->get<bool>();
 				}
 				readFloat(
-					"dashStepUpHeight",
-					player->dashStepUpHeight);
-				readFloat(
-					"dashStepUpSpeed",
-					player->dashStepUpSpeed);
-				readFloat(
 					"ledgeAssistHeight",
 					player->ledgeAssistHeight);
 				readFloat(
 					"ledgeAssistMaxVerticalSpeed",
 					player->ledgeAssistMaxVerticalSpeed);
-				readFloat(
-					"ceilingVarJumpGrace",
-					player->ceilingVarJumpGrace);
 
 				readFloat(
 					"wallHitKnockbackSpeed",
@@ -601,30 +522,24 @@ namespace
 					"cornerCorrectionWidth",
 					player->cornerCorrectionWidth);
 
-				readFloat("minJumpHeight", player->minJumpHeight);
+				if (AfterImageComponent* afterImage =
+					obj->GetComponent<AfterImageComponent>())
+				{
+					readFloat("afterImageInterval", afterImage->interval);
+					readFloat("afterImageLife", afterImage->life);
+					readFloat("afterImageDensityPerStack", afterImage->densityPerStack);
+					readFloat("afterImageLifePerStack", afterImage->lifePerStack);
+				}
+
 				readFloat(
 					"riseGravityMultiplier",
 					player->riseGravityMultiplier);
-				readFloat(
-					"apexGravityMultiplier",
-					player->apexGravityMultiplier);
-				readFloat("apexThreshold", player->apexThreshold);
-				readFloat("jumpBufferTime", player->jumpBufferTime);
 				readFloat("dashRampTime", player->dashRampTime);
 
 				readFloat("dashSpeedMultiplier", player->dashSpeedMultiplier);
 				readFloat(
 					"wallClimbSpeedMultiplier",
 					player->wallClimbSpeedMultiplier);
-
-				readFloat("slideDuration", player->SlideDurationRef());
-				readFloat(
-					"slideSpeedMultiplier",
-					player->SlideSpeedMultiplierRef());
-				readFloat("slideHeightRatio", player->slideHeightRatio);
-				readFloat(
-					"crouchSpeedMultiplier",
-					player->crouchSpeedMultiplier);
 
 				// 丸まりの当たり判定。無い JSON ではヘッダーの初期値（絵に合わせた形）のまま
 				if (const auto it = playerSettingsIt->find("rollColliderHalfExtents"); it != playerSettingsIt->end())
@@ -638,7 +553,7 @@ namespace
 				}
 
 				// 共有の値なので、書いていない JSON では初期値に戻す。
-				// でないと、見た目を切り替えたときに前の見た目の高さが残る
+				// でないと、別のシーンを読んだときに前のシーンの高さが残る
 				PlayerController::fallLimitY = PlayerController::defaultFallLimitY;
 				readFloat("fallLimitY", PlayerController::fallLimitY);
 
@@ -653,33 +568,6 @@ namespace
 
 				readFloat("coyoteTime", player->CoyoteTimeRef());
 				readFloat("ceilingHangDuration", player->ceilingHangDuration);
-
-				readFloat("dashStaminaPerSecond", player->dashStaminaPerSecond);
-				readFloat("jumpStaminaPerSecond", player->jumpStaminaPerSecond);
-				readFloat("slideStaminaCost", player->slideStaminaCost);
-				readFloat("wallKickStaminaCost", player->wallKickStaminaCost);
-
-				readFloat("wallKickSpeedX", player->wallKickSpeedX);
-				readFloat("wallKickSpeedY", player->wallKickSpeedY);
-				readFloat("wallKickLockDuration", player->wallKickLockDuration);
-
-				// スタミナそのものの設定
-				if (StaminaComponent* stamina =
-					obj->GetComponent<StaminaComponent>())
-				{
-					float maxStamina = stamina->GetMaxStamina();
-					readFloat("maxStamina", maxStamina);
-					stamina->SetMaxStamina(maxStamina);
-
-					float recovery = stamina->GetRecoveryPerSecond();
-					readFloat("staminaRecoveryPerSecond", recovery);
-					stamina->SetRecoveryPerSecond(recovery);
-
-					float minimumActivation =
-						stamina->GetMinimumActivationAmount();
-					readFloat("staminaMinimumActivation", minimumActivation);
-					stamina->SetMinimumActivationAmount(minimumActivation);
-				}
 
 				// カメラの設定
 				if (CameraController* cameraController =
@@ -721,8 +609,8 @@ namespace
 						cameraController->transitionDuration);
 				}
 
-				// 読み込んだ設定からジャンプ速度と重力を再計算
-				player->UpdateJumpSettings();
+				// 読み込んだ重力を物理へ渡す
+				player->ApplyGravity();
 
 				// 加速能力の設定を復元
 				if (SpeedBoostComponent* speedBoost =
@@ -993,12 +881,6 @@ namespace
 
 		stage["backgrounds"] = std::move(backgroundsJson);
 
-		// 画面に重ねる UI の位置。編集モードで動かしたものを残す
-		nlohmann::ordered_json hudJson;
-		hudJson["staminaGauge"] = Float2ToJson(HudLayout::staminaGauge);
-		hudJson["staminaGaugeScale"] = Round3(HudLayout::staminaGaugeScale);
-		stage["hud"] = std::move(hudJson);
-
 		// カメラのエリア
 		nlohmann::ordered_json areasJson = nlohmann::ordered_json::array();
 
@@ -1034,27 +916,6 @@ namespace
 	// removeExtraBackgrounds：「戻る」のとき true。保存より多い背景を消す
 	void ApplyStageJson(Scene& scene, const nlohmann::ordered_json& root, const bool removeExtraBackgrounds)
 	{
-		// 画面に重ねる UI の位置を読み込む。
-		// 無ければ既定の位置に戻す（前に読んだシーンの位置を引き継がないため）
-		HudLayout::staminaGauge = HudLayout::defaultStaminaGauge;
-		HudLayout::staminaGaugeScale = HudLayout::defaultStaminaGaugeScale;
-
-		if (const auto hudIt = root.find("hud");
-			hudIt != root.end() && hudIt->is_object())
-		{
-			if (const auto it = hudIt->find("staminaGauge"); it != hudIt->end())
-			{
-				JsonToFloat2(*it, HudLayout::staminaGauge);
-			}
-
-			if (const auto it = hudIt->find("staminaGaugeScale");
-				it != hudIt->end() && it->is_number())
-			{
-				HudLayout::staminaGaugeScale = std::clamp(
-					it->get<float>(), HudLayout::minScale, HudLayout::maxScale);
-			}
-		}
-
 		// カメラのエリアを読み込む（無ければエリア無しとして扱う）
 		StageAreas::areas.clear();
 
@@ -1892,8 +1753,110 @@ bool AreaStreamingSystem::FindStartPosition(
 
 std::string SceneLayout::GetPath(const std::string& sceneName)
 {
-	// 見た目ごとに別のファイルを読み書きする（LookSettings.h）
-	return std::string(SCENE_DIR) + sceneName + Look::SceneSuffix() + ".json";
+	// 「Game」シーンだけは、選んでいるステージのファイルを使う
+	if (sceneName == STAGE_SCENE_NAME)
+	{
+		return std::string(SCENE_DIR) + GetStageName() + ".json";
+	}
+
+	return std::string(SCENE_DIR) + sceneName + ".json";
+}
+
+bool SceneLayout::IsValidStageName(const std::string& stageName)
+{
+	if (stageName.empty() || stageName.size() > 40)
+	{
+		return false;
+	}
+
+	for (const char ch : stageName)
+	{
+		const bool isAllowed =
+			(ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
+			(ch >= '0' && ch <= '9') || ch == '_' || ch == '-';
+
+		if (!isAllowed)
+		{
+			return false;
+		}
+	}
+
+	// タイトルのファイルを上書きしないように
+	return stageName.rfind("Title", 0) != 0;
+}
+
+std::string SceneLayout::GetStageName()
+{
+	if (!isStageNameLoaded)
+	{
+		isStageNameLoaded = true;
+
+		std::ifstream in(STAGE_SELECT_FILE, std::ios::binary);
+		std::string name;
+
+		if (in && std::getline(in, name))
+		{
+			// 手で書いたときの改行や空白は外す
+			while (!name.empty() && (name.back() == '\r' || name.back() == ' '))
+			{
+				name.pop_back();
+			}
+
+			// 選んでいたファイルが消えていたら（ブランチを切り替えたなど）、Game.json に戻す。
+			// 無いファイルを開くと、空のステージが出て壊れたように見えるため
+			std::error_code errCode;
+
+			if (IsValidStageName(name) &&
+				std::filesystem::exists(std::string(SCENE_DIR) + name + ".json", errCode))
+			{
+				currentStageName = name;
+			}
+		}
+	}
+
+	return currentStageName;
+}
+
+void SceneLayout::SetStageName(const std::string& stageName)
+{
+	if (!IsValidStageName(stageName))
+	{
+		return;
+	}
+
+	isStageNameLoaded = true;
+	currentStageName = stageName;
+
+	std::ofstream out(STAGE_SELECT_FILE, std::ios::binary | std::ios::trunc);
+
+	if (out)
+	{
+		out << stageName << "\n";
+	}
+}
+
+std::vector<std::string> SceneLayout::ListStages()
+{
+	std::vector<std::string> names;
+	std::error_code errCode;
+
+	for (const auto& entry : std::filesystem::directory_iterator(SCENE_DIR, errCode))
+	{
+		if (!entry.is_regular_file(errCode) || entry.path().extension() != ".json")
+		{
+			continue;
+		}
+
+		const std::string name = entry.path().stem().string();
+
+		if (IsValidStageName(name))
+		{
+			names.push_back(name);
+		}
+	}
+
+	std::ranges::sort(names);
+	return names;
 }
 
 SceneLayout::Result SceneLayout::Save(const Scene& scene, const std::string& sceneName)
@@ -1952,8 +1915,6 @@ SceneLayout::Result SceneLayout::Save(const Scene& scene, const std::string& sce
 		text += " \"backgrounds\": " + stage["backgrounds"].dump() + ",\n";
 	}
 
-	text += " \"hud\": " + stage["hud"].dump() + ",\n";
-
 	// カメラのエリアを保存する。1 行に 1 つ（差分が読みやすいように）
 	const nlohmann::ordered_json& areas = stage["areas"];
 	text += " \"areas\": [\n";
@@ -2007,13 +1968,6 @@ SceneLayout::Result SceneLayout::Load(Scene& scene, const std::string& sceneName
 	std::filesystem::path path = GetPath(sceneName);
 
 	std::error_code errCode;
-
-	// 見た目２以降のファイルがまだ無ければ、見た目１のファイルを読む。
-	// 最初は見た目１のステージのコピーから始めて、保存したときに別のファイルにするため
-	if (!std::filesystem::exists(path, errCode) && Look::current != 1)
-	{
-		path = std::string(SCENE_DIR) + sceneName + ".json";
-	}
 
 	if (!std::filesystem::exists(path, errCode))
 	{

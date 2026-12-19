@@ -10,16 +10,15 @@
 # ふつうの地形と見分けられず分かりにくかったので、全体にひびが走るようにした。
 # 形はコマ（隣の詰まり方）ごとに少し変えて、並べたときに同じ模様が続かないようにする。
 #
-# 絵は地形のシートをそのまま土台にするので、地形を描き直したら（gen_grass.py / build_look2.py）
-# こちらも走らせ直すこと。見た目１・見た目２の両方を作る。
+# 絵は地形のシート（build_look2.py が作る assets/look2/tile_ground_auto.png）をそのまま土台にするので、
+# 地形を描き直したらこちらも走らせ直すこと。
 #
 # 出力：
-#   assets/tile_hidden_cracked_auto.png        オートタイル（地形と同じ 8 × 6 の並び）
-#   assets/tile_hidden_cracked.png             パレットのアイコン（四方が空いたコマ）
-#   assets/tile_hidden.png                     ふつうの隠しブロックのパレットのアイコン。
+#   assets/look2/tile_hidden_cracked_auto.png  オートタイル（地形と同じ 8 × 6 の並び）
+#   assets/look2/tile_hidden_cracked.png       パレットのアイコン（四方が空いたコマ）
+#   assets/look2/tile_hidden.png               ふつうの隠しブロックのパレットのアイコン。
 #                                              地形の四方が空いたコマに、点線の枠と「?」を描いたもの。
 #                                              地面と同じ見た目にして、置けば地面に見えることを伝える
-#   assets/look2/ の同じ名前                    見た目２
 #   tools/preview_hidden_cracked.png           確認用（地形にはめ込み、主人公と並べたもの）
 
 import os
@@ -135,8 +134,8 @@ def frame(sheet, mask):
     return sheet.crop(((i % cols) * S, (i // cols) * S, (i % cols + 1) * S, (i // cols + 1) * S))
 
 # ふつうの隠しブロックのアイコンに描く印の色。地面のアイコン（パレットの「地面」）と見分けるため。
-# 見た目１は以前のアイコン（gen_grass.py にあったもの）と同じ紫、見た目２は背景に映える明るい橙
-HIDDEN_MARK = {'': (0xff, 0x4f, 0xd0), 'look2': (0xff, 0xd6, 0x8a)}
+# 背景に映える明るい橙
+HIDDEN_MARK = {'look2': (0xff, 0xd6, 0x8a)}
 
 def hidden_icon(ground_frame, where):
     """四方が空いた地形のコマに、点線の枠と「?」を描く"""
@@ -153,7 +152,7 @@ def hidden_icon(ground_frame, where):
     return icon
 
 def make(where):
-    """where は assets/ の下のフォルダ（見た目１は ''、見た目２は 'look2'）"""
+    """where は assets/ の下のフォルダ（'look2'）"""
     folder = pixel.asset(where) if where else pixel.ASSETS
     ground = Image.open(os.path.join(folder, 'tile_ground_auto.png')).convert('RGBA')
     sheet = cracked_sheet(ground)
@@ -199,12 +198,7 @@ def scene(ground, cracked):
     return im
 
 if __name__ == '__main__':
-    g1, c1 = make('')
     g2, c2 = make('look2')
 
-    # 見た目１と見た目２の場面を縦に並べ、主人公も置いて情報量を見比べる
-    a, b = scene(g1, c1), scene(g2, c2)
-    both = Image.new('RGBA', (a.width, a.height * 2 + 8), pixel.BACKDROP)
-    both.alpha_composite(a, (0, 0))
-    both.alpha_composite(b, (0, a.height + 8))
-    pixel.preview([both], 'preview_hidden_cracked.png', cols=1)
+    # 場面を作り、主人公も置いて情報量を確かめる
+    pixel.preview([scene(g2, c2)], 'preview_hidden_cracked.png', cols=1)

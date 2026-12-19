@@ -88,21 +88,22 @@ msbuild "Framework\DXPractice.vcxproj" /p:Configuration=Debug /p:Platform=x64 /m
 
 ---
 
-## 見た目の切り替え（見た目１／見た目２）
+## 絵の置き場所（assets/look2/）
 
-2 つの案を見比べて 1 つに決めるための仕組み（`Framework/LookSettings.h`）。
-エディタのツールバーの「見た目」で切り替える。見た目ごとに
-**ステージとカメラの設定も別**（シーンの JSON を見た目ごとに分けている）。
+以前は「見た目１（キツネ）／見た目２（ダンゴムシ）」を切り替えて見比べていたが、
+見た目２に決めて、見た目１の絵・処理・調整値は消した（ジャンプ・壁キック・
+スライディング・しゃがみ・スタミナ・段差の押し上げも見た目１にしか無かったので一緒に消した）。
 
-- 見た目１：`assets/scenes/Game.json`、見た目２：`Game_look2.json`
-- 見た目２の JSON が無いうちは見た目１の JSON を読む（最初はコピーから始まる）
-- 選んでいる見た目は `assets/look.json` に残り、次の起動もそこから始まる
-- 見た目２の絵は `assets/look2/` に**見た目１と同じ名前・大きさ・コマの並び**で置けば、
-  `TextureCache::Load` が自動で差し替える（`Look::ResolveAsset`）。コードは変えなくていい
-- コマ数が違うなど、差し替えでは済まないものはコードで `Look::current` を見る
-  （例：`PrefabRegistry.cpp` のプレイヤー、`AfterImageComponent.h`）
-- 仕様を見た目ごとに変えるときも同じく `Look::current` で分ける。
-  プレイヤーの調整値（移動速度など）はもともとシーンの JSON に保存されるので、見た目ごとに別になっている
+- ステージは `assets/scenes/Game.json`（元の `Game_look2.json`）。
+  ただし、編集モードのツールバーの「ステージのファイル」で別のファイル（`Stage_xxx.json` など）を選ぶと、
+  「Game」シーンはそのファイルを読み書きする（`SceneLayout::GetStageName`）。
+  **ステージは人ごとに別のファイルで作る。** 全員で `Game.json` を触ると、マージでぶつかるか、黙って混ざる。
+  選んでいるファイルは `assets/scenes/stage_select.local`（git に入れない）に書いてある
+- 使っている絵は `assets/look2/` にある。コードは今まで通り `assets/xxx.png` を指し、
+  `TextureCache::Load` が `assets/look2/xxx.png` があればそちらに読み替える（`Framework/AssetPath.h`）。
+- `assets/` 直下に残っている絵の多くは、`tools/build_look2.py` などが
+  `assets/look2/` の絵を作るときに読む**型**。ゲームからは読まれないが、消すと絵を作り直せなくなる。
+  `assets/look2/` の絵は、型と**同じ名前・大きさ・コマの並び**にする
 
 ---
 
@@ -113,10 +114,6 @@ msbuild "Framework\DXPractice.vcxproj" /p:Configuration=Debug /p:Platform=x64 /m
 
 **オートタイルのビット順。** `UP=1, RIGHT=2, DOWN=4, LEFT=8, UL=16, UR=32, DR=64, DL=128`。
 隠しブロックも地形として隣接判定に参加させること。でないと繋ぎ目が出る。
-
-**しゃがみ中はスライディングの絵を使っている。** 専用の絵がないため
-（`HandleAnimation` の `isCrouching` の枝）。しゃがみが意図せず true のままだと、
-立っているのに寝ている絵になる。
 
 **`EnterPlayMode` はシーンを作り直す。** 自動保存 → `RequestChange` → `OnEnter` →
 `SceneLayout::Load` の順。`OnEnter` でコードから直接作っているもの
@@ -144,7 +141,6 @@ msbuild "Framework\DXPractice.vcxproj" /p:Configuration=Debug /p:Platform=x64 /m
 
 ## 今の宿題
 
-- 落ちる床とスライディングの組み合わせの挙動（保留中）
 - 角の引っかかり：押し上げるか、一定時間だけ判定を切るか未決
 
 （残像スプライトの白いふちは「付けない」に決まった）
